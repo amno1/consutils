@@ -190,23 +190,33 @@ NOTINLINE where that code size is not wanted."
 (sb-ext:define-load-time-global +bit-words-msb+ (%make-bit-words t))
 (sb-ext:define-load-time-global +bit-words-lsb+ (%make-bit-words nil))
 
-(defun %encode-base2 (input words)
+(defun %encode-base2 (input words msb-first)
   (declare (type (simple-array (unsigned-byte 8) (*)) input)
-           (type (simple-array (unsigned-byte 64) (256)) words))
+           (type (simple-array (unsigned-byte 64) (256)) words)
+           ;; Only the vector kernel needs the bit order.
+           #-avx512vbmi (ignore msb-first))
+  ;; The vector kernel takes raw pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (length input))
-         (out (make-array (* n 8) :element-type '(unsigned-byte 8))))
-    (sb-sys:with-pinned-objects (out)
+         (out (make-array (* n 8) :element-type '(unsigned-byte 8)))
+         (done 0))
+    (declare (type (and fixnum unsigned-byte) done))
+    (sb-sys:with-pinned-objects (input out)
       (let ((sap (sb-sys:vector-sap out)))
-        (dotimes (i n)
-          (setf (sb-sys:sap-ref-64 sap (* 8 i))
-                (aref words (aref input i))))))
+        #+avx512vbmi
+        (when (and (>= n 8) (eq +best-implementation+ :avx512))
+          (setf done (encode-base2-avx512-sap (sb-sys:vector-sap input) n sap
+                                              msb-first)))
+        (loop for i of-type fixnum from done below n
+              do (setf (sb-sys:sap-ref-64 sap (* 8 i))
+                       (aref words (aref input i))))))
     out))
 
 (defun encode-base2msbf (input)
-  (%encode-base2 input +bit-words-msb+))
+  (%encode-base2 input +bit-words-msb+ t))
 
 (defun encode-base2lsbf (input)
-  (%encode-base2 input +bit-words-lsb+))
+  (%encode-base2 input +bit-words-lsb+ nil))
 
 
 ;;; Z85
@@ -242,59 +252,96 @@ NOTINLINE where that code size is not wanted."
 (defconstant +base58-ten+ (expt 58 10)
   "58^10, the largest power of 58 that is a fixnum.")
 
-(defun %big-number (input start)
-  "The bytes of INPUT from START on as one number."
+(defun %big-number (input start end)
+  "The bytes of INPUT from START to END as one big-endian number.  Halving
+the range keeps the shifting of a large one cheap."
   (declare (type (simple-array (unsigned-byte 8) (*)) input)
-           (type (and fixnum unsigned-byte) start))
+           (type (and fixnum unsigned-byte) start end))
   ;; The number is arbitrarily large.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((num 0)
-        (end (length input)))
-    ;; Seven bytes at a time: 256^7 is a fixnum.
-    (loop for i of-type fixnum from start below end by 7
-          do (let ((k (min 7 (- end i)))
-                   (group 0))
-               (declare (type (integer 0 7) k)
-                        (type (unsigned-byte 56) group))
-               (dotimes (j k)
-                 (setf group (logior (ldb (byte 56 0) (ash group 8))
-                                     (aref input (+ i j)))))
-               (setf num (+ (ash num (* 8 k)) group))))
-    num))
+  (if (<= (- end start) 7)
+      ;; 256^7 is a fixnum.
+      (let ((group 0))
+        (declare (type (unsigned-byte 56) group))
+        (loop for i of-type fixnum from start below end
+              do (setf group (logior (ldb (byte 56 0) (ash group 8))
+                                     (aref input i))))
+        group)
+      (let* ((low (floor (- end start) 2))
+             (middle (- end low)))
+        (logior (ash (%big-number input start middle) (* 8 low))
+                (%big-number input middle end)))))
 
-(defun %put-base58 (num out)
-  "Write the digits of NUM at the end of OUT; return where they start."
-  (declare (type (simple-array (unsigned-byte 8) (*)) out))
+(defun %put-leaf (num out end width)
+  "Write NUM as WIDTH base58 digits, leading ones included, ending at END in
+OUT.  WIDTH is a multiple of 10 and NUM is below 58^WIDTH."
+  (declare (type (simple-array (unsigned-byte 8) (*)) out)
+           (type (and fixnum unsigned-byte) end width))
   ;; The number is arbitrarily large.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((pos (length out)))
-    (declare (type fixnum pos))
-    (loop while (plusp num)
-          do (multiple-value-bind (q group) (floor num +base58-ten+)
-               (setf num q)
-               ;; The last group stops at its highest digit that is not 0.
-               (dotimes (j 10)
-                 (when (and (zerop q) (zerop group))
-                   (return))
-                 (multiple-value-bind (rest digit) (floor group 58)
-                   (setf group rest)
-                   (setf (aref out (decf pos))
-                         (aref +base58-alphabet-bytes+ digit))))))
-    pos))
+  ;; OUT is full of `1' already, so nothing is written once NUM is used up.
+  (loop for stop of-type fixnum from end above (- end width) by 10
+        until (eql num 0)
+        do (multiple-value-bind (q group) (floor num +base58-ten+)
+             (declare (type (integer 0 (#.+base58-ten+)) group))
+             (setf num q)
+             (loop for pos of-type fixnum from (1- stop) downto (- stop 10)
+                   do (multiple-value-bind (rest digit) (floor group 58)
+                        (setf group rest
+                              (aref out pos)
+                              (aref +base58-alphabet-bytes+ digit)))))))
 
-(defun encode-base58 (input)
-  (declare (type (simple-array (unsigned-byte 8) (*)) input))
+(defun %put-base58 (num out end powers level)
+  "Write NUM as base58 digits ending at END in OUT, +LEAF-DIGITS+ times
+2^LEVEL of them, splitting at the POWERS below LEVEL."
+  (declare (type (simple-array (unsigned-byte 8) (*)) out)
+           (type (and fixnum unsigned-byte) end level)
+           (type simple-vector powers))
+  ;; The number is arbitrarily large.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((eql num 0))
+    ((zerop level) (%put-leaf num out end +leaf-digits+))
+    (t (let ((next (1- level)))
+         (multiple-value-bind (high low) (floor num (svref powers next))
+           (%put-base58 low out end powers next)
+           (%put-base58 high out (- end (ash +leaf-digits+ next)) powers
+                        next))))))
+
+(defun %split-encode (input zeros)
+  "What %GMP-ENCODE returns, worked out in Lisp."
+  (declare (type (simple-array (unsigned-byte 8) (*)) input)
+           (type (and fixnum unsigned-byte) zeros))
   ;; The size bound is a product of unknown size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (length input))
-         (zeros (or (position-if-not #'zerop input) n))
-         ;; log 256 / log 58 is below 1.38
-         (out (make-array (+ zeros (ceiling (* (- n zeros) 138) 100) 1)
-                          :element-type '(unsigned-byte 8)))
-         (start (%put-base58 (%big-number input zeros) out)))
-    (declare (type fixnum start))
-    (fill out (char-code #\1) :start (- start zeros) :end start)
-    (subseq out (- start zeros))))
+         ;; log 256 / log 58 is below 1.366
+         (bound (1+ (ceiling (* (- n zeros) 1366) 1000)))
+         (powers (%split-powers bound))
+         (level (length powers))
+         (size (ash +leaf-digits+ level))
+         (digits (make-array size :element-type '(unsigned-byte 8)
+                                  :initial-element (char-code #\1))))
+    (%put-base58 (%big-number input zeros n) digits size powers level)
+    ;; The highest digits that are 0, written as `1', are not part of it.
+    (let* ((start (or (position (char-code #\1) digits :test-not #'eql) size))
+           (out (make-array (+ zeros (- size start))
+                            :element-type '(unsigned-byte 8)
+                            :initial-element (char-code #\1))))
+      (replace out digits :start1 zeros :start2 start)
+      out)))
+
+(defun encode-base58 (input)
+  (declare (type (simple-array (unsigned-byte 8) (*)) input))
+  ;; The count of zero bytes is a boxed word to the vector functions.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((n (length input))
+         (zeros (or (position-if-not #'zerop input) n)))
+    (cond ((= zeros n)
+           (make-array n :element-type '(unsigned-byte 8)
+                         :initial-element (char-code #\1)))
+          ((%gmp-p) (%gmp-encode input zeros))
+          (t (%split-encode input zeros)))))
 
 
 ;;; Dispatch

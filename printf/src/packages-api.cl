@@ -22,6 +22,7 @@
    #:%hexp
    #:%octalp
    #:c-escape-byte
+   #:c-isspace-byte-p
    #:cstring
    #:errno
    #:cstr

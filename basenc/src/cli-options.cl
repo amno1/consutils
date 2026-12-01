@@ -111,12 +111,14 @@
   "The text of `--version' for MODE."
   (format stream "~a (CL consutils) ~a~%~a
 Original coreutils version written by ~a.
-"
-          (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))
-          *version* *copyright-header*
-          (if (eq mode :basenc)
-              "Simon Josefsson and Assaf Gordon"
-              "Simon Josefsson")))
+" (ecase mode
+    (:base64 "base64")
+    (:base32 "base32")
+    (:basenc "basenc"))
+    *version* *copyright-header*
+    (if (eq mode :basenc)
+        "Simon Josefsson and Assaf Gordon"
+        "Simon Josefsson")))
 
 
 ;;; Errors, worded as GNU's error() and getopt do
@@ -131,10 +133,6 @@ Original coreutils version written by ~a.
 
 
 ;;; Parser: what getopt_long does, including abbreviated long options
-
-(defun %c-space-p (c)
-  "Return true if C is white space to C's strtoumax."
-  (find c '(#\Space #\Tab #\Newline #\Return #\Page #.(code-char 11))))
 
 (defun %digits-from-p (string start)
   "True if STRING holds only decimal digits, at least one, from START on."
@@ -152,7 +150,7 @@ else.  A negative or malformed number is an error, one too large for a signed
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (arg)
     (let* ((n (length arg))
-           (i (or (position-if-not #'%c-space-p arg) n))
+           (i (or (position-if-not #'c-isspace-p arg) n))
            (negative (and (< i n) (char= (char arg i) #\-)))
            (start (if (< i n)
                       (case (char arg i)

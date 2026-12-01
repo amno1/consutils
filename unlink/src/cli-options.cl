@@ -27,19 +27,16 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defstruct (unlink-config (:copier nil))
-  (file nil :type (or null string)))
-
-
 ;;; Help / version
 
 (defun print-help (&optional (stream *standard-output*))
-  (format stream "Usage: ~a FILE~%" *program-name*)
-  (format stream "  or:  ~a OPTION~%" *program-name*)
-  (format stream "Call the unlink function to remove the specified FILE.~%~%~
-                    --help             display this help and exit~%~
-                    --version          output version information and exit
-~%~?" *help-header* '("unlink")))
+  (format stream "Usage: ~a FILE
+  or:  ~:*~a OPTION
+Call the unlink function to remove the specified FILE.
+
+      --help     display this help and exit
+      --version  output version information and exit
+~%~?" *invocation-name* *help-header* '("unlink")))
 
 (defparameter *version* "0.1.0")
 
@@ -48,24 +45,18 @@
 Original coreutils version written by Michael Stone.
 " *version* *copyright-header*))
 
-(defun print-help-and-quit (format-string &rest args)
-  (apply #'usage-fail *program-name* *program-name* 1 format-string args))
-
-
 ;;; Option parser
 
 (defun parse-cli-args (argv)
-  "Parse command-line arguments ARGV (excluding argv[0]).
-Returns a populated UNLINK-CONFIG.  Exits on error."
-  (multiple-value-bind (operands terminal)
-      (parse-standard-args argv #'print-help-and-quit)
-    (when terminal
-      (if (eq terminal :help) (print-help) (print-version))
-      (sb-ext:exit :code 0 :abort t))
-    (unless operands
-      (print-help-and-quit "missing operand"))
-    (when (rest operands)
-      (print-help-and-quit "extra operand '~a'" (second operands)))
-    (make-unlink-config :file (first operands))))
+  "Parse command-line arguments ARGV (excluding argv[0]).  Returns (VALUES FILE
+TERMINAL), where TERMINAL is :HELP, :VERSION or NIL.  Exits on error."
+  (multiple-value-bind (operands terminal) (parse-standard-args argv)
+    (cond
+      (terminal (values nil terminal))
+      ((null operands) (program-usage-failure "missing operand"))
+      ((rest operands)
+       (program-usage-failure "extra operand ~a"
+                              (quote-arg (second operands))))
+      (t (values (first operands) nil)))))
 
 ;;; cli-options.cl ends here

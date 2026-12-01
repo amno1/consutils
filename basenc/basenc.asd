@@ -1,6 +1,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require :sb-posix)
-  (require :sb-simd))
+  (require :sb-simd)
+  (require :sb-gmp))
 
 ;; Same scheme as wordcount.asd: the SIMD kernels are chosen when the
 ;; system is built.  :AVX512VBMI is the instruction set the base64
@@ -36,18 +37,21 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "sb-simd" "consutils-common" "consutils-io")
+  :depends-on ("sb-posix" "sb-simd" "sb-gmp" "consutils-common"
+               "consutils-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
                              (src "common")
+                             (src "base58")
                              (:module "kernels"
                               :serial t
                               :components ((src "common")
                                            (src "base64-encode")
                                            (src "wrap")
                                            (src "base64-lines")
-                                           (src "base64-decode")))
+                                           (src "base64-decode")
+                                           (src "base2-encode")))
                              (src "dispatch")
                              (src "decode")
                              (src "api")

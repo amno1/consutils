@@ -28,10 +28,14 @@
 ;;; A byte is bad if bit 7 is set in it or in its table entry, which covers the
 ;;; characters of 128 and over that the table lookup sees as ASCII.
 ;;;
-;;; The kernel does only whole groups of four characters, and a newline between
-;;; groups. It stops at anything else, a bad character, a newline in the middle
-;;; of a group, `=', the end of the input, and leaves it to the portable
-;;; decoder, which is the one that knows what GNU does with it.
+;;; A block with one newline among its first 61 bytes, as wrapped text has, is
+;;; closed up with one more VPERMB of the digits: 60 digits, 15 whole groups,
+;;; remain, wherever in a group the newline was.
+;;;
+;;; The kernel consumes only whole groups of four digits and the newlines among
+;;; and after them. It stops at anything else, a bad character, `=', the end of
+;;; the input, and leaves it to the portable decoder, which is the one that
+;;; knows what GNU does with it.
 
 ;;; Code:
 
@@ -85,7 +89,17 @@ for others."
                       (if (< g 16) (+ (* 4 g) (- 2 r)) 0))))))
 
 #+avx512vbmi
-(declaim (inline %decode-vector %decode-bad-bytes %decode-clean-pairs))
+;; Row K: i -> i for i < K, i -> i + 1 from K on, which drops byte K.
+(sb-ext:define-load-time-global +drop-byte-table+
+    (let ((table (make-array (* 64 64) :element-type '(unsigned-byte 8))))
+      (dotimes (k 64 table)
+        (dotimes (i 64)
+          (setf (aref table (+ (* k 64) i))
+                (if (< i k) i (mod (1+ i) 64)))))))
+
+#+avx512vbmi
+(declaim (inline %decode-vector %decode-bad-bytes %decode-clean-pairs
+                 %lone-newline-p %decode-without %decode-partial))
 
 #+avx512vbmi
 (defun %decode-vector (digits mul-bytes mul-words pack)
@@ -140,6 +154,61 @@ does.  Returns the new I and O."
   (values i o))
 
 #+avx512vbmi
+(defun %lone-newline-p (in i bad k)
+  "True if byte K of the block at I of IN, the first one set in BAD, is a
+newline and the only one of the first 61 that is not a digit."
+  (declare (type sb-sys:system-area-pointer in)
+           (type (and fixnum unsigned-byte) i)
+           (type (unsigned-byte 64) bad)
+           (type (integer 0 63) k)
+           (optimize (speed 3) (safety 1)))
+  (and (<= k 60)
+       (= (sb-sys:sap-ref-8 in (+ i k)) 10)
+       (zerop (logand bad (1- bad) #x1fffffffffffffff))))
+
+#+avx512vbmi
+(defun %decode-without (k digits mul-bytes mul-words pack drop)
+  "The 45 bytes of the 60 first DIGITS left once the one at K is taken out."
+  (declare (type (integer 0 60) k)
+           (type avx512bw:u8.64 digits pack)
+           (type avx512bw:s8.64 mul-bytes)
+           (type avx512bw:s16.32 mul-words)
+           (type (simple-array (unsigned-byte 8) (4096)) drop)
+           (optimize (speed 3) (safety 1))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%decode-vector (avx512vbmi:u8.64-permute
+                   (avx512bw:u8.64-aref drop (* 64 k)) digits)
+                  mul-bytes mul-words pack))
+
+#+avx512vbmi
+(defun %decode-partial (in i out o k digits mul-bytes mul-words pack)
+  "Decode the whole groups before byte K, the first one that is not a digit, of
+the block at I of IN.  Returns the new I and O, and true if decoding can go on
+from there."
+  (declare (type sb-sys:system-area-pointer in out)
+           (type (and fixnum unsigned-byte) i o)
+           (type (integer 0 63) k)
+           (type avx512bw:u8.64 digits pack)
+           (type avx512bw:s8.64 mul-bytes)
+           (type avx512bw:s16.32 mul-words)
+           (optimize (speed 3) (safety 1))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((q (logandc2 k 3))
+         (bytes (* 3 (ash q -2)))
+         (newline (= (sb-sys:sap-ref-8 in (+ i k)) 10)))
+    (declare (type (integer 0 60) q) (type (integer 0 45) bytes))
+    (when (plusp q)
+      (setf (avx512bw:u8.64-sap-ref-masked (low-bits-mask bytes) out o)
+            (%decode-vector digits mul-bytes mul-words pack))
+      (incf i q)
+      (incf o bytes))
+    (cond
+      ;; A newline right after a group: skip it.
+      ((and newline (= q k)) (values (1+ i) o t))
+      ;; One further on is dealt with by a load that starts nearer to it.
+      (t (values i o (and newline (plusp q)))))))
+
+#+avx512vbmi
 (declaim (inline decode-base64-avx512-sap))
 
 #+avx512vbmi
@@ -155,39 +224,54 @@ Returns the new I and O, where the portable decoder takes over."
         (mul-bytes +b64-decode-mul-bytes+)
         (mul-words +b64-decode-mul-words+)
         (pack +b64-decode-pack+)
-        (mask48 (low-bits-mask 48)))
+        (drop +drop-byte-table+)
+        (mask48 (low-bits-mask 48))
+        (mask45 (low-bits-mask 45))
+        ;; Blocks of nothing but digits seen in a row.
+        (clean 0))
     (declare (type avx512bw:u8.64 lo hi pack)
              (type avx512bw:s8.64 mul-bytes)
-             (type avx512bw:s16.32 mul-words))
-    (loop
-      (multiple-value-setq (i o)
-        (%decode-clean-pairs in i n out o lo hi mul-bytes mul-words pack))
-      (when (> (+ i 64) n) (return))
-      (let* ((v (avx512bw:u8.64-sap-ref in i))
-             (digits (avx512vbmi:u8.64-permi2 v lo hi))
-             (bad (avx512bw:m8.64-value
-                   (avx512bw:m8.64-from-u8.64 (avx512bw:u8.64-or v digits))))
-             (decoded (%decode-vector digits mul-bytes mul-words pack)))
-        (declare (type (unsigned-byte 64) bad))
-        (if (zerop bad)
-            (progn
-              (setf (avx512bw:u8.64-sap-ref-masked mask48 out o) decoded)
-              (incf i 64)
-              (incf o 48))
-            ;; The first anomaly is at K; whole groups before it are good.
-            (let* ((k (sb-kernel:count-trailing-zeros bad))
-                   (q (logandc2 k 3))
-                   (bytes (* 3 (ash q -2))))
-              (declare (type (integer 0 63) k q) (type (integer 0 48) bytes))
-              (when (plusp q)
-                (setf (avx512bw:u8.64-sap-ref-masked (low-bits-mask bytes) out
-                                                     o) decoded)
-                (incf i q)
-                (incf o bytes))
-              ;; A newline right after a group: skip it and go on.
-              (if (and (= q k) (= (sb-sys:sap-ref-8 in i) 10))
-                  (incf i)
-                  (return))))))
+             (type avx512bw:s16.32 mul-words)
+             (type (simple-array (unsigned-byte 8) (4096)) drop)
+             (type (integer 0 1) clean))
+    (loop while (<= (+ i 64) n)
+          do (let* ((v (avx512bw:u8.64-sap-ref in i))
+                    (digits (avx512vbmi:u8.64-permi2 v lo hi))
+                    (bad (avx512bw:m8.64-value
+                          (avx512bw:m8.64-from-u8.64
+                           (avx512bw:u8.64-or v digits)))))
+               (declare (type (unsigned-byte 64) bad))
+               (if (zerop bad)
+                   (progn
+                     (setf (avx512bw:u8.64-sap-ref-masked mask48 out o)
+                           (%decode-vector digits mul-bytes mul-words pack))
+                     (incf i 64)
+                     (incf o 48)
+                     ;; Unwrapped text: worth taking two blocks at a time.
+                     (if (= clean 0)
+                         (setf clean 1)
+                         ;; Count again after it, or one clean block would
+                         ;; send us straight back to where it gave up.
+                         (progn
+                           (setf clean 0)
+                           (multiple-value-setq (i o)
+                             (%decode-clean-pairs in i n out o lo hi mul-bytes
+                                                  mul-words pack)))))
+                   (let ((k (sb-kernel:count-trailing-zeros bad)))
+                     (declare (type (integer 0 63) k))
+                     (setf clean 0)
+                     (if (%lone-newline-p in i bad k)
+                         (progn
+                           (setf (avx512bw:u8.64-sap-ref-masked mask45 out o)
+                                 (%decode-without k digits mul-bytes mul-words
+                                                  pack drop))
+                           (incf i 61)
+                           (incf o 45))
+                         (multiple-value-bind (i2 o2 more)
+                             (%decode-partial in i out o k digits mul-bytes
+                                              mul-words pack)
+                           (setf i i2 o o2)
+                           (unless more (return))))))))
     (values i o)))
 
 ;;; kernels/base64-decode.cl ends here

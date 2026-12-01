@@ -25,7 +25,8 @@
    #:with-cstrings
    #:needs-shell-quote-p
    #:shell-quote
-   #:path-separator-p)
+   #:path-separator-p
+   #:*program-name*)
   (:export
    #:unlink-file
    #:+unlink-success+

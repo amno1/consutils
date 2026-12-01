@@ -23,6 +23,7 @@
    #:*help-header*
    #:*copyright-header*
    #:define-main
+   #:*invocation-name*
    #:usage-fail
    #:program-usage-failure
    #:quote-arg

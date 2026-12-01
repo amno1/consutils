@@ -461,12 +461,14 @@ code.")
 (defun %put-z85-group (d0 d1 d2 d3 d4 out o)
   "Write the 4 bytes of the digits D0 to D4 to OUT at O; false if they stand
 for more than 32 bits, which GNU rejects."
-  (declare (type (integer 0 84) d0 d1 d2 d3 d4)
+  ;; Callers pass digits of 0 to 84 only. Declaring that would have them
+  ;; checked again here.
+  (declare (type (signed-byte 8) d0 d1 d2 d3 d4)
            (type sb-sys:system-area-pointer out)
            (type (and fixnum unsigned-byte) o)
            (optimize (speed 3) (safety 1)))
   (let ((val (+ (* d0 85 85 85 85) (* d1 85 85 85) (* d2 85 85) (* d3 85) d4)))
-    (declare (type (unsigned-byte 40) val))
+    (declare (type fixnum val))
     (when (< val #x100000000)
       (setf (u8 out o) (ldb (byte 8 24) val)
             (u8 out (+ o 1)) (ldb (byte 8 16) val)
@@ -630,7 +632,7 @@ they hold nothing but 0 and 1.  Returns the new I and O."
 (sb-ext:define-load-time-global +powers-58+
     (coerce (loop for k from 0 to 10 collect (expt 58 k)) 'simple-vector))
 
-(defun %base58-number (digits start end)
+(defun %leaf-number (digits start end)
   "The number whose base58 DIGITS are those from START to END."
   (declare (type (simple-array (unsigned-byte 8) (*)) digits)
            (type (and fixnum unsigned-byte) start end))
@@ -648,6 +650,24 @@ they hold nothing but 0 and 1.  Returns the new I and O."
                (setf num (+ (* num (svref +powers-58+ k)) group))))
     num))
 
+(defun %base58-number (digits start end powers level)
+  "The number whose base58 DIGITS are those from START to END, split at the
+POWERS below LEVEL."
+  (declare (type (simple-array (unsigned-byte 8) (*)) digits)
+           (type (and fixnum unsigned-byte) start end level)
+           (type simple-vector powers))
+  ;; The number is arbitrarily large.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (zerop level)
+      (%leaf-number digits start end)
+      (let* ((next (1- level))
+             (middle (- end (ash +leaf-digits+ next))))
+        (if (<= middle start)
+            (%base58-number digits start end powers next)
+            (+ (* (%base58-number digits start middle powers next)
+                  (svref powers next))
+               (%base58-number digits middle end powers next))))))
+
 (defun %put-number (num bytes start end)
   "Store NUM big-endian in BYTES from START to END, which it fits in.  Halving
 the number keeps the shifting of a large one cheap."
@@ -664,19 +684,32 @@ the number keeps the shifting of a large one cheap."
         (%put-number (ash num (* -8 low)) bytes start middle)
         (%put-number (ldb (byte (* 8 low) 0) num) bytes middle end))))
 
-(defun decode-finish-58 (dec out)
-  (declare (ignore out))
+(defun %split-decode (digits ones end)
+  "What %GMP-DECODE returns, worked out in Lisp."
+  (declare (type (simple-array (unsigned-byte 8) (*)) digits)
+           (type (and fixnum unsigned-byte) ones end))
   ;; Base58 decoding builds one arbitrary-precision integer.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((digits (decoder-digits dec))
-         (nd (decoder-ndigits dec))
-         (ones (or (position-if-not #'zerop digits :end nd) nd))
-         (num (%base58-number digits ones nd))
+  (let* ((powers (%split-powers (- end ones)))
+         (num (%base58-number digits ones end powers (length powers)))
          (nbytes (ceiling (integer-length num) 8))
          (bytes (make-array (+ ones nbytes) :element-type '(unsigned-byte 8)
                                             :initial-element 0)))
     (%put-number num bytes ones (+ ones nbytes))
-    (values 0 t bytes)))
+    bytes))
+
+(defun decode-finish-58 (dec out)
+  (declare (ignore out))
+  ;; The count of digits is a boxed word to the vector functions.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((digits (decoder-digits dec))
+         (nd (decoder-ndigits dec))
+         (ones (or (position-if-not #'zerop digits :end nd) nd)))
+    (values 0 t (cond ((= ones nd)
+                       (make-array ones :element-type '(unsigned-byte 8)
+                                        :initial-element 0))
+                      ((%gmp-p) (%gmp-decode digits ones nd))
+                      (t (%split-decode digits ones nd))))))
 
 
 ;;; Dispatch

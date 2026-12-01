@@ -16,10 +16,8 @@
 
 ;;; Commentary:
 
-;;; Mirrors parse_gnu_standard_options_only with scan_all=true: --help /
-;;; --version are scanned until the first non-option; unknown options are
-;;; fatal; the first non-option terminates scanning and everything from
-;;; there on is an operand (which whoami will reject).
+;;; --help and --version, as parse_gnu_standard_options_only takes them:
+;;; unknown options are fatal, and any operand is rejected by the caller.
 
 ;;; Code:
 
@@ -27,18 +25,14 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *program-name* "whoami"
-  "Name shown in usage/error messages, set from argv[0].")
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]...
 Print the user name associated with the current effective user ID.
 Same as id -un.
 
-Mandatory arguments to long options are mandatory for short options too.
         --help     display this help and exit
         --version  output version information and exit
-~%~?" *program-name* *help-header* '("whoami")))
+~%~?" *invocation-name* *help-header* '("whoami")))
 
 (defparameter *version* "0.1.0")
 

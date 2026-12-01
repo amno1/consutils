@@ -31,64 +31,50 @@
             (:right (concatenate 'string pad string)))))))
 
 ;; Mirrors who.c's print_line
+(defun %line-text (config user state line time-str idle pid comment exit-str)
+  "The columns CONFIG asks for, trailing spaces included."
+  (declare (type string user line time-str idle pid comment exit-str)
+           (type character state))
+  ;; The columns are strings of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((long (not (who-config-short-output config))))
+    (with-output-to-string (out)
+      (flet ((column (text width &optional right)
+               (let ((pad (max 0 (- width (length text)))))
+                 (when right
+                   (loop repeat pad do (write-char #\Space out)))
+                 (write-string text out)
+                 (unless right
+                   (loop repeat pad do (write-char #\Space out))))))
+        (column user 8)
+        (when (who-config-include-mesg config)
+          (write-char #\Space out)
+          (write-char state out))
+        (write-char #\Space out)
+        (column line 12)
+        (write-char #\Space out)
+        (column time-str (who-config-time-format-width config))
+        (when (and long (who-config-include-idle config) (< (length idle) 7))
+          (write-char #\Space out)
+          (column idle 6))
+        (when (and long (< (length pid) 12))
+          (write-char #\Space out)
+          (column pid 10 t))
+        (write-char #\Space out)
+        (column comment 8)
+        (when (who-config-include-exit config)
+          (write-char #\Space out)
+          (column exit-str 12))))))
+
 (defun print-line (config user state line time-str idle pid comment exit-str)
   "Emit one formatted who line."
-
-  ;; mesg column: 2 chars, second is STATE (or space if include_mesg off)
   ;; The line is built from strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (user)
-    (let* ((short-output (who-config-short-output config))
-           (include-idle (who-config-include-idle config))
-           (include-mesg (who-config-include-mesg config))
-           (include-exit (who-config-include-exit config))
-           (time-width   (who-config-time-format-width config))
+  (write-line (string-right-trim
+               " " (%line-text config (or user "   .") state line time-str idle
+                               pid comment exit-str))))
 
-           (user-field (or user "   ."))
 
-           (mesg-field (if include-mesg
-                           (concatenate 'string " " (string state))
-                           ""))
-
-           (line-field (%pad line 12))
-
-           (time-field (%pad time-str time-width))
-
-           (idle-field (if (and include-idle
-                                (not short-output)
-                                (< (length idle) 7))
-                           (concatenate 'string " " (%pad idle 6))
-                           ""))
-
-           (pid-field (if (and (not short-output)
-                               (< (length pid) 12))
-                          (concatenate 'string " " (%pad pid 10 :align :right))
-                          ""))
-
-           (comment-field (%pad comment 8))
-
-           (exit-field (if include-exit
-                           (concatenate 'string " " (%pad exit-str 12))
-                           ""))
-
-           (raw (concatenate 'string
-                             (%pad user-field 8)
-                             mesg-field
-                             " " line-field
-                             " " time-field
-                             idle-field
-                             pid-field
-                             " " comment-field
-                             exit-field)))
-      ;; Strip trailing spaces.
-      (let* ((end (length raw))
-             (trimmed-end (loop while (and (> end 0)
-                                           (char= (char raw (1- end)) #\Space))
-                                do (decf end)
-                                finally (return end))))
-        (write-line (subseq raw 0 trimmed-end))))))
-
-
 ;;; Per-record printers
 
 ;; Mirrors who.c's `char *space = strchr (line, ' ')'
@@ -105,8 +91,11 @@
    directly; otherwise treat it as relative to /dev. Return the STAT
    object or NIL."
   (with-cstrings (line)
+    ;; An empty name would otherwise find /dev itself.
+    (when (zerop (length line))
+      (return-from %stat-tty nil))
     (handler-case
-        (if (and (plusp (length line)) (char= (char line 0) #\/))
+        (if (char= (char line 0) #\/)
             (sb-posix:stat line)
             (sb-posix:stat (concatenate 'string "/dev/" line)))
       (error () nil))))
@@ -129,43 +118,50 @@
               (format nil "(~a:~a)" host display)
               (format nil "(~a)" host))))))
 
+;; struct addrinfo on 64-bit Linux: ai_flags comes first, ai_canonname is at
+;; 32, and the whole is 48 bytes.
+(defconstant +addrinfo-size+ 48)
+(defconstant +ai-canonname-offset+ 32)
+(defconstant +ai-canonname+ 2)
+
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:define-alien-routine ("getaddrinfo" %getaddrinfo) sb-alien:int
+    (node sb-alien:c-string)
+    (service sb-sys:system-area-pointer)
+    (hints sb-sys:system-area-pointer)
+    (result sb-sys:system-area-pointer))
+  (sb-alien:define-alien-routine ("freeaddrinfo" %freeaddrinfo) sb-alien:void
+    (list sb-sys:system-area-pointer)))
+
 (defun %canon-host (host)
-  "Attempt a forward-verified reverse DNS lookup of HOST. Returns NIL
-   when sb-bsd-sockets is unavailable or any lookup step fails — the
-   caller then falls back to the raw host, matching GNU's behaviour
-   when canon_host returns NULL."
-  ;; The resolver is looked up by name at run time.
+  "The canonical name of HOST, as gnulib's canon_host finds it, or NIL."
+  ;; Pointers and names are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case
-      (progn
-        (require :sb-bsd-sockets nil)
-        (unless (find-package :sb-bsd-sockets)
-          (return-from %canon-host nil))
-        (let* ((gethostbyname
-                 (find-symbol "GET-HOST-BY-NAME" :sb-bsd-sockets))
-               (gethostbyaddr
-                 (find-symbol "GET-HOST-BY-ADDRESS" :sb-bsd-sockets))
-               (host-ent-addr
-                 (find-symbol "HOST-ENT-ADDRESS" :sb-bsd-sockets))
-               (host-ent-name
-                 (find-symbol "HOST-ENT-NAME" :sb-bsd-sockets)))
-          (unless (and gethostbyname gethostbyaddr host-ent-addr host-ent-name)
-            (return-from %canon-host nil))
-          (let* ((addr1 (funcall host-ent-addr (funcall gethostbyname host)))
-                 (rev   (funcall gethostbyaddr addr1))
-                 (name  (funcall host-ent-name rev))
-                 (addr2 (funcall host-ent-addr (funcall gethostbyname name))))
-            (when (equalp addr1 addr2)
-              name))))
-    (error () nil)))
+  (let ((hints (make-array +addrinfo-size+ :element-type '(unsigned-byte 8)
+                                           :initial-element 0))
+        (result (make-array 1 :element-type '(unsigned-byte 64)
+                              :initial-element 0)))
+    (setf (aref hints 0) +ai-canonname+)
+    (sb-sys:with-pinned-objects (hints result)
+      (when (zerop (%getaddrinfo host (sb-sys:int-sap 0)
+                                 (sb-sys:vector-sap hints)
+                                 (sb-sys:vector-sap result)))
+        (let ((first (sb-sys:int-sap (aref result 0))))
+          (unwind-protect
+               (sap-byte-string
+                (sb-sys:sap-ref-sap first +ai-canonname-offset+))
+            (%freeaddrinfo first)))))))
 
 (defun print-user (config entry)
   "Print a USER_PROCESS entry. Mirrors who.c's print_user."
   ;; stat results come from sb-posix.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((line-raw (utmp-entry-ut-line entry))
-         (line-stat-name (%find-space-after line-raw))
-         (st (%stat-tty line-stat-name))
+         ;; The short form shows neither the tty's mode nor its idle time.
+         (st (and (or (who-config-include-mesg config)
+                      (and (who-config-include-idle config)
+                           (not (who-config-short-output config))))
+                  (%stat-tty (%find-space-after line-raw))))
          (mesg (if st
                    (if (is-tty-writable-p (sb-posix:stat-mode st)) #\+ #\-)
                    #\?))

@@ -66,22 +66,21 @@
 
 (defun run-on-stream (pattern max-iterations stream error-stream)
   (declare (type (or null fixnum) max-iterations))
-  (let* ((buffer (build-filled-buffer pattern))
-         (out    (or stream (%stdout-stream)))
-         (count  0))
-    (declare (type fixnum count))
-    (handler-case
-        (loop
+  (handler-case
+      (loop
+        with count of-type fixnum = 0
+        with out = (or stream (%stdout-stream))
+        with buffer = (build-filled-buffer pattern) do        
           (when (and max-iterations (>= count max-iterations))
             (return 0))
           (write-string buffer out)
           (incf count))
-      (sb-sys:interactive-interrupt ()
-        (ignore-errors (finish-output error-stream))
-        130)
-      (error (e)
-        (format error-stream "~a: standard output: ~a~%" *program-name* e)
-        (ignore-errors (finish-output error-stream))
-        1))))
+    (sb-sys:interactive-interrupt ()
+      (ignore-errors (finish-output error-stream))
+      130)
+    (error (e)
+      (format error-stream "~a: standard output: ~a~%" *program-name* e)
+      (ignore-errors (finish-output error-stream))
+      1)))
 
 ;;; driver.cl ends here

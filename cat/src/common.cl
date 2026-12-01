@@ -16,8 +16,8 @@
 
 ;;; Commentary:
 
-;;; Configuration, system calls, aligned buffers, the line counter and
-;;; file-name quoting.  Nothing in here knows about the cat algorithm.
+;;; Configuration, system calls, aligned buffers and the line counter.
+;;; Nothing in here knows about the cat algorithm.
 
 ;;; Code:
 
@@ -224,15 +224,16 @@
                  (return))))))
     nil))
 
-(declaim (inline counter-emit))
-(defun counter-emit (sap out o)
-  "Increment the counter at SAP and copy its printed form (number and
-   tab) to OUT at byte offset O.  Returns the new offset.  May write up
-   to 7 bytes past the printed form."
+;;; Reading 8 bytes right after one of them was stored on its own stalls, so
+;;; the usual increment, of the last digit only, is done on the whole word that
+;;; ends the field, which is then written to the output from the register.
+
+(declaim (inline %counter-copy counter-emit))
+(defun %counter-copy (sap out o)
+  "Copy the printed form of the number at SAP to OUT at O; return the new O."
   (declare (type sb-sys:system-area-pointer sap out)
            (type fixnum o)
            (optimize (speed 3) (safety 1)))
-  (counter-next sap)
   (let* ((first (sb-sys:sap-ref-8 sap +counter-first-slot+))
          (start (min first +counter-min-width-index+))
          (len (- (1+ +counter-tab+) start)))
@@ -241,6 +242,30 @@
           do (setf (sb-sys:sap-ref-64 out (+ o k))
                    (sb-sys:sap-ref-64 sap (+ start k))))
     (the fixnum (+ o len))))
+
+(defun counter-emit (sap out o)
+  "Increment the counter at SAP and copy its printed form (number and
+   tab) to OUT at byte offset O.  Returns the new offset.  May write up
+   to 7 bytes past the printed form."
+  (declare (type sb-sys:system-area-pointer sap out)
+           (type fixnum o)
+           (optimize (speed 3) (safety 1)))
+  ;; The word holds bytes 24 to 31: digits, the last one at 30, and the tab.
+  (let ((first (sb-sys:sap-ref-8 sap +counter-first-slot+))
+        (word (sb-sys:sap-ref-64 sap 24)))
+    (declare (type (unsigned-byte 8) first)
+             (type (unsigned-byte 64) word))
+    (cond
+      ((and (>= first 24) (< (ldb (byte 8 48) word) 57))
+       (let ((next (ldb (byte 64 0) (+ word (ash 1 48))))
+             (start (min first +counter-min-width-index+)))
+         (declare (type (integer 24 25) start))
+         (setf (sb-sys:sap-ref-64 sap 24) next
+               (sb-sys:sap-ref-64 out o) (ash next (* -8 (- start 24))))
+         (the fixnum (+ o (- (1+ +counter-tab+) start)))))
+      (t
+       (counter-next sap)
+       (%counter-copy sap out o)))))
 
 (defun line-counter-next (lc)
   "Advance LC and return the string that would be printed for the new

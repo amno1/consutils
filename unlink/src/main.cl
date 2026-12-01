@@ -28,7 +28,11 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("unlink")
-  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (unlink-driver (unlink-config-file config))))
+  (multiple-value-bind (file terminal)
+      (parse-cli-args (rest sb-ext:*posix-argv*))
+    (case terminal
+      (:help    (print-help)    0)
+      (:version (print-version) 0)
+      (t (unlink-driver file)))))
 
 ;;; main.cl ends here

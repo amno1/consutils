@@ -26,27 +26,57 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defstruct (system-info (:copier nil))
-  (sysname "")
-  (nodename "")
-  (release "")
-  (version "")
-  (machine "")
-  (processor "unknown")
-  (hardware-platform "unknown")
-  (operating-system ""))
+;;; Canonical output order. Also doubles as the "all fields" set used by
+;;; -a / -A. uname(1)'s C code iterates in exactly this order when it
+;;; checks each PRINT_* bit.
+(defparameter +all-fields+
+  '(:sysname :nodename :release :version :machine
+    :processor :hardware-platform :operating-system))
 
-
+;;; Labels used by -A / --all-labeled (and for any single field under -A).
+(defparameter +field-labels+
+  '((:sysname         . "Kernel name")
+    (:nodename        . "Node name")
+    (:release         . "Kernel release")
+    (:version         . "Kernel version")
+    (:machine         . "Machine")
+    (:processor       . "Processor")
+    (:hardware-platform . "Hardware platform")
+    (:operating-system  . "Operating system")))
+
+(defun field-label (field)
+  (or (cdr (assoc field +field-labels+))
+      (string-capitalize (symbol-name field))))
+
+(defstruct (system-info (:copier nil))
+  (sysname "" :type string)
+  (nodename "" :type string)
+  (release "" :type string)
+  (version "" :type string)
+  (machine "" :type string)
+  (processor "unknown" :type string)
+  (hardware-platform "unknown" :type string)
+  (operating-system "" :type string))
+
+
 ;;; Low-level probes
 
-(defun get-uname-raw ()
-  "Return the five uname(2) fields as strings: sysname, nodename, release,
-version, machine.  They are all empty if the call fails."
-  (let ((names (utsname-strings
-                '(:sysname :nodename :release :version :machine))))
-    (if names
-        (values-list names)
-        (values "" "" "" "" ""))))
+(defparameter +uname-fields+ '(:sysname :nodename :release :version :machine)
+  "The fields that come from uname(2).")
+
+(defun get-uname-raw (fields)
+  "Return the strings of those of FIELDS that uname(2) knows, as a plist.
+Signals an error if the call fails."
+  (declare (type list fields))
+  (let ((wanted (remove-if-not (lambda (f) (member f +uname-fields+)) fields)))
+    (when wanted
+      (multiple-value-bind (strings errno) (utsname-strings wanted)
+        (unless strings
+          (error "cannot get system name: ~a" (strerror errno)))
+        (loop for field in wanted
+              for string in strings
+              collect field
+              collect string)))))
 
 (defun host-operating-system ()
   "Return the HOST_OPERATING_SYSTEM-style name of this OS.
@@ -56,26 +86,23 @@ version, machine.  They are all empty if the call fails."
       ((string-equal type "Linux") "GNU/Linux")
       (t (or type "")))))
 
-
+
 ;;; Public system-info accessor
 
-(defun get-system-info ()
-  "Return a SYSTEM-INFO populated from uname(2), the OS name, and — where
-   available — processor/hardware-platform probes.
+(defun get-system-info (&optional (fields +all-fields+))
+  "Return a SYSTEM-INFO holding FIELDS, from uname(2) and the OS name.  The
+other uname(2) fields are left empty.
 
    On Linux (matching GNU uname), processor and hardware-platform are
    \"unknown\" because none of the ports (sysinfo/SI_ARCHITECTURE,
    sysctl/UNAME_PROCESSOR, sysctl/UNAME_HARDWARE_PLATFORM) are enabled."
-  (multiple-value-bind (sysname nodename release version machine)
-      (get-uname-raw)
+  (let ((names (get-uname-raw fields)))
     (make-system-info
-     :sysname          (or sysname "")
-     :nodename         (or nodename "")
-     :release          (or release "")
-     :version          (or version "")
-     :machine          (or machine "")
-     :processor        "unknown"
-     :hardware-platform "unknown"
+     :sysname          (getf names :sysname "")
+     :nodename         (getf names :nodename "")
+     :release          (getf names :release "")
+     :version          (getf names :version "")
+     :machine          (getf names :machine "")
      :operating-system (host-operating-system))))
 
 (defun system-field-value (info field)
@@ -90,7 +117,7 @@ version, machine.  They are all empty if the call fails."
     (:hardware-platform (system-info-hardware-platform info))
     (:operating-system  (system-info-operating-system info))))
 
-(defun uname-fields (fields &key all-p (info (get-system-info)))
+(defun uname-fields (fields &key all-p (info (get-system-info fields)))
   "Return an ordered alist of (KEYWORD . VALUE) pairs for FIELDS.
 
    FIELDS is a list of keywords drawn from +ALL-FIELDS+. Ordering follows
@@ -107,7 +134,7 @@ version, machine.  They are all empty if the call fails."
         (let ((val (system-field-value info field)))
           (unless (and all-p
                        (or (eq field :processor) (eq field :hardware-platform))
-                       (equal val "unknown"))
+                       (string= val "unknown"))
             (push (cons field val) result)))))
     (nreverse result)))
 

@@ -20,6 +20,7 @@
   (:use #:cl)
   (:import-from #:consutils.common
    #:cstring
+   #:c-isspace-p
    #:errno
    #:cstr
    #:with-cstrings

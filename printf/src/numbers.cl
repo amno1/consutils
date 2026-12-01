@@ -38,7 +38,6 @@
 (deftype byte8 () '(unsigned-byte 8))
 
 (declaim
-         (ftype (function (byte8) (values boolean &optional)) %space-p)
          (ftype (function (octets) (values boolean (integer 0) fixnum
                                            &optional)) %scan-integer)
          (ftype (function (octets t)
@@ -49,9 +48,6 @@
           (function (octets fixnum simple-string) (values boolean &optional))
           %starts-with-ci))
 
-(defun %space-p (b)
-  (or (= b 32) (<= 9 b 13)))
-
 (defun %scan-integer (s)
   "strtol-like scan of the octets S with base 0.  Returns (VALUES
    NEGATIVE-P MAGNITUDE END) where END is S's start when nothing parsed."
@@ -60,7 +56,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((n (length s)) (i 0) (neg nil))
     (declare (type fixnum n i))
-    (loop while (and (< i n) (%space-p (aref s i))) do (incf i))
+    (loop while (and (< i n) (c-isspace-byte-p (aref s i))) do (incf i))
     (when (and (< i n) (find (aref s i) '(43 45)))
       (setf neg (= (aref s i) 45))
       (incf i))
@@ -197,7 +193,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (declare (type octets s))
   (loop with i of-type fixnum = 0
-        while (and (< i (length s)) (%space-p (aref s i)))
+        while (and (< i (length s)) (c-isspace-byte-p (aref s i)))
         do (incf i)
         finally (return
                   (if (and (< i (length s)) (find (aref s i) '(43 45)))

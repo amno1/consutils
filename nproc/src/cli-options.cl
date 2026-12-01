@@ -69,7 +69,7 @@ Original coreutils version written by Giuseppe Scrivano.
    decimal number (leading white space and + allowed); too large is clamped."
   (with-cstrings (string)
     (let* ((n (length string))
-           (i (or (position-if-not #'%space-p string) n))
+           (i (or (position-if-not #'c-isspace-p string) n))
            (i (if (and (< i n) (char= (char string i) #\+)) (1+ i) i)))
       (if (and (< i n) (every #'digit-char-p (subseq string i)))
           (clamp-ulong (parse-integer string :start i))
@@ -98,4 +98,5 @@ Original coreutils version written by Giuseppe Scrivano.
           *invocation-name*)
   (finish-output *error-output*)
   (sb-ext:exit :code 1 :abort t))
+
 ;;; cli-options.cl ends here

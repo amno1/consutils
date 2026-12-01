@@ -22,7 +22,12 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:*copyright-header*
-   #:usage-fail
+   #:define-main
+   #:*invocation-name*
+   #:program-basename
+   #:program-usage-failure
+   #:quote-arg
+   #:usage-failure
    #:with-cli-args
    #:parse-standard-args)
   (:import-from #:uname.api
@@ -46,6 +51,7 @@
    #:output-uname
    #:uname-config
    #:make-uname-config
+   #:uname-config-action
    #:uname-config-mode
    #:uname-config-fields
    #:uname-config-all-p

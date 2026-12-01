@@ -32,9 +32,6 @@
 
 (defconstant +ulong-max+ (1- (expt 2 64)))
 
-(defun %space-p (c)
-  (case c ((#\Space #\Tab #\Newline #\Return #\Page #\Vt) t)))
-
 (declaim (inline clamp-ulong))
 
 (defun clamp-ulong (n)
@@ -54,14 +51,16 @@
       0
       (with-cstrings (string)
         (let* ((n (length string))
-               (i (or (position-if-not #'%space-p string) n)))
+               (i (or (position-if-not #'c-isspace-p string) n)))
           (declare (type fixnum n i))
           (if (and (< i n) (digit-char-p (char string i)))
               (let*
                   ((end (or (position-if-not #'digit-char-p string :start i) n))
                    (value
                     (clamp-ulong (parse-integer string :start i :end end)))
-                   (rest (or (position-if-not #'%space-p string :start end) n)))
+                   (rest (or (position-if-not #'c-isspace-p string
+                                              :start end)
+                             n)))
                 (declare (type fixnum end rest))
                 (cond ((= rest n) value)
                       ((char= (char string rest) #\,) value)
@@ -222,4 +221,5 @@
     (if (> limit 1)
         (min (%available query) limit)
         limit)))
+
 ;;; api.cl ends here

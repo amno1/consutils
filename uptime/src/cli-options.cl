@@ -26,10 +26,9 @@ in the run queue over the last 1, 5 and 15 minutes.  Processes in
 an uninterruptible sleep state also contribute to the load average.
 If FILE is not specified, use ~a.  ~a as FILE is common.
 
-Mandatory arguments to long options are mandatory for short options too.
         --help     display this help and exit
         --version  output version information and exit
-~%~?" *program-name* +utmp-file+ +wtmp-file+ *help-header* '("uptime")))
+~%~?" *invocation-name* +utmp-file+ +wtmp-file+ *help-header* '("uptime")))
 
 (defparameter *version* "0.1.0")
 

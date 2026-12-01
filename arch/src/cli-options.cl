@@ -57,12 +57,13 @@ Original coreutils version written by David MacKenzie and Karel Zak.
 (defun parse-cli-args (args)
   "Parse ARGS (the command line without argv[0])."
   (let* ((config (make-arch-config))
-         (operands (with-cli-args (args :long *long-options*
-                                        :prefix *invocation-name*)
-                     (:help (setf (arch-config-action config) :help)
-                            (return-from parse-cli-args config))
-                     (:version (setf (arch-config-action config) :version)
-                               (return-from parse-cli-args config)))))
+         (operands
+           (with-cli-args (args :long *long-options*
+                                :prefix *invocation-name*)
+             (:help (setf (arch-config-action config) :help)
+                    (return-from parse-cli-args config))
+             (:version (setf (arch-config-action config) :version)
+                       (return-from parse-cli-args config)))))
     (when operands
       (extra-operand (first operands)))
     config))

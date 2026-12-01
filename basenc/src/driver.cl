@@ -59,30 +59,24 @@
   "Write BYTES to STREAM, breaking lines at WRAP-COLUMN chars. Returns the
    new column. WRAP-COLUMN=0 writes without wrapping."
   (declare (type (simple-array (unsigned-byte 8) (*)) bytes)
-           (type fixnum wrap-column current-column))
+           (type (and fixnum unsigned-byte) wrap-column current-column))
   ;; Raw buffers and boxed words handed to the stream and syscall wrappers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (zerop wrap-column)
       (progn (write-sequence bytes stream) current-column)
-      (let ((written 0)
-            (col current-column)
-            (len (length bytes)))
-        (declare (type fixnum written col len))
-        (loop while (< written len)
-              do (let ((to-write (min (- wrap-column col) (- len written))))
-                   (if (zerop to-write)
-                       (progn
-                         (write-byte 10 stream)
-                         (setf col 0))
-                       (progn
-                         (write-sequence bytes stream
-                                         :start written
-                                         :end (+ written to-write))
-                         (incf col to-write)
-                         (incf written to-write)))))
-        col)))
+      (let* ((n (length bytes))
+             ;; At most one newline for every line begun.
+             (lines (make-array (+ n (ceiling (+ n current-column) wrap-column))
+                                :element-type '(unsigned-byte 8))))
+        (multiple-value-bind (size column)
+            (sb-sys:with-pinned-objects (bytes lines)
+              (wrap-lines-sap (sb-sys:vector-sap bytes) n
+                              (sb-sys:vector-sap lines)
+                              wrap-column current-column))
+          (write-sequence lines stream :end size)
+          column))))
 
-
+
 
 ;;; Encoding of the encodings that have no kernel
 

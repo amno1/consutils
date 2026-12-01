@@ -156,6 +156,7 @@ NEWLINES and LINE; return the bytes and the final NEWLINES."
    mimicking successive read(2) calls.  NEWLINES and LINE set the
    initial stream state."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (check-type block-size (or null (integer 1)))
   (let* ((src (if (typep octets '(simple-array (unsigned-byte 8) (*)))
                   octets
                   (coerce octets '(simple-array (unsigned-byte 8) (*)))))

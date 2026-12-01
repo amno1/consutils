@@ -80,7 +80,6 @@
   (fd 1 :type fixnum)
   (st nil)
   (mode 0)
-  (buffer nil)
   (threads 1 :type fixnum)
   (threads-explicit nil)
   (chunk 0 :type fixnum))
@@ -123,7 +122,7 @@
         (t
          (multiple-value-bind (kind errno)
              (cat-one-fd (output-config output) (output-fmt output) in-fd in-st
-                         out-fd (output-mode output) (output-buffer output)
+                         out-fd (output-mode output)
                          (output-threads output)
                          (output-threads-explicit output)
                          (output-chunk output))
@@ -200,8 +199,7 @@ input afterwards, if FILES name it."
   (declare (type output output))
   ;; Buffers and modes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (setf (output-buffer output) (make-buffer +copy-buffer-size+)
-        (output-fmt output) (%make-fmt-for (output-config output)))
+  (setf (output-fmt output) (%make-fmt-for (output-config output)))
   ;; A pipe holds 64 KiB by default, so every splice into it would move at
   ;; most that much.  Grow it without shrinking an already larger pipe.
   (when (and (null (output-fmt output))
@@ -223,11 +221,10 @@ input afterwards, if FILES name it."
     (unwind-protect
          (progn
            (%prepare-output output)
-           (with-spare-pipe
+           (with-shared
              (%cat-inputs output
                           (or (cat-config-files config) (list "-"))
                           close-stdin)))
-      (when (output-buffer output) (free-buffer (output-buffer output)))
       (when (output-fmt output) (free-fmt (output-fmt output))))))
 
 (defun run (config &key (out-fd 1) close-stdin)
@@ -243,7 +240,7 @@ input afterwards, if FILES name it."
              1))))
 
 (defun cat-one-fd
-    (config fmt in-fd in-st out-fd out-mode ibuf threads threads-explicit chunk)
+    (config fmt in-fd in-st out-fd out-mode threads threads-explicit chunk)
   "Copy one open input to the output.
 
 Returns NIL or :READ/:WRITE and an errno."
@@ -256,17 +253,16 @@ Returns NIL or :READ/:WRITE and an errno."
     (when (sb-posix:s-isreg in-mode)
       (%posix-fadvise in-fd 0 0 +posix-fadv-sequential+))
     (if (null fmt)
-        (copy-plain in-fd out-fd in-mode out-mode ibuf +copy-buffer-size+
-                    (sb-posix:stat-size in-st))
+        (copy-plain in-fd out-fd in-mode out-mode (sb-posix:stat-size in-st))
         (let ((parallel-end
                (and (> threads 1)
                     (sb-posix:s-isreg in-mode)
                     (let* ((pos (%lseek in-fd 0 sb-posix:seek-cur))
                            (size (sb-posix:stat-size in-st)))
                       (and pos
-                           (>= (- size pos) (if threads-explicit (* 2 chunk)
-                                                +parallel-min-size+))
-                           (>= (- size pos) (* 2 chunk))
+                           (>= (- size pos)
+                               (max (* 2 chunk) (if threads-explicit 0
+                                                    +parallel-min-size+)))
                            (cons pos size))))))
           (multiple-value-bind (kind errno)
               (if parallel-end
@@ -282,7 +278,8 @@ Returns NIL or :READ/:WRITE and an errno."
                 (values kind errno)
                 ;; Everything, or whatever follows the parallel region
                 ;; (a file that grew), on the sequential path.
-                (format-stream fmt in-fd out-fd ibuf +copy-buffer-size+)))))))
+                (format-stream fmt in-fd out-fd (%copy-buffer)
+                               +copy-buffer-size+)))))))
 
 (defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
                        show-ends ends show-nonprinting vmode show-tabs tabs
@@ -295,6 +292,7 @@ GNU long-option names (:NUMBER-NONBLANK, :SQUEEZE-BLANK, :SHOW-ENDS,
 :SHOW-NONPRINTING, :SHOW-TABS, :SHOW-ALL) and short aliases (:NONBLANK,
 :SQUEEZE, :ENDS, :VMODE, :TABS, :ALL). Uses the exact same copy/stream/parallel
 SIMD path as CLI RUN and returns 0 or 1."
+  (check-type chunk-size (integer #.+min-chunk-size+))
   (let* ((file-list (etypecase files
                       (null nil)
                       (list files)

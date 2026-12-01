@@ -38,16 +38,22 @@
     (write-char #\Newline out)))
 
 (defun build-filled-buffer (pattern &key (target-size 8192))
+  "Return PATTERN repeated as often as fits in TARGET-SIZE characters, but at
+least once.  Mirrors yes.c's `bufused = bufalloc / copysize * copysize'."
   (declare (type (integer 1 #.most-positive-fixnum) target-size))
-  "Return a string at least ~TARGET-SIZE characters long, formed by
-   repeating PATTERN. Mirrors yes.c's `bufused = bufalloc / copysize *
-   copysize': the result is the largest multiple of (length PATTERN)
-   that does not exceed TARGET-SIZE (but at least one copy)."
+  ;; The size of the result is not typed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (pattern)
-    (let* ((pat-len (max 1 (length pattern)))
-           (reps (max 1 (floor target-size pat-len))))
-      (with-output-to-string (out)
-        (loop repeat reps
-              do (write-string pattern out))))))
+    (let* ((once (length pattern))
+           (size (if (zerop once)
+                     0
+                     (* once (max 1 (floor target-size once)))))
+           (out (make-string size)))
+      (replace out pattern)
+      ;; Copy what is there already, twice as much every time.
+      (loop for done = once then (* 2 done)
+            while (< 0 done size)
+            do (replace out out :start1 done :end2 (min done (- size done))))
+      out)))
 
 ;;; api.cl ends here

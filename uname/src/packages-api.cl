@@ -23,7 +23,8 @@
    #:errno
    #:cstr
    #:with-cstrings
-   #:utsname-strings)
+   #:utsname-strings
+   #:strerror)
   (:export
    #:system-info
    #:make-system-info
@@ -37,6 +38,7 @@
    #:system-info-operating-system
    #:get-system-info
    #:+all-fields+
+   #:field-label
    #:uname-fields
    #:output-uname))
 

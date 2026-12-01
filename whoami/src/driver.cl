@@ -26,10 +26,9 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun run (operands &key (stream *standard-output*)
-                          (error-stream *error-output*))
-  "Execute whoami. OPERANDS is the list from PARSE-CLI-ARGS.
-   Returns 0 on success, 1 on error."
+(defun run (operands &key stream (error-stream *error-output*))
+  "Execute whoami. Return 0 on success, 1 on error.  The name goes to STREAM,
+or without one to standard output in the bytes the system gave."
   ;; whoami accepts no operands — any at all is an error.
   (when operands
     (format error-stream "~a: extra operand ~a~%"
@@ -41,14 +40,16 @@
   (multiple-value-bind (name errno uid) (current-user-name)
     (cond
       (name
-       (write-line name stream)
-       (finish-output stream)
-       0)
+       (cond (stream
+              (write-line name stream)
+              (finish-output stream)
+              0)
+             (t (write-names (format nil "~a~%" name)))))
       (t
        (format error-stream "~a: cannot find name for user ID ~d~@[: ~a~]~%"
                *program-name* uid
                (when (plusp (the (signed-byte 32) errno))
-                 (sb-int:strerror errno)))
+                 (strerror errno)))
        (finish-output error-stream)
        1))))
 

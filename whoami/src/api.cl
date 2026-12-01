@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Pure whoami logic: effective-uid lookup, getpwuid wrapper, errno
-;;; access. No stream I/O; library users call CURRENT-USER-NAME.
+;;; Pure whoami logic: effective-uid lookup and getpwuid wrapper. No stream I/O; library users call CURRENT-USER-NAME.
 
 ;;; Code:
 
@@ -34,49 +33,6 @@
       ("getpwuid" %getpwuid) (sb-alien:* sb-alien:c-string)
     (uid sb-alien:unsigned-int)))
 
-;; errno is thread-local on glibc and most modern libcs. __errno_location
-;; is the glibc name; BSD and Darwin expose __error. Fall back to a
-;; no-op accessor elsewhere — in that case we report errno as 0, which
-;; matches the common "user not in passwd database" case.
-(declaim (inline %errno-location))
-#+linux
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("__errno_location" %errno-location)
-      sb-sys:system-area-pointer))
-
-(declaim (inline %errno-location))
-#+(or darwin freebsd netbsd openbsd dragonfly)
-(sb-alien:define-alien-routine ("__error" %errno-location)
-    sb-sys:system-area-pointer)
-
-#-(or linux darwin freebsd netbsd openbsd dragonfly)
-(progn
-  (defun %errno-location () (sb-sys:int-sap 0))
-  (warn "whoami: unknown platform; errno-based diagnostics disabled"))
-
-(defun get-errno ()
-  "Return the current value of errno, or 0 when unsupported."
-  (let ((sap (%errno-location)))
-    (if (sb-sys:sap= sap (sb-sys:int-sap 0))
-        0
-        (sb-alien:deref
-         (sb-alien:sap-alien sap (sb-alien:* sb-alien:int))))))
-
-(defun set-errno (val)
-  "Set errno to VAL. No-op when unsupported."
-  (declare (type fixnum val))
-  (let ((sap (%errno-location)))
-    (unless (sb-sys:sap= sap (sb-sys:int-sap 0))
-      (setf (sb-alien:deref
-             (sb-alien:sap-alien sap (sb-alien:* sb-alien:int)))
-            val)))
-  val)
-
-(declaim (inline %set-errno))
-(defun %set-errno (val)
-  (set-errno val))
-
-
 ;;; Public API
 
 (defun effective-uid ()
@@ -88,13 +44,12 @@
    ERRNO is the errno value at failure time (0 on success or \"not found\")."
   (declare (type (unsigned-byte 32) uid))
   ;; pw_name is the first member of struct passwd.
-  (let ((passwd (%getpwuid uid))
-        (errno (get-errno)))
+  (clear-errno)
+  (let ((passwd (%getpwuid uid)))
     (if (sb-alien:null-alien passwd)
         ;; No entry (errno 0) or an error.
-        (values nil errno)
-        (let ((name (sb-alien:deref passwd)))
-          (values name (if name 0 errno))))))
+        (values nil (errno))
+        (values (sb-alien:deref passwd) 0))))
 
 (defun current-user-name ()
   "Return (VALUES NAME ERRNO UID) for the current effective user.
@@ -106,9 +61,9 @@
 
    NAME is NIL on failure; ERRNO is the errno at failure time; UID is the
    effective uid (useful in the diagnostic)."
-  (%set-errno 0)
+  (clear-errno)
   (let ((uid (%geteuid))
-        (errno1 (get-errno)))
+        (errno1 (errno)))
     (if (and (= uid #xFFFFFFFF) (plusp errno1))
         ;; uid == NO_UID and geteuid() failed → skip getpwuid.
         (values nil errno1 uid)

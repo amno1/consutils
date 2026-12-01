@@ -27,6 +27,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (uname-config (:copier nil))
+  (action :run :type (member :run :help :version))
   ;; :uname or :arch
   (mode :uname :type (member :uname :arch))
   ;; Set of field keywords (subset of +ALL-FIELDS+)
@@ -36,28 +37,22 @@
   ;; Last of -a / -A wins for LABELED; -a clears it, -A sets it.
   (labeled nil :type boolean))
 
-(defvar *program-name* "uname"
-  "Name shown in usage/error messages, set from argv[0].")
-
 
 ;;; Help / version
 
-(defvar *invocation-name* "uname"
-  "argv[0] as typed, used in diagnostics, the usage line and the help hint.")
-
 (defparameter *uname-options-help*
   "  -a, --all                print all information, in the following order,
-except omit -p and -i if unknown
--A, --all-labeled        print all information, one labeled field per line,
-except omit -p and -i if unknown
--s, --kernel-name        print the kernel name
--n, --nodename           print the network node hostname
--r, --kernel-release     print the kernel release
--v, --kernel-version     print the kernel version
--m, --machine            print the machine hardware name
--p, --processor          print the processor type (non-portable)
--i, --hardware-platform  print the hardware platform (non-portable)
--o, --operating-system   print the operating system
+                             except omit -p and -i if unknown
+  -A, --all-labeled        print all information, one labeled field per line,
+                             except omit -p and -i if unknown
+  -s, --kernel-name        print the kernel name
+  -n, --nodename           print the network node hostname
+  -r, --kernel-release     print the kernel release
+  -v, --kernel-version     print the kernel version
+  -m, --machine            print the machine hardware name
+  -p, --processor          print the processor type (non-portable)
+  -i, --hardware-platform  print the hardware platform (non-portable)
+  -o, --operating-system   print the operating system
 "
   "The lines of uname's help that describe the options arch does not have.")
 
@@ -70,25 +65,16 @@ except omit -p and -i if unknown
   (when (eq mode :uname)
     (write-string *uname-options-help* stream))
   (format stream "      --help               display this help and exit
---version            output version information and exit
+      --version            output version information and exit
 ~%~?" *help-header* (list (if (eq mode :arch) "arch" "uname"))))
 
 (defparameter *version* "0.1.0")
 
-(defun print-version (&optional (stream *standard-output*))
+(defun print-version (&optional (stream *standard-output*) (mode :uname))
   (format stream "~a (CL consutils) ~a~%~a
 Original coreutils version written by David MacKenzie.
-" *program-name* *version* *copyright-header*))
+" (if (eq mode :arch) "arch" "uname") *version* *copyright-header*))
 
-(defun print-help-and-quit (format-string &rest args)
-  ;; error() names the program; getopt's own complaints carry argv[0] as typed
-  (with-cstrings (format-string)
-    (let ((prefix (if (eql 0 (search "extra operand" format-string))
-                      *program-name*
-                      *invocation-name*)))
-      (apply #'usage-fail prefix *invocation-name* 1 format-string args))))
-
-
 ;;; Parsing helpers
 
 (defun add-field (config field)
@@ -117,24 +103,14 @@ Original coreutils version written by David MacKenzie.
     ("version" :version))
   "uname.c's longopts, in its order (which shows in ambiguity messages).")
 
-(declaim (inline %print-and-exit))
-(defun %print-and-exit (key mode)
-  "Print the help of MODE or the version, as KEY says, and exit."
-  (if (eq key :help)
-      (print-help :mode mode)
-      (print-version))
-  (sb-ext:exit :code 0 :abort t))
-
 ;;; Arch mode: only --help / --version, nothing else.
 
 (defun parse-arch-cli (argv)
-  (multiple-value-bind (operands terminal)
-      (parse-standard-args argv #'print-help-and-quit)
-    (when terminal
-      (%print-and-exit terminal :arch))
-    (when operands
-      (print-help-and-quit "extra operand '~a'" (first operands)))
-    (make-uname-config :mode :arch :fields '(:machine))))
+  (multiple-value-bind (operands terminal) (parse-standard-args argv)
+    (when (and operands (not terminal))
+      (program-usage-failure "extra operand ~a" (quote-arg (first operands))))
+    (make-uname-config :mode :arch :fields '(:machine)
+                       :action (or terminal :run))))
 
 ;;; Uname mode
 
@@ -151,23 +127,27 @@ Original coreutils version written by David MacKenzie.
     (#\p (add-field config :processor))
     (#\i (add-field config :hardware-platform))
     (#\o (add-field config :operating-system))
-    (t (%print-and-exit key :uname))))
+    ;; Left to the caller, which prints and returns.
+    ((:help :version) (setf (uname-config-action config) key))))
 
 (defun parse-uname-cli (argv)
   (let* ((config (make-uname-config :mode :uname))
          (operands (with-cli-args (argv :long *uname-long-options*
                                         :short "aAsnrvmpio"
                                         :diag-long-arg-p t
-                                        :fail #'print-help-and-quit
+                                        :fail #'usage-failure
                                         :key key)
-                     (t (%apply-option config key)))))
+                     (t (%apply-option config key)
+                        (unless (eq (uname-config-action config) :run)
+                          (return-from parse-uname-cli config))))))
     (when operands
-      (print-help-and-quit "extra operand '~a'" (first operands)))
+      (program-usage-failure "extra operand ~a" (quote-arg (first operands))))
     config))
 
 (defun parse-cli-args (argv &key (mode :uname))
   "Parse command-line arguments ARGV (excluding argv[0]) for the given
-MODE.  Returns a populated UNAME-CONFIG.  Exits on error."
+MODE.  Returns a populated UNAME-CONFIG, whose ACTION says whether help or the
+version was asked for.  Exits on error."
   (ecase mode
     (:arch  (parse-arch-cli argv))
     (:uname (parse-uname-cli argv))))

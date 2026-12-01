@@ -24,21 +24,20 @@
    #:*copyright-header*
    #:define-main
    #:usage-fail
+   #:*invocation-name*
+   #:program-usage-failure
+   #:quote-arg
    #:parse-standard-args)
   (:import-from #:unlink.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*program-name*
    #:path-separator-p)
   (:export
    #:unlink-file
    #:+unlink-success+
    #:+unlink-failure+
    #:unlink-driver
-   #:unlink-config
-   #:make-unlink-config
-   #:unlink-config-file
    #:parse-cli-args
    #:print-help
    #:print-version

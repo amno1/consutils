@@ -17,17 +17,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun extract-trimmed-name (entry)
-  "Return ut_user with trailing spaces and NULs stripped."
-  (string-right-trim '(#\Space #\Nul) (cstr (utmp-entry-ut-user entry))))
-
 (defun collect-user-names (entries)
-  "Return a sorted list of trimmed user names from all USER_PROCESS
+  "Return a sorted list of trimmed user names from all user
    entries in ENTRIES. Duplicates are preserved — GNU's `users' does not
    deduplicate, so a user with two logins appears twice."
   (let ((names nil))
     (dolist (e entries)
-      (when (= (utmp-entry-ut-type e) +user-process+)
+      (when (user-process-p e)
         (push (extract-trimmed-name e) names)))
     (sort names #'string<)))
 

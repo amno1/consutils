@@ -91,11 +91,31 @@
       (return-from %grow-pipe +default-pipe-size+))
     (loop for want of-type fixnum = target then (ash want -1)
           while (> want cur)
-          do (set-pipe-size fd want)
-             (let ((now (%pipe-size fd)))
-               (when (and now (> now cur))
+          ;; The answer is the capacity the pipe has after the attempt.
+          do (let ((now (set-pipe-size fd want)))
+               (when (> now cur)
                  (return now)))
           finally (return cur))))
+
+;;; What the inputs of one run share: a pipe of our own, kept from one input
+;;; to the next as cat.c does, and a buffer.  Neither is made before it is
+;;; needed.
+
+(defstruct (shared (:copier nil))
+  (rd -1 :type fixnum)
+  (wr -1 :type fixnum)
+  (chunk 0 :type fixnum)
+  (buffer nil))
+
+(defvar *shared* nil
+  "What the inputs of the current run share, or NIL outside a run.")
+
+(defun %copy-buffer ()
+  "The run's buffer of +COPY-BUFFER-SIZE+ bytes."
+  ;; The address comes back boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (shared-buffer *shared*)
+      (setf (shared-buffer *shared*) (make-buffer +copy-buffer-size+))))
 
 (defun copy-read-write (in out buf size)
   "Plain read/write loop.  Returns NIL at end of input, or the values
@@ -161,18 +181,16 @@
   (declare (type fixnum rd out n))
   ;; Descriptors, buffers and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (make-buffer +copy-buffer-size+)))
-    (unwind-protect
-         (loop while (> n 0)
-               do (let ((got (%read rd buf (min n +copy-buffer-size+))))
-                    (declare (type fixnum got))
-                    (cond ((> got 0)
-                           (let ((e (full-write out buf got)))
-                             (when e (return e)))
-                           (decf n got))
-                          ((and (< got 0) (= (errno) sb-posix:eintr)))
-                          (t (return nil)))))
-      (free-buffer buf))))
+  (let ((buf (%copy-buffer)))
+    (loop while (> n 0)
+          do (let ((got (%read rd buf (min n +copy-buffer-size+))))
+               (declare (type fixnum got))
+               (cond ((> got 0)
+                      (let ((e (full-write out buf got)))
+                        (when e (return e)))
+                      (decf n got))
+                     ((and (< got 0) (= (errno) sb-posix:eintr)))
+                     (t (return nil)))))))
 
 (defun empty-pipe (rd out n)
   "Move the N bytes in the pipe RD to OUT with splice, or with read/write
@@ -193,55 +211,70 @@
                                       :fallback))))))
           finally (return :ok))))
 
-;;; The pipe of our own is kept from one input to the next, as cat.c does.
-
-(defstruct (spare-pipe (:copier nil))
-  (rd -1 :type fixnum)
-  (wr -1 :type fixnum)
-  (chunk 0 :type fixnum))
-
-(defvar *spare-pipe* nil
-  "The pipe the inputs of one run share, or NIL outside a run.")
-
-(defun %open-spare-pipe (p)
-  "Open and enlarge the pipe P unless it is open; false if there is none."
-  (declare (type spare-pipe p))
+(defun %open-shared-pipe (p)
+  "Open and enlarge the pipe of P unless it is open; false if there is none."
+  (declare (type shared p))
   ;; The descriptors come back boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (or (>= (spare-pipe-rd p) 0)
+  (or (>= (shared-rd p) 0)
       (handler-case
           (multiple-value-bind (rd wr) (sb-posix:pipe)
-            (setf (spare-pipe-rd p) rd
-                  (spare-pipe-wr p) wr
-                  (spare-pipe-chunk p) (%grow-pipe wr +pipe-size+))
+            (setf (shared-rd p) rd
+                  (shared-wr p) wr
+                  (shared-chunk p) (%grow-pipe wr +pipe-size+))
             t)
         (sb-posix:syscall-error () nil))))
 
-(defun %close-spare-pipe (p)
-  "Close the pipe P if it is open."
-  (declare (type spare-pipe p))
-  (when (>= (spare-pipe-rd p) 0)
-    (sb-posix:close (spare-pipe-rd p))
-    (sb-posix:close (spare-pipe-wr p))
-    (setf (spare-pipe-rd p) -1
-          (spare-pipe-wr p) -1)))
+(defun %close-shared-pipe (p)
+  "Close the pipe of P if it is open."
+  (declare (type shared p))
+  ;; The descriptors go to the syscall wrapper boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((rd (shared-rd p))
+        (wr (shared-wr p)))
+    (when (>= rd 0)
+      ;; Forget them first, so that nothing closes them a second time.
+      (setf (shared-rd p) -1
+            (shared-wr p) -1)
+      ;; Nothing is lost if closing one of them fails.
+      (ignore-errors (sb-posix:close rd))
+      (ignore-errors (sb-posix:close wr)))))
 
-(defmacro with-spare-pipe (&body body)
-  "Run BODY with one pipe for all its splicing, closed afterwards."
-  `(let ((*spare-pipe* (make-spare-pipe)))
+(defun %release-shared (p)
+  "Give back what P holds."
+  (declare (type shared p))
+  ;; The buffer address is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%close-shared-pipe p)
+  (when (shared-buffer p)
+    (free-buffer (shared-buffer p))
+    (setf (shared-buffer p) nil)))
+
+(defmacro with-shared (&body body)
+  "Run BODY with one pipe and one buffer for all of it, released afterwards."
+  `(let ((*shared* (make-shared)))
      (unwind-protect (progn ,@body)
-       (%close-spare-pipe *spare-pipe*))))
+       (%release-shared *shared*))))
+
+(defmacro ensuring-shared (&body body)
+  "Run BODY within the current run, or within one of its own."
+  `(flet ((body () ,@body))
+     (declare (dynamic-extent #'body))
+     (if *shared*
+         (body)
+         (with-shared (body)))))
 
 (defun %splice-rounds (in p out)
-  "Move IN to OUT through the open pipe P, for SPLICE-THROUGH-PIPE."
+  "Move IN to OUT through the open pipe of P.  Returns what SPLICE-THROUGH-PIPE
+does, and a fourth value that is true if the pipe was left empty."
   (declare (type fixnum in out)
-           (type spare-pipe p))
+           (type shared p))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((null (null-sap))
-        (rd (spare-pipe-rd p))
-        (wr (spare-pipe-wr p))
-        (chunk (spare-pipe-chunk p)))
+        (rd (shared-rd p))
+        (wr (shared-wr p))
+        (chunk (shared-chunk p)))
     (loop with progress = nil
           for r of-type fixnum = (%splice in null wr null chunk 0)
           do (cond ((> r 0)
@@ -249,10 +282,11 @@
                     (multiple-value-bind (state kind errno)
                         (empty-pipe rd out r)
                       (unless (eq state :ok)
-                        (return (values state kind errno)))))
-                   ((= r 0) (return (if progress :done :fallback)))
+                        (return (values state kind errno nil)))))
+                   ((= r 0)
+                    (return (values (if progress :done :fallback) nil nil t)))
                    ((= (errno) sb-posix:eintr))
-                   (t (return :fallback))))))
+                   (t (return (values :fallback nil nil t)))))))
 
 (defun splice-through-pipe (in out)
   "Splice IN to OUT through a pipe of our own.
@@ -260,17 +294,19 @@
   (declare (type fixnum in out))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((p (or *spare-pipe* (make-spare-pipe)))
-        (clean nil))
-    (unwind-protect
-         (if (%open-spare-pipe p)
-             (multiple-value-bind (state kind errno) (%splice-rounds in p out)
-               (setf clean (eq state :done))
-               (values state kind errno))
-             :fallback)
-      ;; After anything but success, bytes may be left in the pipe.
-      (unless (and clean (eq p *spare-pipe*))
-        (%close-spare-pipe p)))))
+  (ensuring-shared
+    (let ((p *shared*)
+          (empty nil))
+      (if (%open-shared-pipe p)
+          (unwind-protect
+               (multiple-value-bind (state kind errno left-empty)
+                   (%splice-rounds in p out)
+                 (setf empty left-empty)
+                 (values state kind errno))
+            ;; A pipe with bytes left in it cannot serve the next input.
+            (unless empty
+              (%close-shared-pipe p)))
+          :fallback))))
 
 (defun copy-with-splice (in out via-pipe)
   "Move the input to OUT with splice(2).  With VIA-PIPE the data goes
@@ -281,38 +317,40 @@
       (splice-through-pipe in out)
       (splice-direct in out)))
 
-(defun copy-plain (in out in-mode out-mode buf size &optional (in-size nil))
+(defun copy-plain (in out in-mode out-mode &optional (in-size nil))
   "Copy everything from descriptor IN to OUT using the best mechanism
    available.  IN-MODE and OUT-MODE are the st_mode values.  Returns NIL
    on success or :READ / :WRITE and an errno."
-  (declare (type fixnum in out size))
+  (declare (type fixnum in out))
   ;; Descriptors, buffers and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((in-reg (sb-posix:s-isreg in-mode))
-        (out-reg (sb-posix:s-isreg out-mode))
-        (in-fifo (sb-posix:s-isfifo in-mode))
-        (out-fifo (sb-posix:s-isfifo out-mode))
-        ;; A pipe of our own costs more than it saves on a small input.
-        (big (or (null in-size) (> in-size +splice-min-size+))))
-    (macrolet ((try-splice (via-pipe)
-                 `(multiple-value-bind (state kind errno)
-                      (copy-with-splice in out ,via-pipe)
-                    (case state
-                      (:done (return-from copy-plain nil))
-                      (:error (return-from copy-plain
-                                (values kind errno)))))))
-      (when (and in-reg out-reg)
-        (when (eq (copy-with-copy-file-range in out) :done)
-          (return-from copy-plain nil))
-        (when big
+  (ensuring-shared
+    (let ((in-reg (sb-posix:s-isreg in-mode))
+          (out-reg (sb-posix:s-isreg out-mode))
+          (in-fifo (sb-posix:s-isfifo in-mode))
+          (out-fifo (sb-posix:s-isfifo out-mode))
+          ;; A pipe of our own costs more than it saves on a small input.
+          (big (or (null in-size) (> in-size +splice-min-size+))))
+      (macrolet ((try-splice (via-pipe)
+                   `(multiple-value-bind (state kind errno)
+                        (copy-with-splice in out ,via-pipe)
+                      (case state
+                        (:done (return-from copy-plain nil))
+                        (:error (return-from copy-plain
+                                  (values kind errno)))))))
+        (when (and in-reg out-reg)
+          (when (eq (copy-with-copy-file-range in out) :done)
+            (return-from copy-plain nil))
+          (when big
+            (try-splice t))
+          (return-from copy-plain
+            (copy-read-write in out (%copy-buffer) +copy-buffer-size+)))
+        (when (or in-fifo out-fifo)
+          (try-splice (and in-reg out-fifo big)))
+        (when (and in-reg (not out-fifo) big)
+          (when (eq (copy-with-sendfile in out) :done)
+            (return-from copy-plain nil))
           (try-splice t))
-        (return-from copy-plain (copy-read-write in out buf size)))
-      (when (or in-fifo out-fifo)
-        (try-splice (and in-reg out-fifo big)))
-      (when (and in-reg (not out-fifo) big)
-        (when (eq (copy-with-sendfile in out) :done)
-          (return-from copy-plain nil))
-        (try-splice t))
-      (copy-read-write in out buf size))))
+        (copy-read-write in out (%copy-buffer) +copy-buffer-size+)))))
 
 ;;; copy.cl ends here

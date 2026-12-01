@@ -16,6 +16,9 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defvar *boottime* most-negative-fixnum
+  "The latest BOOT_TIME record seen so far by SCAN-ENTRIES.")
+
 (defstruct (who-config (:copier nil))
   (do-lookup       nil :type boolean)
   (short-list      nil :type boolean)
@@ -68,30 +71,30 @@
     (when (and (who-config-my-line-only config) (null ttyname))
       (return-from scan-entries nil))
 
-    (setf *boottime* 0)
-    (dolist (entry entries)
-      (let ((ut-type (utmp-entry-ut-type entry)))
-        (when (or (not (who-config-my-line-only config))
-                  (%str-endswith-p (utmp-entry-ut-line entry) ttyname))
-          (cond
-            ((and (who-config-need-users config) (= ut-type +user-process+))
-             (print-user config entry))
-            ((and (who-config-need-runlevel config) (= ut-type +run-lvl+))
-             (print-runlevel config entry))
-            ((and (who-config-need-boottime config) (= ut-type +boot-time+))
-             (print-boottime config entry))
-            ((and (who-config-need-clockchange config) (= ut-type +new-time+))
-             (print-clockchange config entry))
-            ((and (who-config-need-initspawn config) (= ut-type +init-process+))
-             (print-initspawn config entry))
-            ((and (who-config-need-login config) (= ut-type +login-process+))
-             (print-login config entry))
-            ((and (who-config-need-deadprocs config) (= ut-type +dead-process+))
-             (print-deadprocs config entry))))
-        (when (= ut-type +boot-time+)
-          (setf *boottime* (utmp-entry-ut-tv-sec entry)))))))
+    (let ((*boottime* most-negative-fixnum))
+      (dolist (entry entries)
+        (let ((ut-type (utmp-entry-ut-type entry)))
+          (when (or (not (who-config-my-line-only config))
+                    (%str-endswith-p (utmp-entry-ut-line entry) ttyname))
+            (cond
+              ((and (who-config-need-users config) (user-process-p entry))
+               (print-user config entry))
+              ((and (who-config-need-runlevel config) (= ut-type +run-lvl+))
+               (print-runlevel config entry))
+              ((and (who-config-need-boottime config) (= ut-type +boot-time+))
+               (print-boottime config entry))
+              ((and (who-config-need-clockchange config) (= ut-type +new-time+))
+               (print-clockchange config entry))
+              ((and (who-config-need-initspawn config) (= ut-type +init-process+))
+               (print-initspawn config entry))
+              ((and (who-config-need-login config) (= ut-type +login-process+))
+               (print-login config entry))
+              ((and (who-config-need-deadprocs config) (= ut-type +dead-process+))
+               (print-deadprocs config entry))))
+          (when (= ut-type +boot-time+)
+            (setf *boottime* (utmp-entry-ut-tv-sec entry))))))))
 
-
+
 ;;; list-entries-who (-q)
 
 ;; Mirrors who.c's list_entries_who
@@ -102,7 +105,7 @@
         (first t))
     (declare (type fixnum count))
     (dolist (entry entries)
-      (when (= (utmp-entry-ut-type entry) +user-process+)
+      (when (user-process-p entry)
         (unless first (write-char #\Space))
         (setf first nil)
         (write-string (extract-trimmed-name entry))
@@ -111,9 +114,11 @@
 
 (defun who (config filename check-pids)
   "Read FILENAME and run the appropriate display path. Mirrors who.c's
-   who(). Signals an error on I/O failure (main catches and reports)."
+   who().  A file that cannot be read has no records."
   (let ((*idle-now* nil)
-        (entries (read-utmp filename :check-pids check-pids)))
+        (entries (read-utmp filename :check-pids check-pids
+                                     :user-process-only
+                                     (who-config-short-list config))))
     (if (who-config-short-list config)
         (list-entries-who entries)
         (scan-entries config entries))

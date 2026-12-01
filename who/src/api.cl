@@ -28,10 +28,16 @@
 hard_locale says; C.UTF-8 is one."
   ;; The locale name is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  ;; A name that is not a locale leaves C in force.
-  (%setlocale +lc-all+ "C")
-  (%setlocale +lc-all+ "")
-  (let ((name (%setlocale +lc-time+ nil)))
+  (let ((before (%setlocale +lc-all+ nil))
+        (name nil))
+    (unwind-protect
+         (progn
+           ;; A name that is not a locale leaves C in force.
+           (%setlocale +lc-all+ "C")
+           (%setlocale +lc-all+ "")
+           (setf name (%setlocale +lc-time+ nil)))
+      (when before
+        (%setlocale +lc-all+ before)))
     (not (or (null name)
              (string= name "")
              (string= name "C")
@@ -76,8 +82,10 @@ hard_locale says; C.UTF-8 is one."
       (with-output-to-string (out)
         (loop with i = 0
               with n = (length format-string)
+              ;; DECODE-UNIVERSAL-TIME counts days from Monday.
+              with day = (mod (1+ dow) 7)
               while (< i n)
-              for c = (and (< i n) (char format-string i))
+              for c = (char format-string i)
               do (cond
                    ((char= c #\%)
                     (incf i)
@@ -92,8 +100,8 @@ hard_locale says; C.UTF-8 is one."
                       (#\S (format out "~2,'0d" sec))
                       (#\b (write-string (aref +month-abbrevs+ month) out))
                       (#\B (write-string (aref +month-names+ month) out))
-                      (#\a (write-string (aref +day-abbrevs+ dow) out))
-                      (#\A (write-string (aref +day-names+ dow) out))
+                      (#\a (write-string (aref +day-abbrevs+ day) out))
+                      (#\A (write-string (aref +day-names+ day) out))
                       (#\j (let ((yday (+ (aref +month-cum-days+ month)
                                           date
                                           (if (and (> month 2)
@@ -114,7 +122,7 @@ hard_locale says; C.UTF-8 is one."
 `who:who' dynamically binds this to NIL around each call for library reuse.")
 
 (defun idle-string (when boottime)
-  "Return a 6-char idle indicator:
+  "Return a 5-char idle indicator:
       \"  .  \" — less than a minute
       \"HH:MM\" — HH hours MM minutes
       \" old \" — when > 24 h, or WHEN is not in (BOOTTIME, now].
@@ -141,11 +149,6 @@ Uses `*idle-now*' when already bound, or initializes it once from current time;
   "Format ENTRY's ut_tv.tv_sec using TIME-FORMAT. Mirrors who.c's
    time_string."
   (format-time-string (utmp-entry-ut-tv-sec entry) time-format))
-
-(defun extract-trimmed-name (entry)
-  "Return ut_user with trailing spaces and NULs stripped (already trimmed
-   by our fixed-string reader, but be defensive)."
-  (string-right-trim '(#\Space #\Nul) (cstr (utmp-entry-ut-user entry))))
 
 (defun is-tty-writable-p (st-mode)
   (declare (type (unsigned-byte 32) st-mode))

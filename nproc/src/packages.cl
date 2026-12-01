@@ -23,6 +23,7 @@
    #:*help-header*
    #:*copyright-header*
    #:define-main
+   #:c-isspace-p
    #:with-cli-args
    #:quote-arg)
   (:import-from #:nproc.api
@@ -30,7 +31,6 @@
    #:clamp-ulong
    #:cstring
    #:with-cstrings
-   #:%space-p
    #:*invocation-name*
    #:*program-name*
    #:+ulong-max+

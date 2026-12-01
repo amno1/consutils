@@ -54,7 +54,10 @@
 #+x86-64
 (defun fpopcount (x)
   "The number of one bits in X."
-  (declare (type (unsigned-byte 64) x))
+  ;; Under a debug policy the call below would not become the instruction,
+  ;; and the function would call itself for ever.
+  (declare (type (unsigned-byte 64) x)
+           (optimize (speed 3) (safety 1) (debug 0)))
   (fpopcount x))
 
 (declaim (inline popcount64))

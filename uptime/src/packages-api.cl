@@ -24,7 +24,10 @@
    #:cstr
    #:with-cstrings
    #:needs-shell-quote-p
-   #:quote-auto)
+   #:quote-auto
+   #:strerror
+   #:*program-name*
+   #:+unix-to-universal+)
   (:import-from #:consutils.utmp
    #:utmp-entry
    #:utmp-entry-ut-type
@@ -33,7 +36,8 @@
    #:+user-process+
    #:+utmp-file+
    #:+wtmp-file+
-   #:read-utmp)
+   #:read-utmp
+   #:user-process-p)
   (:export
    #:utmp-entry
    #:+user-process+

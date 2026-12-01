@@ -25,6 +25,8 @@
    #:with-cstrings
    #:needs-shell-quote-p
    #:%setlocale
+   #:sap-byte-string
+   #:+unix-to-universal+
    #:quote-auto
    #:%ttyname)
   (:import-from #:consutils.utmp
@@ -49,7 +51,9 @@
    #:+dead-process+
    #:+utmp-file+
    #:+wtmp-file+
-   #:read-utmp)
+   #:read-utmp
+   #:user-process-p
+   #:extract-trimmed-name)
   (:export
    #:utmp-entry
    #:+empty+

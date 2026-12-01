@@ -23,12 +23,10 @@
 ;;; the lines are at least 64 characters long. If P characters still fit on the
 ;;; current line and P < 64, the block gets a newline after its first P
 ;;; characters. That is one VPERMI2B of the block and a vector of newlines with
-;;; an index vector from a 65 row table (row P: take byte 0..P-1, then byte 0 of
+;;; an index vector from a 64 row table (row P: take byte 0..P-1, then byte 0 of
 ;;; the second source, then bytes P..62), and the block's last character goes
-;;; out by a masked store one byte further on. When there is no break the mask
-;;; is empty and the index vector is the identity, so a block costs the same
-;;; either way and the loop has no branch on the line position. This is the
-;;; method of simdutf's Icelake encoder, minus the VPEXPANDB.
+;;; out by a masked store one byte further on. A block without a break is
+;;; stored as it is. After simdutf's Icelake encoder, minus the VPEXPANDB.
 
 ;;; Code:
 
@@ -37,14 +35,13 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 #+avx512vbmi
-;; Row P, 0 <= P < 64: i -> i for i < P, a newline at P, i -> i - 1 after it.
-;; Row 64: the identity, for a block without a break.
+;; Row P: i -> i for i < P, a newline at P, i -> i - 1 after it.
 (sb-ext:define-load-time-global +line-index-table+
-  (let ((table (make-array (* 65 64) :element-type '(unsigned-byte 8))))
-    (dotimes (p 65 table)
+  (let ((table (make-array (* 64 64) :element-type '(unsigned-byte 8))))
+    (dotimes (p 64 table)
       (dotimes (i 64)
         (setf (aref table (+ (* p 64) i))
-              (cond ((or (= p 64) (< i p)) i)
+              (cond ((< i p) i)
                     ((= i p) 64)          ; first byte of the second source
                     (t (1- i))))))))
 
@@ -64,13 +61,14 @@ full line is only written when more text follows, as in WRAP-LINES-xxx-SAP."
         (lookup (if url +b64url-lookup+ +b64-lookup+))
         (newlines (avx512bw:u8.64 10))
         (table +line-index-table+)
+        (last-byte (avx512bw:m8.64 (ash 1 63)))
         (i 0)
         (o 0)
         (room (- width col))
         (w64 (- width 64)))
     (declare (type (and fixnum unsigned-byte) room w64)
              (type avx512bw:u8.64 shuffle multishift lookup newlines)
-             (type (simple-array (unsigned-byte 8) (4160)) table)
+             (type (simple-array (unsigned-byte 8) (4096)) table)
              (type (and fixnum unsigned-byte) i o))
     (macrolet ((emit (chars)
                  `(let ((chars ,chars))
@@ -85,8 +83,8 @@ full line is only written when more text follows, as in WRAP-LINES-xxx-SAP."
                                   (avx512bw:u8.64-aref table (* 64 room))
                                   chars newlines))
                            ;; The 64th character, pushed one byte on.
-                           (setf (avx512bw:u8.64-sap-ref-masked
-                                  (avx512bw:m8.64 (ash 1 63)) dst (+ o 1))
+                           (setf (avx512bw:u8.64-sap-ref-masked last-byte dst
+                                                                (+ o 1))
                                  chars)
                            (incf o 65)
                            (incf room w64)))))

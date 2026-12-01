@@ -28,6 +28,7 @@
    #:cstring
    #:cstr
    #:with-cstrings
+   #:c-isspace-p
    #:usage-fail
    #:program-usage-failure
    #:usage-failure

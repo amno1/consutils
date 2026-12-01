@@ -98,26 +98,27 @@ Original coreutils version written by David MacKenzie.
   "Parse command-line arguments ARGV (excluding argv[0]).
    Returns a populated BASENAME-CONFIG. Exits on error."
   (let* ((config (make-basename-config))
-         (names (with-cli-args (argv :long *long-options*
-                                     :short "+as:z"
-                                     :diag-long-arg-p t
-                                     :prefix *program-name*
-                                     :help-name *program-name*
-                                     :key key
-                                     :value value)
-                  ((#\a :multiple)
-                   (setf (basename-config-multiple config) t))
-                  ((#\s :suffix)
-                   (setf (basename-config-suffix config) value
-                         (basename-config-multiple config) t))
-                  ((#\z :zero)
-                   (setf (basename-config-zero config) t))
-                  (:help
-                   (print-help)
-                   (sb-ext:exit :code 0 :abort t))
-                  (:version
-                   (print-version)
-                   (sb-ext:exit :code 0 :abort t)))))
+         (names
+           (with-cli-args (argv :long *long-options*
+                                :short "+as:z"
+                                :diag-long-arg-p t
+                                :prefix *program-name*
+                                :help-name *program-name*
+                                :key key
+                                :value value)
+             ((#\a :multiple)
+              (setf (basename-config-multiple config) t))
+             ((#\s :suffix)
+              (setf (basename-config-suffix config) value
+                    (basename-config-multiple config) t))
+             ((#\z :zero)
+              (setf (basename-config-zero config) t))
+             (:help
+              (print-help)
+              (sb-ext:exit :code 0 :abort t))
+             (:version
+              (print-version)
+              (sb-ext:exit :code 0 :abort t)))))
     (setf (basename-config-names config) (mapcar #'cstr names))
     (%check-operands config)
     config))

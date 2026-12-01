@@ -18,8 +18,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *program-name* "users")
-
 ;; who.c's list_entries_users: space between entries, newline after the last
 (defun list-entries-users (entries &key (stream *standard-output*))
   "Print sorted user names from ENTRIES.

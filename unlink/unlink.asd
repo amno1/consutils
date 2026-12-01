@@ -26,7 +26,6 @@
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "common")
                              (src "api")
                              (src "unlink-driver")))))
 

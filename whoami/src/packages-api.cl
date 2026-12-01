@@ -25,7 +25,8 @@
    #:with-cstrings
    #:needs-shell-quote-p
    #:quote-auto
-   #:%geteuid)
+   #:%geteuid
+   #:clear-errno)
   (:export
    #:current-user-name
    #:effective-uid

@@ -229,7 +229,8 @@ release what FMT holds."
      (loop for k of-type (integer 0 64) from 0 below 64 by 8
            do (let* ((w (sb-sys:sap-ref-64 in (+ i k)))
                      (s 0)
-                     (nlbits (if (or nl vmode) (%swar-eq w 10) 0)))
+                     ;; Wanted only where one of NL and VMODE holds.
+                     (nlbits (if (eq nl vmode) 0 (%swar-eq w 10))))
                 (declare (type (unsigned-byte 64) w s nlbits))
                 (when vmode
                   (setf s (logxor +highs+ (%swar-printable w))))
@@ -263,10 +264,9 @@ release what FMT holds."
 #+avx512
 (progn
   (defmacro %classify-avx512 ()
-    `(let ((v (avx512bw:u8.64-sap-ref in i))
-           (sp 0))
-       (declare (type avx512bw:u8.64 v)
-                (type (unsigned-byte 64) sp))
+    "Uses the block V that the kernel has loaded."
+    `(let ((sp 0))
+       (declare (type (unsigned-byte 64) sp))
        (macrolet ((bits (form)
                     `(the (unsigned-byte 64) (avx512bw:m8.64-value ,form))))
          (when vmode
@@ -287,14 +287,19 @@ release what FMT holds."
 
   (defmacro %copy64-avx512 ()
     `(setf (avx512bw:u8.64-sap-ref out o)
-           (avx512bw:u8.64-sap-ref in (+ i q)))))
+           (avx512bw:u8.64-sap-ref in (+ i q))))
+
+  ;; A plain chunk is V as it stands, with no second load.
+  (defmacro %store64-avx512 ()
+    `(setf (avx512bw:u8.64-sap-ref out o) v)))
 
 #+avx2
 (progn
   (defmacro %classify-avx2 ()
-    "Two 32-byte halves; each yields a 32-bit movemask."
-    `(macrolet ((half (off)
-                  `(let ((v (avx2:u8.32-sap-ref in (+ i ,off)))
+    "Two 32-byte halves, V0 and V1, which the kernel has loaded; each yields a
+32-bit movemask."
+    `(macrolet ((half (v)
+                  `(let ((v ,v)
                          (sp 0))
                      (declare (type avx2:u8.32 v)
                               (type (unsigned-byte 32) sp))
@@ -317,14 +322,18 @@ release what FMT holds."
                        (when cr-event
                          (setf sp (logior sp (bits (avx2:u8.32= v c13))))))
                      sp)))
-       (logior (the (unsigned-byte 32) (half 0))
+       (logior (the (unsigned-byte 32) (half v0))
                (the (unsigned-byte 64)
-                    (ash (the (unsigned-byte 32) (half 32)) 32)))))
+                    (ash (the (unsigned-byte 32) (half v1)) 32)))))
 
   (defmacro %copy64-avx2 ()
     `(setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in (+ i q))
            (avx2:u8.32-sap-ref out (+ o 32))
-           (avx2:u8.32-sap-ref in (+ i q 32)))))
+           (avx2:u8.32-sap-ref in (+ i q 32))))
+
+  (defmacro %store64-avx2 ()
+    `(setf (avx2:u8.32-sap-ref out o) v0
+           (avx2:u8.32-sap-ref out (+ o 32)) v1)))
 
 ;;; The pieces of a format kernel.  They are macros that share the kernel's
 ;;; variables: OUT and O are the output buffer and the position in it, IN and
@@ -426,18 +435,16 @@ release what FMT holds."
        ,copy64
        (incf o (- vn q)))))
 
-;; The next 64 bytes of input, or what is left of it.
-(defmacro %format-chunk (classify copy64)
-  `(let* ((remaining (- end i))
-          (vn (if (< remaining 64) remaining 64))
-          (valid (if (< remaining 64)
-                     (ldb (byte 64 0) (1- (ash 1 vn)))
-                     #xFFFFFFFFFFFFFFFF))
-          (sp (logand valid ,classify)))
-     (declare (type fixnum remaining vn)
-              (type (unsigned-byte 64) valid sp))
+;; One chunk of VN bytes.  BLOCK is the bindings it needs, MARKS the bytes
+;; that need work, and PLAIN copies the chunk when none does.
+(defmacro %format-chunk (block marks vn copy64 plain)
+  `(let* (,@block
+          (vn ,vn)
+          (sp ,marks))
+     (declare (type (integer 1 64) vn)
+              (type (unsigned-byte 64) sp))
      (if (zerop sp)
-         (%format-plain-chunk ,copy64)
+         (%format-plain-chunk ,plain)
          (%format-marked-chunk ,copy64))
      (incf i vn)))
 
@@ -467,7 +474,8 @@ release what FMT holds."
               (ignorable etab cbuf tabs vmode cr-event))
      ,@body))
 
-(defmacro define-format-kernel (name classify copy64 &optional vector-constants)
+(defmacro define-format-kernel
+    (name classify copy64 &key vector-constants block (plain copy64))
   "Define NAME, (fmt in start end lookahead) => position reached.
 
    Formats the bytes IN[START, END) onto the output buffer of FMT,
@@ -487,10 +495,16 @@ release what FMT holds."
               (sb-ext:unpin-nil)
               (sb-ext:muffle-conditions sb-ext:compiler-note))
      (%with-format-state (,vector-constants)
-       (loop
-         (when (or (>= i end) (> o limit))
-           (return))
-         (%format-chunk ,classify ,copy64))
+       ;; Whole chunks first, where the sizes are constants.
+       (loop while (and (<= (+ i 64) end) (<= o limit))
+             do (%format-chunk ,block ,classify 64 ,copy64 ,plain))
+       (when (and (< i end) (< (- end i) 64) (<= o limit))
+         (let ((rest (- end i)))
+           (declare (type (integer 1 63) rest))
+           (%format-chunk ,block
+                          (logand (ldb (byte 64 0) (1- (ash 1 rest)))
+                                  ,classify)
+                          rest ,copy64 ,plain)))
        ;; Without a need for the line state, NLS never held it.
        (when nl
          (setf (fmt-newlines fmt) nls))
@@ -506,21 +520,28 @@ release what FMT holds."
 (define-format-kernel format-block-avx2
   (%classify-avx2)
   (%copy64-avx2)
+  :vector-constants
   ((c9  (avx2:u8.32 9))
    (c10 (avx2:u8.32 10))
    (c13 (avx2:u8.32 13))
    (c32 (avx2:u8.32 32))
-   (c95 (avx2:u8.32 95))))
+   (c95 (avx2:u8.32 95)))
+  :block ((v0 (avx2:u8.32-sap-ref in i))
+          (v1 (avx2:u8.32-sap-ref in (+ i 32))))
+  :plain (%store64-avx2))
 
 #+avx512
 (define-format-kernel format-block-avx512
   (%classify-avx512)
   (%copy64-avx512)
+  :vector-constants
   ((c9  (avx512bw:u8.64 9))
    (c10 (avx512bw:u8.64 10))
    (c13 (avx512bw:u8.64 13))
    (c32 (avx512bw:u8.64 32))
-   (c95 (avx512bw:u8.64 95))))
+   (c95 (avx512bw:u8.64 95)))
+  :block ((v (avx512bw:u8.64-sap-ref in i)))
+  :plain (%store64-avx512))
 
 (declaim (inline format-block))
 (defun format-block (fmt in start end lookahead)

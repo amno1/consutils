@@ -19,7 +19,6 @@
 
 ;;; getloadavg
 
-(declaim (inline %getloadavg))
 (sb-alien:define-alien-routine ("getloadavg" %getloadavg) sb-alien:int
   (loadavg sb-sys:system-area-pointer)
   (nelem sb-alien:int))
@@ -28,26 +27,35 @@
   "Return a list of up to 3 doubles from getloadavg(3), or NIL on failure."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
-      (let* ((avg (make-array 3 :element-type 'double-float))
-             (n (sb-sys:with-pinned-objects (avg)
-                  (%getloadavg (sb-sys:vector-sap avg) 3))))
-        (when (>= n 0)
-          (loop for i below n collect (aref avg i))))
+      (sb-alien:with-alien ((avg (array sb-alien:double 3)))
+        (let ((n (%getloadavg (sb-alien:alien-sap avg) 3)))
+          (when (>= n 0)
+            (loop for i below n collect (sb-alien:deref avg i)))))
     (error () nil)))
 
 
 ;;; Boot time and user count
 
+(defun %boot-and-users (entries)
+  "Return the time of the last BOOT_TIME entry in ENTRIES, 0 if there is none,
+and the number of user entries."
+  (declare (type list entries))
+  (let ((boot 0)
+        (users 0))
+    (declare (type fixnum users))
+    (dolist (e entries (values boot users))
+      (when (user-process-p e)
+        (incf users))
+      (when (= (utmp-entry-ut-type e) +boot-time+)
+        (setf boot (utmp-entry-ut-tv-sec e))))))
+
 (defun user-process-count (entries)
-  "Count USER_PROCESS entries."
-  (count-if (lambda (e) (= (utmp-entry-ut-type e) +user-process+)) entries))
+  "Count the user entries."
+  (nth-value 1 (%boot-and-users entries)))
 
 (defun last-boot-time (entries)
   "Return the ut_tv.tv_sec of the last BOOT_TIME entry, or 0 if none."
-  (let ((bt 0))
-    (dolist (e entries bt)
-      (when (= (utmp-entry-ut-type e) +boot-time+)
-        (setf bt (utmp-entry-ut-tv-sec e))))))
+  (nth-value 0 (%boot-and-users entries)))
 
 (defun compute-uptime (now-unix boot-time)
   "Return (VALUES DAYS HOURS MINUTES) for UPTIME = NOW-UNIX - BOOT-TIME,

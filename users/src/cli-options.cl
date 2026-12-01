@@ -17,10 +17,9 @@
 Output who is currently logged in according to FILE.
 If FILE is not specified, use ~a.  ~a as FILE is common.
 
-Mandatory arguments to long options are mandatory for short options too.
         --help     display this help and exit
         --version  output version information and exit
-~%~?" *program-name* +utmp-file+ +wtmp-file+ *help-header* '("users")))
+~%~?" *invocation-name* +utmp-file+ +wtmp-file+ *help-header* '("users")))
 
 (defparameter *version* "0.1.0")
 

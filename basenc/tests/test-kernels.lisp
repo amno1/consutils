@@ -219,13 +219,14 @@
                                       :buffer-size 4096)
                      (values (and (eq ok-a ok-b) (equalp a b)) a b ok-a
                              ok-b)))))))
-      (dotimes (k 6000)
+      (dotimes (k 12000)
         (let* ((encoding (if (evenp k) :base64 :base64url))
                (data
                 (random-bytes (random (case (mod k 4) (0 40) (1 300) (2 3000)
                                             (t 20000)) state) state))
                (text (funcall (encoder-for encoding) data))
-               (width (nth (random 6 state) '(4 8 64 76 77 1000)))
+               (width (nth (random 14 state)
+                          '(1 2 3 4 8 60 61 63 64 65 75 76 77 1000)))
                (wrapped (let ((r (make-array 0 :element-type '(unsigned-byte 8)
                                              :adjustable t :fill-pointer 0)))
                           (loop for i from 0 below (length text) by width
@@ -260,6 +261,41 @@
                       ignore=~a  portable ~a/~d vector ~a/~d"
                      encoding width (length wrapped) ignore ok-a (length a) ok-b
                      (length b)))))))))
+
+;;; Base2 against its digits written out one at a time.
+(let ((state (sb-ext:seed-random-state 2)))
+  (dolist (msb '(t nil))
+    (dolist (n '(0 1 7 8 9 15 16 63 64 65 1000 4099))
+      (let ((input (random-bytes n state))
+            (expected (make-array (* 8 n) :element-type '(unsigned-byte 8))))
+        (dotimes (i (* 8 n))
+          (multiple-value-bind (byte k) (floor i 8)
+            (setf (aref expected i)
+                  (if (logbitp (if msb (- 7 k) k) (aref input byte)) 49 48))))
+        (check (equalp (funcall (encoder-for (if msb :base2msbf :base2lsbf))
+                                input)
+                       expected)
+               "base2 msb-first=~a n=~d" msb n)))))
+
+;;; Base58 there and back, and libgmp against the conversion in Lisp, at sizes
+;;; around the splits of the number.
+(let ((state (sb-ext:seed-random-state 58)))
+  (dolist (n '(0 1 8 116 117 118 233 234 235 468 469 470 3000))
+    (dolist (zeros '(0 1 5))
+      (let* ((input (concatenate '(simple-array (unsigned-byte 8) (*))
+                                 (make-list zeros :initial-element 0)
+                                 (random-bytes n state)))
+             (text (funcall (encoder-for :base58) input))
+             (lisp-text (let ((sb-gmp:*gmp-disabled* t))
+                          (funcall (encoder-for :base58) input))))
+        (check (equalp text lisp-text)
+               "base58 libgmp and Lisp differ: zeros=~d n=~d" zeros n)
+        (check (equalp (decode-octets :base58 text) input)
+               "base58 round trip zeros=~d n=~d" zeros n)
+        (check (equalp (let ((sb-gmp:*gmp-disabled* t))
+                         (decode-octets :base58 text))
+                       input)
+               "base58 decoding in Lisp zeros=~d n=~d" zeros n)))))
 
 (format t "~d checks, ~d failures~%" *checks* *failures*)
 (sb-ext:exit :code (if (zerop *failures*) 0 1))

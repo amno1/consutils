@@ -23,6 +23,7 @@
    #:*help-header*
    #:*copyright-header*
    #:define-main
+   #:*invocation-name*
    #:usage-fail
    #:program-usage-failure
    #:quote-arg
@@ -31,8 +32,7 @@
   (:import-from #:users.api
    #:cstr
    #:cstring
-   #:with-cstrings
-   #:*program-name*)
+   #:with-cstrings)
   (:export
    #:utmp-entry
    #:+user-process+

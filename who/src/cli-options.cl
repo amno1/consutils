@@ -17,13 +17,12 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *program-name* "who")
-
 
 ;;; Help / version
 
 (defun print-help (&optional (stream *standard-output*))
-  (format stream "Usage: ~a [OPTION]... [ FILE | ARG1 ARG2 ]~%" *program-name*)
+  (format stream "Usage: ~a [OPTION]... [ FILE | ARG1 ARG2 ]~%"
+          *invocation-name*)
   (format stream
           "Print information about users who are currently logged in.~%~%")
   (format stream "  -a, --all         same as -b -d --login -p -r -t -T -u~%")
@@ -110,12 +109,8 @@ Michael Stone.
                (who-config-include-idle config) t)
      :assumptions-off)
     (:lookup (setf (who-config-do-lookup config) t) :no-change)
-    (:help
-     (print-help)
-     (sb-ext:exit :code 0 :abort t))
-    (:version
-     (print-version)
-     (sb-ext:exit :code 0 :abort t))))
+    ;; Left to the caller, which prints and returns.
+    ((:help :version) key)))
 
 (defun %finish-config (config assumptions)
   "Fill in what follows from the options as a whole."
@@ -138,8 +133,9 @@ Michael Stone.
 ;;; Parser
 
 (defun parse-cli-args (args)
-  "Parse ARGS (list after argv[0]). Returns (VALUES CONFIG OPERANDS).
-Operands are the positional arguments remaining after options."
+  "Parse ARGS (list after argv[0]). Returns (VALUES CONFIG OPERANDS TERMINAL).
+Operands are the positional arguments remaining after options; TERMINAL is
+:HELP, :VERSION or NIL."
   (let* ((config (make-who-config))
          (assumptions t)
          (operands
@@ -149,8 +145,10 @@ Operands are the positional arguments remaining after options."
                                 :diag-long-arg-p t
                                 :fail #'usage-failure
                                 :key key)
-             (t (when (eq (%apply-option config key) :assumptions-off)
-                  (setf assumptions nil))))))
+             (t (case (%apply-option config key)
+                  (:assumptions-off (setf assumptions nil))
+                  ((:help :version)
+                   (return-from parse-cli-args (values config nil key))))))))
     (%finish-config config assumptions)
     (values config operands)))
 

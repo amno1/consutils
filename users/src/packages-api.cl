@@ -32,7 +32,9 @@
    #:+user-process+
    #:+utmp-file+
    #:+wtmp-file+
-   #:read-utmp)
+   #:read-utmp
+   #:user-process-p
+   #:extract-trimmed-name)
   (:export
    #:utmp-entry
    #:+user-process+
