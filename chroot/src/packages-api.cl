@@ -1,0 +1,49 @@
+;;; packages-api.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+(in-package #:cl-user)
+
+(defpackage #:chroot.api
+  (:use #:cl)
+  (:import-from #:consutils.common
+   #:%free
+   #:cstring
+   #:errno
+   #:cstr
+   #:with-cstrings
+   #:strerror
+   #:quote-arg
+   #:with-c-argv
+   #:%execvp
+   #:*program-name*
+   #:diag
+   #:diag-errno
+   #:lookup-pwuid
+   #:lookup-pwnam
+   #:lookup-grnam
+   #:user-groups)
+  (:export
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:is-root-p
+   #:parse-user-spec
+   #:parse-additional-groups
+   #:user-groups
+   #:apply-setgroups
+   #:exec-command))
+
+;;; packages-api.cl ends here

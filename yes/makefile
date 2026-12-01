@@ -1,0 +1,15 @@
+LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
+LISPFLAGS := --noinform --no-userinit --non-interactive
+
+all: ../bin/yes
+
+../bin/yes: yes.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+	@mkdir -p ../bin
+	rm -f ../bin/yes
+	$(LISP) $(LISPFLAGS) \
+		--eval '(require :asdf)' \
+		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
+		--eval '(asdf:make "yes")'
+
+clean:
+	rm -f ../bin/yes src/*.fasl

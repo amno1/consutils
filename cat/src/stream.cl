@@ -1,0 +1,67 @@
+;;; stream.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; The sequential formatting path, used for pipes, terminals, small
+;;; files and anything else that cannot be split up: read a block, run
+;;; the engine over it, write what it produced.  The engine's state
+;;; carries over from one block, and one file, to the next.
+
+;;; Code:
+
+(in-package :cat.api)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(defun fmt-flush (fmt fd)
+  "Write out whatever FMT has produced.  Returns NIL or an errno."
+  (let ((n (fmt-out-len fmt)))
+    (declare (type fixnum n))
+    (when (> n 0)
+      (setf (fmt-out-len fmt) 0)
+      (full-write fd (fmt-out fmt) n))))
+
+(defun format-stream (fmt in out ibuf isize)
+  "Read descriptor IN to the end, formatting onto descriptor OUT.
+   Returns NIL on success, or :READ / :WRITE and an errno."
+  (declare (type fmt fmt)
+           (type fixnum in out isize)
+           (type sb-sys:system-area-pointer ibuf)
+           (optimize (speed 3) (safety 1)))
+  (loop for n of-type fixnum = (%read in ibuf isize)
+        do (cond ((> n 0)
+           (loop with start of-type fixnum = 0
+                 with e = nil
+                 while (< start n)
+                 do (setf start (format-block fmt ibuf start n -1)
+                          e (fmt-flush fmt out))
+                 when e do (return-from format-stream (values :write e))))
+          ((= n 0) (return nil))
+          (t (let ((e (errno)))
+               (unless (= e sb-posix:eintr)
+                 (return (values :read e))))))))
+
+(defun finish-format (fmt out)
+  "End of all input: a CR that was waiting to learn what follows it is
+   by now known to be a plain one."
+  (when (fmt-pending-cr fmt)
+    (setf (fmt-pending-cr fmt) nil)
+    (setf (sb-sys:sap-ref-8 (fmt-out fmt) (fmt-out-len fmt)) 13)
+    (incf (fmt-out-len fmt))
+    (fmt-flush fmt out)))
+
+;;; stream.cl ends here

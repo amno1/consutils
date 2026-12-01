@@ -1,0 +1,107 @@
+;;; test-gnu.cl — Compare echo (argv[1]) with GNU /usr/bin/echo.
+
+(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+
+(defpackage #:consutils.tests.echo-gnu
+  (:use #:cl #:consutils.gnu-test))
+
+(in-package #:consutils.tests.echo-gnu)
+
+(let* ((args (cli-positional-args))
+       (ours (resolve-ours "echo" "../../bin/echo" *load-truename* (first args)))
+       (gnu "/usr/bin/echo")
+       (bs "\\"))
+  (flet ((check-echo (argv &optional posix)
+           (check-gnu gnu ours argv
+                      :canonical "echo"
+                      :extra-env (when posix '(("POSIXLY_CORRECT" . "1"))))))
+    (let* ((words (list "" "a" "hello world" "-" "--" "-n" "-e" "-E"
+                        "-ne" "-en" "-nE" "-neE" "-nn" "-eee" "-x" "-ex"
+                        "-n-" "--help" "--version" "--help=1" "-help"
+                        (concatenate 'string "x" bs "ty")))
+           (esc (append
+                 (loop for c across "abcefnrtv"
+                       collect (concatenate 'string bs (string c)))
+                 (list (concatenate 'string bs bs) bs
+                       (concatenate 'string bs "q")
+                       (concatenate 'string bs "x")
+                       (concatenate 'string bs "x4")
+                       (concatenate 'string bs "x41")
+                       (concatenate 'string bs "x414")
+                       (concatenate 'string bs "xg")
+                       (concatenate 'string bs "xG1")
+                       (concatenate 'string bs "xf")
+                       (concatenate 'string bs "xFF")
+                       (concatenate 'string bs "0")
+                       (concatenate 'string bs "01")
+                       (concatenate 'string bs "0101")
+                       (concatenate 'string bs "01010")
+                       (concatenate 'string bs "08")
+                       (concatenate 'string bs "1")
+                       (concatenate 'string bs "12")
+                       (concatenate 'string bs "123")
+                       (concatenate 'string bs "1234")
+                       (concatenate 'string bs "7")
+                       (concatenate 'string bs "777")
+                       (concatenate 'string bs "8")
+                       (concatenate 'string bs "9")
+                       (concatenate 'string bs "00")
+                       (concatenate 'string bs "000")
+                       (concatenate 'string bs "0000")
+                       (concatenate 'string bs "u0041")
+                       (concatenate 'string bs "U00000041")
+                       (concatenate 'string "a" bs "cb")
+                       (concatenate 'string bs "c")
+                       (concatenate 'string "x" bs)
+                       (concatenate 'string bs bs bs)
+                       (concatenate 'string bs bs "n")
+                       (concatenate 'string bs "n" bs "n")
+                       (concatenate 'string bs "e[0m")
+                       (concatenate 'string "tab" bs "tend")
+                       (concatenate 'string bs "0377")
+                       (concatenate 'string bs "0400")
+                       (concatenate 'string bs "400")
+                       (concatenate 'string bs "x100")))))
+      (dolist (posix '(nil t))
+        (check-echo nil posix)
+        (dolist (w (append words esc))
+          (check-echo (list w) posix)
+          (check-echo (list "-e" w) posix)
+          (check-echo (list "-E" w) posix)
+          (check-echo (list "-n" w) posix)
+          (check-echo (list "-ne" w) posix)
+          (check-echo (list "-neE" w) posix)
+          (check-echo (list "-Ene" w) posix)
+          (check-echo (list "a" w "b") posix)
+          (check-echo (list "-e" "a" w "b") posix))
+        (check-echo '("-n") posix)
+        (check-echo '("-n" "-n") posix)
+        (check-echo '("-e" "-n" "x") posix)
+        (check-echo '("x" "-n") posix)
+        (check-echo (list "-n" "-e" "-E" (concatenate 'string bs "t")) posix)
+        (check-echo (list "-e" "-E" (concatenate 'string bs "t")) posix)
+        (check-echo (list "-E" "-e" (concatenate 'string bs "t")) posix)
+        (check-echo '("--help" "x") posix)
+        (check-echo '("x" "--help") posix)
+        (check-echo '("-n" "--help") posix)
+        (check-echo '("-e" "--version") posix)))
+
+    (let* ((rng (make-rng 7))
+           (alphabet (coerce
+                      (append (make-list 6 :initial-element bs)
+                              (loop for c across "abcefnrtvx0123456789ABCDEFGgq -"
+                                    collect (string c))
+                              (list (string #\Newline) "é"))
+                      'vector))
+           (prefixes #(() () ("-e") ("-n") ("-ne") ("-E") ("-nE") ("--") ("-x"))))
+      (dotimes (i 1500)
+        (let* ((pref (rng-choice rng prefixes))
+               (nargs (rng-range rng 1 3))
+               (words (loop repeat nargs
+                            collect (apply #'concatenate 'string
+                                           (loop repeat (rng-range rng 0 14)
+                                                 collect (rng-choice rng alphabet))))))
+          (check-echo (append pref words) (< (rng-float rng) 0.2d0)))))
+
+    (check-help-version ours)
+    (report-and-exit)))

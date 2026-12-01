@@ -1,0 +1,120 @@
+;;; packages.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; Author: Arthur Miller <arthur.miller@live.com>
+;;; Keywords:
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; Package definitions for wordcount and wc-benchmark.
+
+;;; Code:
+
+(in-package #:cl-user)
+
+;; SB-SIMD-AVX512BW/-AVX512F only exist in an SBCL build whose sb-simd
+;; contrib carries the AVX-512 instruction-set additions (mask64,
+;; u8.64, u64.8, ...) -- the same #+avx512 feature that gates
+;; kernels-assembly-512(-vops).lisp, checked once in wordcount.asd.
+;;
+;; They're deliberately NOT :USE'd directly: SB-SIMD-AVX512BW/-AVX512F
+;; export several names (U8!, ...) that SB-SIMD-AVX2 already inherits
+;; from SB-SIMD-AVX. :use-ing both sides of that conflict signals
+;; a NAME-CONFLICT at DEFPACKAGE time. Local nicknames only; kernels
+;; using U8.64/MASK64/etc.
+
+(defpackage #:wordcount.cli
+  (:use #:cl #:with-user-abort #:wordcount.api)
+  (:import-from #:consutils.common
+   #:*help-header*
+   #:*copyright-header*
+   #:define-main
+   #:cstring
+   #:cstr
+   #:with-cstrings
+   #:with-cli-args
+   #:system-string
+   #:write-names)
+  (:shadowing-import-from #:wordcount.api #:debug)
+  (:nicknames #:wordcount #:wc)
+  (:export
+   ;; Re-exported from wordcount.api
+   #:+default-chunk-size+
+   #:ncpus
+   #:ensure-worker-pool
+   #:resolve-implementation
+   #:shutdown-worker-pool
+   #:wc
+   #:process-fd
+   #:count-lines-sap
+   #:count-words-sap
+   #:count-chars-ascii-sap
+   #:count-chars-utf8-sap
+   #:count-chars-utf8-strict-sap
+   #:count-bytes-sap
+   #:count-lines-and-words-sap
+   #:count-lines-and-chars-ascii-sap
+   #:count-lines-and-chars-utf8-sap
+   #:count-lines-and-chars-utf8-strict-sap
+   #:count-words-and-chars-ascii-sap
+   #:count-words-and-chars-utf8-sap
+   #:count-words-and-chars-utf8-strict-sap
+   #:count-lines-words-and-chars-ascii-sap
+   #:count-lines-words-and-chars-utf8-sap
+   #:count-lines-words-and-chars-utf8-strict-sap
+   #:count-lines-fd
+   #:count-words-fd
+   #:count-chars-ascii-fd
+   #:count-chars-utf8-fd
+   #:count-chars-utf8-strict-fd
+   #:count-bytes-fd
+   #:count-lines-and-words-fd
+   #:count-lines-and-chars-ascii-fd
+   #:count-lines-and-chars-utf8-fd
+   #:count-lines-and-chars-utf8-strict-fd
+   #:count-words-and-chars-ascii-fd
+   #:count-words-and-chars-utf8-fd
+   #:count-words-and-chars-utf8-strict-fd
+   #:count-lines-words-and-chars-ascii-fd
+   #:count-lines-words-and-chars-utf8-fd
+   #:count-lines-words-and-chars-utf8-strict-fd
+   #:count-lines-path
+   #:count-words-path
+   #:count-chars-ascii-path
+   #:count-chars-utf8-path
+   #:count-chars-utf8-strict-path
+   #:count-bytes-path
+   #:count-lines-and-words-path
+   #:count-lines-and-chars-ascii-path
+   #:count-lines-and-chars-utf8-path
+   #:count-lines-and-chars-utf8-strict-path
+   #:count-words-and-chars-ascii-path
+   #:count-words-and-chars-utf8-path
+   #:count-words-and-chars-utf8-strict-path
+   #:count-lines-words-and-chars-ascii-path
+   #:count-lines-words-and-chars-utf8-path
+   #:count-lines-words-and-chars-utf8-strict-path
+   #:count-lines
+   #:count-words
+   #:count-bytes
+   #:count-lines-and-words))
+
+(defpackage #:wc-benchmark
+  (:use #:cl)
+  (:nicknames #:wcb)
+  (:export #:wc-simple #:wc-suite))
+
+;;; packages.cl ends here

@@ -1,0 +1,124 @@
+;;; main.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; BusyBox / uutils-style multicall binary entry point for all built consutils
+;;; programs. Dispatches via argv[0] basename (for symlinks/hardlinks) or via
+;;; the first positional subcommand (`consutils <applet> [args...]`).
+
+;;; Code:
+
+(in-package #:consutils)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(defparameter *applets*
+  (list
+   (cons "["        #'lbracket::main)
+   (cons "arch"     #'arch::main)
+   (cons "base32"   #'base32::main)
+   (cons "base64"   #'base64::main)
+   (cons "basename" #'basename::main)
+   (cons "basenc"   #'basenc::main)
+   (cons "cat"      #'cat::main)
+   (cons "chroot"   #'chroot::main)
+   (cons "date"     #'date::main)
+   (cons "dirname"  #'dirname::main)
+   (cons "du"       #'du::main)
+   (cons "echo"     #'echo::main)
+   (cons "env"      #'env::main)
+   (cons "expr"     #'expr::main)
+   (cons "factor"   #'factor::main)
+   (cons "false"    #'false::main)
+   (cons "groups"   #'groups::main)
+   (cons "hostid"   #'hostid::main)
+   (cons "id"       #'id::main)
+   (cons "link"     #'link::main)
+   (cons "logname"  #'logname::main)
+   (cons "nice"     #'nice::main)
+   (cons "nohup"    #'nohup::main)
+   (cons "nproc"    #'nproc::main)
+   (cons "pathchk"  #'pathchk::main)
+   (cons "pinky"    #'pinky::main)
+   (cons "printenv" #'printenv::main)
+   (cons "printf"   #'printf::main)
+   (cons "pwd"      #'pwd::main)
+   (cons "readlink" #'readlink::main)
+   (cons "runcon"   #'runcon::main)
+   (cons "seq"      #'seq::main)
+   (cons "sleep"    #'sleep::main)
+   (cons "stat"     #'stat::main)
+   (cons "stdbuf"   #'stdbuf::main)
+   (cons "stty"     #'stty::main)
+   (cons "tee"      #'tee::main)
+   (cons "test"     #'lbracket::main)
+   (cons "timeout"  #'timeout::main)
+   (cons "true"     #'true::main-true)
+   (cons "tty"      #'tty::main)
+   (cons "uname"    #'uname::main)
+   (cons "unlink"   #'unlink::main)
+   (cons "uptime"   #'uptime::main)
+   (cons "users"    #'users::main)
+   (cons "wc"       #'wordcount::main)
+   (cons "who"      #'who::main)
+   (cons "whoami"   #'whoami::main)
+   (cons "yes"      #'yes::main))
+  "Alist mapping applet names to their CLI entry-point functions.")
+
+(defun %print-usage (prog)
+  (format t "Usage: ~a [FUNCTION [ARGUMENTS]...]~%~
+             ~8Tor: FUNCTION [ARGUMENTS]... (via symlink)~%~%~
+             Currently defined functions:~%~{  ~a~^, ~}~%"
+          prog (mapcar #'car *applets*))
+  (finish-output))
+
+(defun main ()
+  "Multicall dispatcher for consutils."
+  (sb-ext:disable-debugger)
+  (consutils.common:use-byte-error-output)
+  (let* ((argv sb-ext:*posix-argv*)
+         (argv0 (the string (or (first argv) "consutils")))
+         (bname (consutils.common:program-basename argv0))
+         (direct (assoc bname (the list *applets*) :test #'string=)))
+    (when direct
+      (funcall (the function (cdr direct)))
+      (sb-ext:exit :code 0 :abort t))
+    (let ((sub (and (second argv) (cstr (second argv)))))
+      (cond
+        ((or (null sub) (string= sub "--help") (string= sub "-h"))
+         (%print-usage bname)
+         (sb-ext:exit :code 0 :abort t))
+        ((or (string= sub "--version") (string= sub "-V"))
+         (format t "consutils (CL) 0.1.0~%")
+         (finish-output)
+         (sb-ext:exit :code 0 :abort t))
+        ((string= sub "--list")
+         (dolist (entry *applets*)
+           (write-line (car entry)))
+         (finish-output)
+         (sb-ext:exit :code 0 :abort t))
+        (t
+         (let ((entry (assoc sub (the list *applets*) :test #'string=)))
+           (unless entry
+             (format *error-output* "~a: ~a: applet not found~%" bname sub)
+             (finish-output *error-output*)
+             (sb-ext:exit :code 127 :abort t))
+           (setf sb-ext:*posix-argv* (rest argv))
+           (funcall (the function (cdr entry)))
+           (sb-ext:exit :code 0 :abort t)))))))
+
+;;; main.cl ends here

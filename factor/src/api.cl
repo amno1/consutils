@@ -1,0 +1,359 @@
+;;; api.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; Arbitrary-precision integer parsing and prime factorization:
+;;; small-prime trial division, Baillie-PSW + deterministic Miller-Rabin
+;;; primality testing, and Pollard-Brent rho factorization.
+
+;;; Code:
+
+(in-package :factor.api)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+
+;;; Precomputed small primes (up to 10007)
+
+(defconstant +small-prime-limit+ 10007)
+
+(defun %build-small-primes (limit)
+  (let ((composite (make-array (1+ limit) :element-type 'bit
+                                          :initial-element 0)))
+    (loop for p from 2 to (isqrt limit)
+          when (zerop (sbit composite p))
+            do (loop for m from (* p p) to limit by p
+                     do (setf (sbit composite m) 1)))
+    (let ((primes (loop for p from 2 to limit
+                        when (zerop (sbit composite p))
+                          collect p)))
+      (make-array (length primes)
+                  :element-type '(unsigned-byte 16)
+                  :initial-contents primes))))
+
+(declaim (type (simple-array (unsigned-byte 16) (*)) *small-primes*))
+(defparameter *small-primes* (%build-small-primes +small-prime-limit+)
+  "Odd and even primes up to +SMALL-PRIME-LIMIT+.")
+
+(declaim (type simple-vector *mr-deterministic-bases*))
+(defparameter *mr-deterministic-bases*
+  #(2 3 5 7 11 13 17 19 23 29 31 37))
+
+;; All n < 3,317,044,064,679,887,385,961,981 are classified deterministically by
+;; the first 12 prime Miller-Rabin bases (Sorenson & Webster 2015).
+(defconstant +mr-12-bound+ 3317044064679887385961981)
+
+
+;;; Parsing & formatting
+
+(declaim (ftype (function (string) (values (or null (integer 0))))
+                parse-positive-integer)
+         (ftype (function ((integer 0) list t) (values simple-string))
+                format-factors-line)
+         (ftype (function ((integer 0)) (values boolean)) prime-p)
+         (ftype (function ((integer 0)) (values list)) factorize))
+
+(defun parse-positive-integer (input)
+  "Parse INPUT as a GNU factor non-negative integer (` *\\+?[0-9]+').
+Returns non-negative integer on success, or NIL if invalid."
+  ;; The result is an arbitrary-precision integer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-cstrings (input)
+    (let ((len (length input))
+          (i 0))
+      (loop while (and (< i len) (char= (char input i) #\Space))
+            do (incf i))
+      (when (and (< i len) (char= (char input i) #\+))
+        (incf i))
+      (when (and (< i len)
+                 (loop for j from i below len
+                       for c = (char input j)
+                       always (and (char>= c #\0) (char<= c #\9))))
+        (values (parse-integer input :start i))))))
+
+(defun format-factors-line (n factors exponents-p)
+  "Format N and sorted ((prime . exp) ...) alist in GNU factor output format."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-output-to-string (out)
+    (write n :stream out :base 10)
+    (write-char #\: out)
+    (dolist (pair factors)
+      (let ((p (car pair))
+            (e (cdr pair)))
+        (cond
+          (exponents-p
+           (write-char #\Space out)
+           (write p :stream out :base 10)
+           (when (> e 1)
+             (write-char #\^ out)
+             (write e :stream out :base 10)))
+          (t
+           (dotimes (k e)
+             (write-char #\Space out)
+             (write p :stream out :base 10))))))))
+
+
+;;; Primality testing: deterministic Miller-Rabin + Selfridge strong Lucas
+
+(defun %mod-expt (base exp mod)
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((res 1)
+        (b (mod base mod))
+        (e exp))
+    (loop while (plusp e)
+          do (when (oddp e)
+               (setf res (mod (* res b) mod)))
+             (setf e (ash e -1))
+             (when (plusp e)
+               (setf b (mod (* b b) mod))))
+    res))
+
+(defun %mr-witness-p (n d s a)
+  "Return T if A witnesses that N is composite."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((x (%mod-expt a d n)))
+    (when (or (= x 1) (= x (1- n)))
+      (return-from %mr-witness-p nil))
+    (dotimes (r (1- s) t)
+      (setf x (mod (* x x) n))
+      (when (= x (1- n))
+        (return-from %mr-witness-p nil))
+      (when (= x 1)
+        (return-from %mr-witness-p t)))))
+
+(declaim (inline %exact-isqrt %split-pow2 %halve-mod %lucas-double-v))
+(defun %exact-isqrt (n)
+  "Return (isqrt N) when N is a perfect square, otherwise NIL."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((sq (isqrt n)))
+    (when (= (* sq sq) n)
+      sq)))
+
+(defun %split-pow2 (k)
+  "Return (values odd-part s) such that K = odd-part * 2^s for positive K."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with s = 0
+        while (evenp k)
+        do (setf k (ash k -1))
+           (incf s)
+        finally (return (values k s))))
+
+(defun %jacobi-symbol (a n)
+  "Jacobi symbol (A / N) for odd N > 1."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with cur = (mod a n)
+        with tval = 1
+        until (zerop cur)
+        do (multiple-value-bind (odd tz) (%split-pow2 cur)
+             (when (and (oddp tz) (case (logand n 7) ((3 5) t)))
+               (setf tval (- tval)))
+             (when (and (= (logand odd 3) 3) (= (logand n 3) 3))
+               (setf tval (- tval)))
+             (psetf cur (mod n odd)
+                    n odd))
+        finally (return (if (= n 1) tval 0))))
+
+(defun %select-selfridge-d (n)
+  "Return D from 5, -7, 9, -11, ... with Jacobi(D, N) = -1, or NIL if factor
+found."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with mag = 5
+        with sign = 1
+        for d = (* mag sign)
+        for j = (%jacobi-symbol d n)
+        do (cond
+             ((= j -1) (return d))
+             ((and (zerop j) (< (gcd (abs d) n) n))
+              (return nil)))
+           (incf mag 2)
+           (setf sign (- sign))))
+
+(defun %halve-mod (x n)
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (mod (ash (if (oddp x) (+ x n) x) -1) n))
+
+(defun %lucas-double-v (v qk n)
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (mod (- (* v v) (ash qk 1)) n))
+
+(defun %lucas-chain (d q n m)
+  "Compute Lucas sequence (values U_m V_m Q^m) modulo odd N."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with u = 1
+        with v = 1
+        with qmod = (mod q n)
+        with qk = qmod
+        for bit-idx from (- (integer-length m) 2) downto 0
+        do (psetf u (mod (* u v) n)
+                  v (%lucas-double-v v qk n)
+                  qk (mod (* qk qk) n))
+           (when (logbitp bit-idx m)
+             (psetf u (%halve-mod (+ u v) n)
+                    v (%halve-mod (+ (* d u) v) n)
+                    qk (mod (* qk qmod) n)))
+        finally (return (values u v qk))))
+
+(defun %strong-lucas-p (n)
+  "Selfridge strong Lucas probable prime test for odd N > 3 (not a square)."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (%exact-isqrt n)
+    (return-from %strong-lucas-p nil))
+  (let ((d (or (%select-selfridge-d n)
+               (return-from %strong-lucas-p nil))))
+    (multiple-value-bind (m s) (%split-pow2 (1+ n))
+      (multiple-value-bind (u v qk)
+          (%lucas-chain d (ash (- 1 d) -2) n m)
+        (or (zerop u)
+            (zerop v)
+            (loop repeat (1- s)
+                  do (setf v (%lucas-double-v v qk n)
+                           qk (mod (* qk qk) n))
+                  thereis (zerop v)))))))
+
+(defun prime-p (n)
+  "Return T if N is prime (deterministic for N < 2^81, Baillie-PSW + MR above)."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (< n 2)
+    (return-from prime-p nil))
+  (loop for p across *mr-deterministic-bases*
+        do (when (= n p) (return-from prime-p t))
+           (when (zerop (mod n p)) (return-from prime-p nil)))
+  (when (< n (* 37 37))
+    (return-from prime-p t))
+  (multiple-value-bind (d s) (%split-pow2 (1- n))
+    (loop for a across *mr-deterministic-bases*
+          when (%mr-witness-p n d s a)
+            do (return-from prime-p nil)))
+  (when (< n +mr-12-bound+)
+    (return-from prime-p t))
+  (%strong-lucas-p n))
+
+
+;;; Factorization: trial division + Pollard-Brent rho
+
+(defun %insert-factor (alist prime exp)
+  "Insert (PRIME . EXP) into sorted ascending ALIST, merging exponents."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((null alist) (list (cons prime exp)))
+    ((< prime (caar alist)) (cons (cons prime exp) alist))
+    ((= prime (caar alist))
+     (incf (cdar alist) exp)
+     alist)
+    (t (cons (car alist) (%insert-factor (cdr alist) prime exp)))))
+
+(declaim (inline %pb-step))
+(defun %pb-step (y c n)
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (mod (+ (* y y) c) n))
+
+(defun %pb-advance (y r c n)
+  "Advance Pollard-Brent state Y by R steps modulo N with constant C."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (dotimes (i r y)
+    (setf y (%pb-step y c n))))
+
+(defun %pb-scan-batches (x y q r c n)
+  "Scan up to R steps from Y in batches of 128; return (values g y q ys)."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with m = 128
+        for k from 0 below r by m
+        for ys = y
+        do (dotimes (j (min m (- r k)))
+             (setf y (%pb-step y c n)
+                   q (mod (* q (abs (- x y))) n)))
+           (let ((g (gcd q n)))
+             (when (> g 1)
+               (return (values g y q ys))))
+        finally (return (values 1 y q y))))
+
+(defun %pb-backtrack (x ys c n)
+  "Step YS individually from batch start until (gcd |X - YS| N) > 1."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for z = (%pb-step ys c n) then (%pb-step z c n)
+        for g = (gcd (abs (- x z)) n)
+        when (> g 1) return g))
+
+(defun %pb-try-c (n c)
+  "Run one Pollard-Brent attempt on N with constant C; return factor or NIL."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with y = (mod 2 n)
+        with q = 1
+        with r = 1
+        for x = y
+        do (setf y (%pb-advance y r c n))
+           (multiple-value-bind (g new-y new-q ys)
+               (%pb-scan-batches x y q r c n)
+             (setf y new-y q new-q r (* r 2))
+             (when (= g n)
+               (setf g (%pb-backtrack x ys c n)))
+             (when (> g 1)
+               (return (when (< g n) g))))))
+
+(defun %pollard-brent (n)
+  "Find a non-trivial factor of odd composite N > 3."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (%exact-isqrt n)
+      (loop for c from 1
+            thereis (%pb-try-c n c))))
+
+(defun %factor-composite (n acc)
+  "Recursively factor odd N > 1 whose factors exceed +SMALL-PRIME-LIMIT+."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((<= n 1) acc)
+    ((prime-p n) (%insert-factor acc n 1))
+    (t
+     (let ((d (%pollard-brent n)))
+       (%factor-composite (/ n d) (%factor-composite d acc))))))
+
+(defun factorize (n)
+  "Return sorted ascending alist ((prime . exp) ...) of prime
+factors of N >= 0."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (< n 2)
+    (return-from factorize nil))
+  (let ((acc nil))
+    (loop for p across *small-primes*
+          for e = 0
+          while (<= (* p p) n)
+          when (zerop (mod n p)) do
+            (loop
+              (multiple-value-bind (q r) (truncate n p)
+                (unless (zerop r) (return))
+                (setf n q)
+                (incf e)))
+            (setf acc (%insert-factor acc p e)))
+    (cond
+      ((<= n 1) acc)
+      ((< n (* +small-prime-limit+ +small-prime-limit+))
+       (%insert-factor acc n 1))
+      (t (%factor-composite n acc)))))
+
+;;; api.cl ends here

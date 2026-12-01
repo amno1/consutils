@@ -1,0 +1,2 @@
+Snapshot of basenc as it was before the SIMD base64 kernels (stream based
+encoders, no sb-simd).  tests/bench/3x3.lisp uses it as the "old" column.

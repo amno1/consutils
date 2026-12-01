@@ -1,0 +1,230 @@
+;;; cli-options.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; CLI parser. MODE is :base64, :base32, or :basenc (from the entry
+;;; point). basenc requires one of the --base* options; base64/base32
+;;; fix the encoding type.
+
+;;; Code:
+
+(in-package :basenc.cli)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(defun print-help (&optional (stream *standard-output*) (mode :basenc))
+  "The text of GNU `--help'."
+  (let ((name
+         (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))))
+    (format stream "Usage: ~a [OPTION]... [FILE]~%" *program-name*)
+    (format stream "~a~%"
+            (ecase mode
+              (:base64
+               (format nil "Base64 encode or decode FILE, or standard ~
+                            input, to standard output."))
+              (:base32
+               (format nil "Base32 encode or decode FILE, or standard ~
+                            input, to standard output."))
+              (:basenc
+               (format nil "basenc encode or decode FILE, or standard ~
+                            input, to standard output."))))
+    (format stream
+            "~%With no FILE, or when FILE is -, read standard input.~%~%")
+    (format stream
+            "Mandatory arguments to long options are mandatory for short ~
+             options too.~%")
+    (when (eq mode :basenc)
+      (format stream
+              "      --base64~%         same as base64(1) program (RFC4648 ~
+               section 4)~%")
+      (format stream
+              "      --base64url~%         file- and url-safe base64 (RFC4648 ~
+               section 5)~%")
+      (format stream
+              "      --base58~%         visually unambiguous base58 encoding~%")
+      (format stream
+              "      --base32~%         same as base32(1) program (RFC4648 ~
+               section 6)~%")
+      (format stream
+              "      --base32hex~%         extended hex alphabet base32 ~
+               (RFC4648 section 7)~%")
+      (format stream
+              "      --base16~%         hex encoding (RFC4648 section 8)~%")
+      (format stream
+              "      --base2msbf~%         bit string with most significant ~
+               bit (msb) first~%")
+      (format stream
+              "      --base2lsbf~%         bit string with least significant ~
+               bit (lsb) first~%"))
+    (format stream "  -d, --decode~%         decode data~%")
+    (format stream
+            "  -i, --ignore-garbage~%         when decoding, ignore ~
+             non-alphabet characters~%")
+    (format stream
+            "  -w, --wrap=COLS~%         wrap encoded lines after COLS ~
+             character (default 76).~%")
+    (format stream "         Use 0 to disable line wrapping~%")
+    (when (eq mode :basenc)
+      (format stream
+              "      --z85~%         ascii85-like encoding (ZeroMQ ~
+               spec:32/Z85);~%")
+      (format stream
+              "         when encoding, input length must be a multiple of 4;~%")
+      (format stream
+              "         when decoding, input length must be a multiple of 5~%"))
+    (format stream "      --help~%         display this help and exit~%")
+    (format stream
+            "      --version~%         output version information and exit~%")
+    (terpri stream)
+    (if (eq mode :basenc)
+        (format stream
+                "When decoding, the input may contain newlines in addition to ~
+                 the bytes of~%the formal alphabet.  Use --ignore-garbage to ~
+                 attempt to recover~%from any other non-alphabet bytes in the ~
+                 encoded stream.~%")
+        (format stream
+                "The data are encoded as described for the ~a alphabet in RFC ~
+                 4648.~%When decoding, the input may contain newlines in ~
+                 addition to the bytes of~%the formal ~a alphabet.  Use ~
+                 --ignore-garbage to attempt to recover~%from any other ~
+                 non-alphabet bytes in the encoded stream.~%"
+                name name))
+    (format stream "~%~?" *help-header* (list name))))
+
+(defparameter *version* "0.1.0")
+
+(defun print-version (&optional (stream *standard-output*) (mode :basenc))
+  "The text of `--version' for MODE."
+  (format stream "~a (CL consutils) ~a~%~a
+Original coreutils version written by ~a.
+"
+          (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))
+          *version* *copyright-header*
+          (if (eq mode :basenc)
+              "Simon Josefsson and Assaf Gordon"
+              "Simon Josefsson")))
+
+
+;;; Errors, worded as GNU's error() and getopt do
+
+(defun fail-with (fmt &rest args)
+  "Print `PROGRAM: message' and exit with status 1."
+  (format *error-output* "~a: " *program-name*)
+  (apply #'format *error-output* fmt args)
+  (terpri *error-output*)
+  (finish-output *error-output*)
+  (sb-ext:exit :code 1 :abort t))
+
+
+;;; Parser: what getopt_long does, including abbreviated long options
+
+(defun %c-space-p (c)
+  "Return true if C is white space to C's strtoumax."
+  (find c '(#\Space #\Tab #\Newline #\Return #\Page #.(code-char 11))))
+
+(defun %digits-from-p (string start)
+  "True if STRING holds only decimal digits, at least one, from START on."
+  (declare (type cstring string)
+           (type (and fixnum unsigned-byte) start))
+  (and (< start (length string))
+       (loop for i of-type fixnum from start below (length string)
+             always (char<= #\0 (char string i) #\9))))
+
+(defun parse-wrap-column (arg)
+  "The value of -w ARG as GNU computes it: blanks, a sign and digits, nothing
+else.  A negative or malformed number is an error, one too large for a signed
+64-bit integer means no wrapping."
+  ;; The wrap size is parsed as an arbitrary-precision integer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-cstrings (arg)
+    (let* ((n (length arg))
+           (i (or (position-if-not #'%c-space-p arg) n))
+           (negative (and (< i n) (char= (char arg i) #\-)))
+           (start (if (< i n)
+                      (case (char arg i)
+                        ((#\+ #\-) (1+ i))
+                        (t i))
+                      i)))
+      (unless (%digits-from-p arg start)
+        (fail-with "invalid wrap size: ~a" (quote-arg arg)))
+      (let ((value (parse-integer arg :start start)))
+        (declare (type integer value))
+        (when (and negative (not (eql value 0)))
+          (fail-with "invalid wrap size: ~a" (quote-arg arg)))
+        ;; No line gets as long as a fixnum, but a wrap size that large still
+        ;; ends the output with a newline.
+        (if (typep value '(signed-byte 64))
+            (min value most-positive-fixnum)
+            0)))))
+
+(defparameter +long-options+
+  ;; (name takes-argument key), in the order of GNU's table, which is the
+  ;; order of the list of possibilities when an abbreviation is ambiguous.
+  '(("decode" nil :decode)
+    ("wrap" t :wrap)
+    ("ignore-garbage" nil :ignore-garbage)
+    ("base64" nil :base64)
+    ("base64url" nil :base64url)
+    ("base58" nil :base58)
+    ("base32" nil :base32)
+    ("base32hex" nil :base32hex)
+    ("base16" nil :base16)
+    ("base2msbf" nil :base2msbf)
+    ("base2lsbf" nil :base2lsbf)
+    ("z85" nil :z85)
+    ("help" nil :help)
+    ("version" nil :version)))
+
+(defun long-options-for (mode)
+  (if (eq mode :basenc)
+      +long-options+
+      (remove-if (lambda (o) (member (third o) +all-encodings+))
+                 +long-options+)))
+
+(defun parse-cli-args (args mode)
+  "Parse ARGS (list after argv[0]) for MODE.  Returns BASENC-CONFIG; at --help
+or --version parsing stops, and its action says which."
+  (let* ((config (make-basenc-config :mode mode
+                                     :encoding-type (mode-default-encoding
+                                                     mode)))
+         (operands
+           (with-cli-args (args :long (lambda () (long-options-for mode))
+                                :short "diw:"
+                                :diag-long-arg-p t
+                                :fail #'usage-failure
+                                :key key
+                                :value value)
+             ((#\d :decode) (setf (basenc-config-decode config) t))
+             ((#\i :ignore-garbage)
+              (setf (basenc-config-ignore-garbage config) t))
+             ((#\w :wrap) (setf (basenc-config-wrap-column config)
+                                (parse-wrap-column value)))
+             ((:help :version)
+              (setf (basenc-config-action config) key)
+              (return-from parse-cli-args config))
+             (t (setf (basenc-config-encoding-type config) key)))))
+    ;; basenc needs an encoding, before anything is said about the operands
+    (when (and (eq mode :basenc) (null (basenc-config-encoding-type config)))
+      (program-usage-failure "missing encoding type"))
+    (when (> (length operands) 1)
+      (program-usage-failure "extra operand ~a"
+                             (quote-arg (second operands))))
+    (when operands
+      (setf (basenc-config-infile config) (first operands)))
+    config))
+
+;;; cli-options.cl ends here

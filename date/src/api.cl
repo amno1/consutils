@@ -1,0 +1,1481 @@
+;;; api.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; System time queries, GNU nstrftime-compatible date formatting,
+;;; POSIX MMDDhhmm[[CC]YY][.ss] parsing, and GNU parse-datetime parsing.
+
+;;; Code:
+
+(in-package :date.api)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(deftype sec () 'fixnum)
+(deftype nsec () '(integer 0 999999999))
+(deftype width () '(or null (integer 0 4096)))
+
+(defmacro with-sap-buffer ((sap size) &body body)
+  "Bind SAP to a SIZE-byte scratch buffer on the stack."
+  (let ((buf (gensym "BUF")))
+    `(sb-alien:with-alien ((,buf (array (sb-alien:unsigned 8) ,(eval size))))
+       (let ((,sap (sb-alien:alien-sap ,buf)))
+         ,@body))))
+
+(deftype small () '(integer -1000000000000 1000000000000))
+
+(declaim (type (simple-array (unsigned-byte 32) (10)) *pow10*))
+(sb-ext:defglobal *pow10*
+    (make-array 10 :element-type '(unsigned-byte 32)
+                   :initial-contents '(1 10 100 1000 10000 100000 1000000
+                                       10000000 100000000 1000000000)))
+
+(declaim (inline parse-int pow10))
+(defun pow10 (n)
+  (declare (type (integer 0 9) n))
+  (aref (the (simple-array (unsigned-byte 32) (10)) *pow10*) n))
+
+(defun parse-int (string &key (start 0) (end (length string)))
+  "PARSE-INTEGER of the digits in STRING, saturating at a huge fixnum so that
+   absurdly long numbers fail range checks instead of becoming bignums."
+  (declare (type cstring string)
+           (type fixnum start end))
+  (let ((limit 1000000000000))
+    (if (> (- end start) 12)
+        (if (find #\- string :start start :end end) (- limit) limit)
+        (values (the small (parse-integer string :start start :end end))))))
+
+
+;;; Low-level time / stat / locale helpers
+
+(declaim (ftype (function () (values (or null sec) (or sec errno) &optional))
+                current-time)
+         (ftype (function () (values sec sec &optional)) time-resolution)
+         (ftype (function (sec sec) (values (or null errno) &optional))
+                set-system-time)
+         (ftype (function (cstring)
+                          (values (or null sec) (or null sec) (or null errno)
+                                  &optional))
+                %file-mtime)
+         (ftype
+          (function ((integer 0 1000000000)) (values (integer 0 9) &optional))
+          res-width)
+         (ftype (function (cstring) (values simple-string &optional))
+                %adjust-resolution))
+
+(defun current-time ()
+  "Return (VALUES SEC NSEC) from CLOCK_REALTIME."
+  (with-sap-buffer (sap +sizeof-timespec+)
+    (if (zerop (%clock-gettime +clock-realtime+ sap))
+        (values (the sec (sb-sys:signed-sap-ref-64 sap 0))
+                (the sec (sb-sys:signed-sap-ref-64 sap 8)))
+        (values nil (errno)))))
+
+(declaim (ftype (function () (values sec &optional)) now-seconds))
+(defun now-seconds ()
+  "Current CLOCK_REALTIME seconds, or 0 if the clock cannot be read."
+  (or (current-time) 0))
+
+(defun time-resolution ()
+  "Return (VALUES SEC NSEC) from clock_getres(CLOCK_REALTIME)."
+  (with-sap-buffer (sap +sizeof-timespec+)
+    (if (zerop (%clock-getres +clock-realtime+ sap))
+        (values (the sec (sb-sys:signed-sap-ref-64 sap 0))
+                (the sec (sb-sys:signed-sap-ref-64 sap 8)))
+        (values 0 1))))
+
+(defun set-system-time (sec nsec)
+  "Call clock_settime(CLOCK_REALTIME). Returns NIL on success, or ERRNO."
+  (with-sap-buffer (sap +sizeof-timespec+)
+    (setf (sb-sys:signed-sap-ref-64 sap 0) sec
+          (sb-sys:signed-sap-ref-64 sap 8) nsec)
+    (if (zerop (%clock-settime +clock-realtime+ sap))
+        nil
+        (errno))))
+
+(defun %file-mtime (path)
+  "Return (VALUES SEC NSEC NIL) for PATH's mtime, or (VALUES NIL NIL ERRNO)."
+  (with-sap-buffer (sap +sizeof-stat+)
+    (if (zerop (%stat path sap))
+        (values (the sec (sb-sys:signed-sap-ref-64 sap 88))
+                (the sec (sb-sys:signed-sap-ref-64 sap 96))
+                nil)
+        (values nil nil (errno)))))
+
+(defun res-width (res-nsec)
+  "Number of decimal digits needed to display resolution RES-NSEC without loss."
+  (let ((i 9)
+        (r 1))
+    (declare (type (integer 0 9) i)
+             (type (integer 1 1000000000) r))
+    (loop while (<= (* r 10) res-nsec)
+          do (setf r (* r 10))
+             (decf i))
+    i))
+
+(defun %adjust-resolution (format)
+  "Replace each \"%-N\" in FORMAT with \"%<res-width>N\"."
+  (multiple-value-bind (res-sec res-nsec) (time-resolution)
+    (let* ((res (if (plusp res-sec) 1000000000 (min res-nsec 1000000000)))
+           (w (digit-char (res-width (max res 0)))))
+      (with-output-to-string (out)
+        (let ((n (length format)) (i 0))
+          (declare (type fixnum n i))
+          (loop while (< i n)
+                do (let ((c (char format i)))
+                     (cond
+                       ((and (char= c #\%) (< (+ i 2) n)
+                             (char= (char format (1+ i)) #\-)
+                             (char= (char format (+ i 2)) #\N))
+                        (write-char #\% out)
+                        (write-char w out)
+                        (write-char #\N out)
+                        (incf i 3))
+                       ((and (char= c #\%) (< (1+ i) n)
+                             (char= (char format (1+ i)) #\%))
+                        (write-string "%%" out)
+                        (incf i 2))
+                       (t (write-char c out)
+                          (incf i))))))))))
+
+(defmacro with-tz (tzstring &body body)
+  (let ((old-tz (gensym)) (tz-val (gensym)))
+    `(let ((,tz-val ,tzstring)
+           (,old-tz (sb-ext:posix-getenv "TZ")))
+       (if ,tz-val
+           (unwind-protect
+                (progn
+                  (sb-posix:setenv "TZ" ,tz-val 1)
+                  (%tzset)
+                  ,@body)
+             (if ,old-tz
+                 (sb-posix:setenv "TZ" ,old-tz 1)
+                 (sb-posix:unsetenv "TZ"))
+             (%tzset))
+           (progn (%tzset) ,@body)))))
+
+(defmacro with-c-locale-time (enable &body body)
+  (let ((en (gensym)) (old-all (gensym)) (old-time (gensym)))
+    `(let ((,en ,enable))
+       (if ,en
+           (let ((,old-all (sb-ext:posix-getenv "LC_ALL"))
+                 (,old-time (sb-ext:posix-getenv "LC_TIME")))
+             (unwind-protect
+                  (progn
+                    (when (and ,old-all (plusp (length ,old-all)))
+                      (sb-posix:setenv "LC_CTYPE" ,old-all 1)
+                      (sb-posix:setenv "LC_TIME" ,old-all 1)
+                      (sb-posix:setenv "LC_MESSAGES" ,old-all 1)
+                      (sb-posix:setenv "LC_NUMERIC" ,old-all 1)
+                      (sb-posix:unsetenv "LC_ALL"))
+                    (sb-posix:setenv "LC_TIME" "C" 1)
+                    (%setlocale +lc-time+ "")
+                    ,@body)
+               (if (and ,old-time (plusp (length ,old-time)))
+                   (sb-posix:setenv "LC_TIME" ,old-time 1)
+                   (sb-posix:unsetenv "LC_TIME"))
+               (when (and ,old-all (plusp (length ,old-all)))
+                 (sb-posix:setenv "LC_ALL" ,old-all 1)
+                 (%setlocale +lc-all+ ""))
+               (%setlocale +lc-time+ "")))
+           (progn ,@body)))))
+
+(defun default-date-format ()
+  "Return locale's _DATE_FMT or the POSIX default \"%a %b %e %H:%M:%S %Z %Y\"."
+  (let ((fmt (%nl-langinfo +nl-date-fmt+)))
+    (if (and fmt (plusp (length fmt)))
+        fmt
+        "%a %b %e %H:%M:%S %Z %Y")))
+
+
+;;; Formatting (GNU nstrftime extensions + glibc strftime)
+
+(declaim (ftype (function (fixnum width character t)
+                          (values simple-string &optional))
+                %pad-number)
+         (ftype (function (nsec width) (values simple-string &optional))
+                %format-nanoseconds)
+         (ftype
+          (function (fixnum (integer 0 3)) (values simple-string &optional))
+          %format-timezone)
+         (ftype (function (cstring sb-sys:system-area-pointer)
+                          (values (or null simple-string) &optional))
+                %call-strftime))
+
+(defun %pad-number (val width pad-char plus-flag)
+  (let* ((neg (minusp val))
+         (abs-str (princ-to-string (abs val)))
+         (sign (cond (neg "-")
+                     ((and plus-flag (> (length abs-str) 4)) "+")
+                     ((and plus-flag width (> width 4)) "+")
+                     (t "")))
+         (need (if width (max 0 (- width (length sign) (length abs-str))) 0)))
+    (declare (type simple-string abs-str sign))
+    (with-output-to-string (out)
+      (declare (type fixnum need))
+      (if (char= pad-char #\Space)
+          (progn
+            (dotimes (i need) (write-char #\Space out))
+            (write-string sign out)
+            (write-string abs-str out))
+          (progn
+            (write-string sign out)
+            (dotimes (i need) (write-char pad-char out))
+            (write-string abs-str out))))))
+
+(defun %format-nanoseconds (nsec width)
+  (let ((w (if (or (null width) (zerop width)) 9 width)))
+    (declare (type (integer 0 4096) w))
+    (cond
+      ((= w 9) (format nil "~9,'0d" nsec))
+      ((< w 9)
+       (let ((div (pow10 (- 9 w))))
+         (format nil "~v,'0d" w (floor nsec div))))
+      (t
+       (with-output-to-string (out)
+         (format out "~9,'0d" nsec)
+         (dotimes (i (- w 9)) (write-char #\0 out)))))))
+
+(defun %format-timezone (gmtoff colons)
+  (let* ((neg (minusp gmtoff))
+         (total (abs gmtoff))
+         (hrs (floor total 3600))
+         (rem (mod total 3600))
+         (mins (floor rem 60))
+         (secs (mod rem 60))
+         (sign (if neg #\- #\+)))
+    (declare (type (integer 0 #.most-positive-fixnum) total hrs)
+             (type (integer 0 3599) rem)
+             (type (integer 0 59) mins secs))
+    (ecase colons
+      (0 (format nil "~c~2,'0d~2,'0d" sign hrs mins))
+      (1 (format nil "~c~2,'0d:~2,'0d" sign hrs mins))
+      (2 (format nil "~c~2,'0d:~2,'0d:~2,'0d" sign hrs mins secs))
+      (3 (cond ((not (zerop secs))
+                (format nil "~c~2,'0d:~2,'0d:~2,'0d" sign hrs mins secs))
+               ((not (zerop mins))
+                (format nil "~c~2,'0d:~2,'0d" sign hrs mins))
+               (t (format nil "~c~2,'0d" sign hrs)))))))
+
+(declaim (inline %ascii-upcase))
+(defun %ascii-upcase (string)
+  "Return STRING with its ASCII letters in upper case, as GNU does for %^."
+  (declare (type string string))
+  ;; The strings are of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (map 'string (lambda (c) (if (char<= #\a c #\z) (char-upcase c) c)) string))
+
+(declaim (inline %call-strftime))
+(defun %call-strftime (directive tm-sap)
+  "Call glibc strftime with \"#\" + DIRECTIVE on TM-SAP, stripping \"#\"."
+  (loop with fmt = (concatenate 'cstring "#" directive)
+        for max-len of-type (integer 1 16384) = 256 then (* 2 max-len)
+        while (<= max-len 8192)
+        for buf = (make-array max-len :element-type '(unsigned-byte 8))
+        for n of-type (integer 0 16384)
+            = (sb-sys:with-pinned-objects (buf)
+                (%strftime (sb-sys:vector-sap buf) max-len fmt tm-sap))
+        when (plusp n)
+          return (system-string (subseq buf 1 n) (1- n))))
+
+(declaim (type cstring *strftime-convs*))
+(defparameter *strftime-convs*
+  "aAbBcCdDeFgGhHIjklmMpPrRStTuUVwWxXyYZ")
+
+(declaim (ftype (function (cstring sec nsec (or null cstring) t)
+                          (values (or null simple-string) &optional))
+                %format-date)
+         (ftype (function ((signed-byte 32) (signed-byte 32) (signed-byte 32)
+                           (signed-byte 32) (signed-byte 32) (signed-byte 32)
+                           &optional (or null fixnum))
+                          (values (or null fixnum) boolean &optional))
+                %tm-to-epoch)
+         (ftype (function (sec (or null cstring))
+                          (values (signed-byte 32) (signed-byte 32)
+                                  (signed-byte 32)
+                                  (signed-byte 32) (signed-byte 32)
+                                  (signed-byte 32)
+                                  (signed-byte 32) (signed-byte 32) &optional))
+                %epoch-to-tm-fields)
+         (ftype (function (cstring (or null cstring))
+                          (values (or null sec) (or null nsec) boolean
+                                  &optional))
+                %parse-posix-time))
+
+(declaim (inline %parse-directive %emit-directive)
+         (ftype (function (cstring fixnum fixnum)
+                          (values fixnum character boolean boolean
+                                  (or null character)
+                                  width (integer 0 100000) &optional))
+                %parse-directive)
+         (ftype
+          (function (stream cstring fixnum fixnum sb-sys:system-area-pointer
+                            sec nsec (signed-byte 32) (signed-byte 32) fixnum)
+                    (values fixnum &optional))
+          %emit-directive))
+
+(defun %parse-directive (format start len)
+  "Parse flags, width, colons, and E/O modifier of FORMAT starting at START
+('%'). Returns (VALUES NEXT-POS PAD NO-PAD PLUS-FLAG CASE-FLAG WIDTH COLONS)."
+  (declare (type cstring format)
+           (type fixnum start len))
+  (let ((i (1+ start))
+        (pad #\0)
+        (no-pad nil)
+        (plus-flag nil)
+        (case-flag nil)
+        (width nil)
+        (colons 0))
+    (declare (type fixnum i)
+             (type character pad)
+             (type width width)
+             (type (integer 0 100000) colons))
+    (loop while (< i len)
+          do (case (char format i)
+               (#\- (setf no-pad t) (incf i))
+               (#\_ (setf pad #\Space no-pad nil) (incf i))
+               (#\0 (setf pad #\0 no-pad nil) (incf i))
+               (#\+ (setf plus-flag t pad #\0 no-pad nil) (incf i))
+               ((#\^ #\#) (setf case-flag (char format i)) (incf i))
+               (t (return))))
+    (let ((wstart i))
+      (loop while (and (< i len) (digit-char-p (char format i)))
+            do (incf i))
+      (when (> i wstart)
+        (setf width (min 4096 (parse-int format :start wstart :end i)))))
+    (loop while (and (< i len) (char= (char format i) #\:))
+          do (incf colons) (incf i))
+    (when (and (< i len) (or (char= (char format i) #\E)
+                             (char= (char format i) #\O)))
+      (incf i))
+    (values i pad no-pad plus-flag case-flag width colons)))
+
+(defun %emit-directive
+    (out format start len tm-sap sec nsec tm-mon tm-year tm-gmtoff)
+  "Emit one '%' directive from FORMAT[START..LEN) to OUT; return next index."
+  (declare (type stream out)
+           (type cstring format)
+           (type fixnum start len tm-gmtoff)
+           (type sec sec)
+           (type nsec nsec)
+           (type (signed-byte 32) tm-mon tm-year)
+           (type sb-sys:system-area-pointer tm-sap))
+  (multiple-value-bind (i pad no-pad plus-flag case-flag width colons)
+      (%parse-directive format start len)
+    (declare (type fixnum i)
+             (type character pad)
+             (type width width)
+             (type (integer 0 100000) colons))
+    (when (>= i len)
+      (write-string format out :start start :end len)
+      (return-from %emit-directive len))
+    (let ((conv (char format i))
+          (next (1+ i))
+          (simple-p (= (1+ i) (+ start 2))))
+      (declare (type fixnum next))
+      (cond
+        ((and simple-p (char= conv #\%))
+         (write-char #\% out))
+        ((and simple-p (char= conv #\n))
+         (write-char #\Newline out))
+        ((and simple-p (char= conv #\t))
+         (write-char #\Tab out))
+        ((and (zerop colons) (char= conv #\N))
+         (write-string (%format-nanoseconds nsec width) out))
+        ((and (zerop colons) (char= conv #\q))
+         (write-string (%pad-number (1+ (floor tm-mon 3)) (if no-pad nil width)
+                                    pad nil) out))
+        ((and (zerop colons) (char= conv #\s))
+         (write-string (%pad-number sec (if no-pad nil width) pad nil) out))
+        ((and (<= colons 3) (char= conv #\z))
+         (let ((tzs (%format-timezone tm-gmtoff colons)))
+           (when (and width (> width (length tzs)))
+             (dotimes (k (- width (length tzs)))
+               (write-char (if (char= pad #\0) #\Space pad) out)))
+           (write-string tzs out)))
+        ((and plus-flag (char= conv #\Y))
+         (write-string (%pad-number tm-year (or width 4) #\0 t) out))
+        ((and (zerop colons) (find conv *strftime-convs*))
+         (let ((res (%call-strftime (subseq format start next) tm-sap)))
+           (if res
+               (write-string (if (eql case-flag #\^) (%ascii-upcase res) res)
+                             out)
+               (write-string format out :start start :end next))))
+        (t
+         (write-string format out :start start :end next)))
+      next)))
+
+(defun %format-date (format sec nsec tzstring use-c-locale)
+  "Format (SEC, NSEC) according to FORMAT in timezone TZSTRING."
+  (with-tz tzstring
+    (with-c-locale-time use-c-locale
+      (with-sap-buffer (time-sap 8)
+        (with-sap-buffer (tm-sap +sizeof-tm+)
+          (setf (sb-sys:signed-sap-ref-64 time-sap 0) sec)
+          (when (sb-sys:sap= (%localtime-r time-sap tm-sap) (sb-sys:int-sap 0))
+            (return-from %format-date nil))
+          (let ((tm-mon (sb-sys:signed-sap-ref-32 tm-sap 16))
+                (tm-year (+ 1900 (sb-sys:signed-sap-ref-32 tm-sap 20)))
+                (tm-gmtoff (the fixnum (sb-sys:signed-sap-ref-64 tm-sap 40)))
+                (len (length format))
+                (i 0))
+            (declare (type (signed-byte 32) tm-mon tm-year)
+                     (type fixnum len i))
+            (with-output-to-string (out)
+              (loop while (< i len)
+                    for pct = (position #\% format :start i)
+                    for lit-end of-type fixnum = (or pct len)
+                    do (when (> lit-end i)
+                         (write-string format out :start i :end lit-end))
+                       (setf i (if pct
+                                   (%emit-directive out format pct len
+                                                    tm-sap sec nsec tm-mon
+                                                    tm-year tm-gmtoff)
+                                   lit-end))))))))))
+
+
+;;; POSIX time parsing: MMDDhhmm[[CC]YY][.ss]
+
+(defun %tm-to-epoch (year month day hour min sec &optional (tz-offset nil))
+  "Convert calendar fields (full YEAR, MONTH 1..12, DAY 1..31, HOUR, MIN, SEC)
+   to epoch seconds via timegm (if TZ-OFFSET provided) or mktime, returning
+   (VALUES EPOCH T) or (VALUES NIL NIL) if invalid calendar date."
+  (with-sap-buffer (tm-sap +sizeof-tm+)
+         (progn
+           (dotimes (i +sizeof-tm+) (setf (sb-sys:sap-ref-8 tm-sap i) 0))
+           (setf (sb-sys:signed-sap-ref-32 tm-sap 0) sec
+                 (sb-sys:signed-sap-ref-32 tm-sap 4) min
+                 (sb-sys:signed-sap-ref-32 tm-sap 8) hour
+                 (sb-sys:signed-sap-ref-32 tm-sap 12) day
+                 (sb-sys:signed-sap-ref-32 tm-sap 16) (1- month)
+                 (sb-sys:signed-sap-ref-32 tm-sap 20) (- year 1900)
+                 (sb-sys:signed-sap-ref-32 tm-sap 32) (if tz-offset 0 -1))
+           (let ((tval (the fixnum
+                            (if tz-offset (%timegm tm-sap) (%mktime tm-sap)))))
+             ;; Verify mktime/timegm didn't wrap an invalid day like Feb 30
+             (if (and (/= tval -1)
+                      (= (sb-sys:signed-sap-ref-32 tm-sap 20) (- year 1900))
+                      (= (sb-sys:signed-sap-ref-32 tm-sap 16) (1- month))
+                      (= (sb-sys:signed-sap-ref-32 tm-sap 12) day))
+                 (values (if tz-offset (- tval tz-offset) tval) t)
+                 (values nil nil))))))
+
+(defun %epoch-to-tm-fields (sec tzstring)
+  "Return (VALUES YEAR MONTH DAY HOUR MIN SEC WDAY ISDST) for SEC in TZSTRING."
+  (with-tz tzstring
+    (with-sap-buffer (time-sap 8)
+     (with-sap-buffer (tm-sap +sizeof-tm+)
+           (progn
+             (setf (sb-sys:signed-sap-ref-64 time-sap 0) sec)
+             (%localtime-r time-sap tm-sap)
+             (values (+ 1900 (sb-sys:signed-sap-ref-32 tm-sap 20))
+                     (1+ (sb-sys:signed-sap-ref-32 tm-sap 16))
+                     (sb-sys:signed-sap-ref-32 tm-sap 12)
+                     (sb-sys:signed-sap-ref-32 tm-sap 8)
+                     (sb-sys:signed-sap-ref-32 tm-sap 4)
+                     (sb-sys:signed-sap-ref-32 tm-sap 0)
+                     (sb-sys:signed-sap-ref-32 tm-sap 24)
+                     (sb-sys:signed-sap-ref-32 tm-sap 32)))))))
+
+(defun %parse-posix-time (str tzstring)
+  "Parse MMDDhhmm[[CC]YY][.ss]. Returns (VALUES SEC NSEC T) or (VALUES NIL NIL
+NIL)."
+  (let* ((dot (position #\. str))
+         (main (if dot (subseq str 0 dot) str))
+         (ss-str (if dot (subseq str (1+ dot)) nil)))
+    (when (and ss-str
+               (or (/= (length ss-str) 2) (not (every #'digit-char-p ss-str))))
+      (return-from %parse-posix-time (values nil nil nil)))
+    (unless (and (case (length main) ((8 10 12) t))
+                 (every #'digit-char-p main))
+      (return-from %parse-posix-time (values nil nil nil)))
+    (let* ((mm (parse-int main :start 0 :end 2))
+           (dd (parse-int main :start 2 :end 4))
+           (hh (parse-int main :start 4 :end 6))
+           (mi (parse-int main :start 6 :end 8))
+           (ss (if ss-str (parse-int ss-str) 0))
+           (now-sec (now-seconds))
+           (cur-year (nth-value 0 (%epoch-to-tm-fields now-sec tzstring)))
+           (year (ecase (length main)
+                   (8 cur-year)
+                   (10 (let ((yy (parse-int main :start 8 :end 10)))
+                         (if (>= yy 69) (+ 1900 yy) (+ 2000 yy))))
+                   (12 (parse-int main :start 8 :end 12)))))
+      (when (or (< mm 1) (> mm 12) (< dd 1) (> dd 31) (> hh 23) (> mi 59)
+                (> ss 60))
+        (return-from %parse-posix-time (values nil nil nil)))
+      (with-tz tzstring
+        (multiple-value-bind (epoch ok) (%tm-to-epoch year mm dd hh mi ss)
+          (if ok
+              (values epoch 0 t)
+              (values nil nil nil)))))))
+
+
+;;; GNU parse-datetime implementation
+
+(defparameter *month-names*
+  '(("january" . 1) ("jan" . 1) ("february" . 2) ("feb" . 2)
+    ("march" . 3) ("mar" . 3) ("april" . 4) ("apr" . 4)
+    ("may" . 5) ("june" . 6) ("jun" . 6) ("july" . 7) ("jul" . 7)
+    ("august" . 8) ("aug" . 8) ("september" . 9) ("sep" . 9) ("sept" . 9)
+    ("october" . 10) ("oct" . 10) ("november" . 11) ("nov" . 11)
+    ("december" . 12) ("dec" . 12)))
+
+(defparameter *weekday-names*
+  '(("sunday" . 0) ("sun" . 0) ("monday" . 1) ("mon" . 1)
+    ("tuesday" . 2) ("tue" . 2) ("tues" . 2) ("wednesday" . 3) ("wed" . 3)
+    ("wednes" . 3)
+    ("thursday" . 4) ("thu" . 4) ("thur" . 4) ("thurs" . 4)
+    ("friday" . 5) ("fri" . 5) ("saturday" . 6) ("sat" . 6)))
+
+(defparameter *tz-abbrevs*
+  '(("gmt" . 0) ("ut" . 0) ("utc" . 0) ("z" . 0)
+    ("est" . -18000) ("edt" . -14400) ("cst" . -21600) ("cdt" . -18000)
+    ("mst" . -25200) ("mdt" . -21600) ("pst" . -28800) ("pdt" . -25200)
+    ("cet" . 3600) ("cest" . 7200) ("eet" . 7200) ("eest" . 10800)
+    ("wet" . 0) ("west" . 3600) ("jst" . 32400) ("ist" . 19800)))
+
+(declaim (type list *month-names* *weekday-names* *tz-abbrevs*)
+         (ftype (function (cstring)
+                          (values (or null fixnum) (or null nsec) boolean
+                                  &optional))
+                %parse-epoch-string)
+         (ftype (function (cstring)
+                          (values (or null cstring) cstring &optional))
+                %extract-inline-tz)
+         (ftype (function (cstring)
+                          (values (or null (integer -86400 86400)) &optional))
+                %parse-tz-offset)
+         (ftype (function (cstring)
+                          (values (or null (integer 0 23)) &optional
+                                  (or null (integer 0 59))
+                                  (or null (integer 0 60)) (or null nsec)
+                                  (or null (integer -86400 86400))))
+                %parse-time-tok)
+         (ftype (function (cstring)
+                          (values (or null fixnum) (or null (integer 1 12))
+                                  (or null (integer 1 31)) &optional))
+                %parse-iso-date)
+         (ftype (function (cstring fixnum)
+                          (values (or null fixnum) &optional
+                                  (or null (integer 1 12))
+                                  (or null (integer 1 31))))
+                %parse-slash-date)
+         (ftype (function (cstring) (values list &optional))
+                %tokenize-datetime)
+         (ftype (function (cstring)
+                          (values
+                           (or null (cons keyword (cons (integer 1 1209600)
+                                                        null))) &optional))
+                %unit-info)
+         (ftype (function (cstring) (values (or null small) &optional))
+                %signed-int-p)
+         (ftype (function (cstring (or null cstring))
+                          (values (or null sec) (or null nsec) boolean
+                                  &optional))
+                %parse-datetime))
+
+(defun %parse-epoch-string (str)
+  "Parse @[-]SECONDS[.FRAC]. Returns (VALUES SEC NSEC T) or (VALUES NIL NIL
+NIL)."
+  (let*
+      ((s (the cstring (string-trim '(#\Space #\Tab #\Newline #\Return) str))))
+    (when (or (zerop (length s)) (char/= (char s 0) #\@))
+      (return-from %parse-epoch-string (values nil nil nil)))
+    (let* ((body (subseq s 1))
+           (neg (and (plusp (length body)) (char= (char body 0) #\-)))
+           (pos (and (plusp (length body)) (char= (char body 0) #\+)))
+           (num (if (or neg pos) (subseq body 1) body))
+           (dot (position #\. num))
+           (int-part (if dot (subseq num 0 dot) num))
+           (frac-part (if dot (subseq num (1+ dot)) "")))
+      (when (or (zerop (length int-part))
+                (> (length int-part) 18)
+                (not (every #'digit-char-p int-part))
+                (not (every #'digit-char-p frac-part)))
+        (return-from %parse-epoch-string (values nil nil nil)))
+      (let* ((sec (the fixnum (parse-integer int-part)))
+             (flen (length frac-part))
+             (fdigits (if (> flen 9) (subseq frac-part 0 9) frac-part))
+             (nsec (if (zerop (length fdigits))
+                       0
+                       (the nsec
+                            (* (the nsec (parse-integer fdigits))
+                               (pow10 (- 9 (length fdigits))))))))
+        (declare (type nsec nsec))
+        (if neg
+            (if (zerop nsec)
+                (values (- sec) 0 t)
+                (values (- (- sec) 1) (- 1000000000 nsec) t))
+            (values sec nsec t))))))
+
+(defun %extract-inline-tz (str)
+  "If STR begins with TZ=\"...\", return (VALUES TZ-VAL REST) else (VALUES NIL
+STR)."
+  (let ((s (the cstring
+                (string-left-trim '(#\Space #\Tab #\Newline #\Return) str))))
+    (if (and (>= (length s) 5)
+             (string= s "TZ=\"" :end1 4))
+        (let ((close (position #\" s :start 4)))
+          (if close
+              (values (subseq s 4 close)
+                      (the cstring
+                           (string-left-trim '(#\Space #\Tab)
+                                             (subseq s (1+ close)))))
+              (values nil str)))
+        (values nil str))))
+
+(defun %parse-uint-range (str start end min-len max-len)
+  "Parse MIN-LEN..MAX-LEN ASCII digits in STR[START..END) as an
+integer, or NIL."
+  (declare (type cstring str)
+           (type fixnum start end)
+           (type (integer 0 11) min-len max-len))
+  (let ((len (- end start)))
+    (when (and (<= min-len len) (<= len max-len))
+      (let ((acc 0))
+        (declare (type (integer 0 100000000000) acc))
+        (loop for i of-type fixnum from start below end
+              for d = (digit-char-p (char str i))
+              unless d do (return-from %parse-uint-range nil)
+              do (setf acc (+ (* acc 10) d)))
+        acc))))
+
+(defun %parse-numeric-tz (tok start end)
+  "Parse +HHMM, -HHMM, +HH:MM, -HH:MM, +HH, or -HH in TOK[START..END)."
+  (declare (type cstring tok)
+           (type fixnum start end))
+  (when (< (- end start) 2)
+    (return-from %parse-numeric-tz nil))
+  (let* ((sign (case (char tok start)
+                 (#\- -1)
+                 (#\+ 1)
+                 (t (return-from %parse-numeric-tz nil))))
+         (body-start (1+ start))
+         (len (- end body-start))
+         (colon (position #\: tok :start body-start :end end))
+         (hv nil)
+         (mv 0))
+    (cond
+      (colon
+       (setf hv (%parse-uint-range tok body-start colon 1 2)
+             mv (%parse-uint-range tok (1+ colon) end 2 2)))
+      ((= len 4)
+       (setf hv (%parse-uint-range tok body-start (+ body-start 2) 2 2)
+             mv (%parse-uint-range tok (+ body-start 2) end 2 2)))
+      ((<= 1 len 2)
+       (setf hv (%parse-uint-range tok body-start end 1 2))))
+    (when (and hv mv (<= hv 23) (<= mv 59))
+      (* sign (+ (* hv 3600) (* mv 60))))))
+
+(defun %military-offset (tok)
+  "Return the offset of the military time zone letter TOK, or NIL."
+  (declare (type cstring tok))
+  ;; Characters outside the base set go through the generic case folding.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (= (length tok) 1)
+    (let ((c (char-downcase (char tok 0))))
+      (cond ((char<= #\a c #\i) (* 3600 (- (char-code c) 96)))
+            ((char<= #\k c #\m) (* 3600 (- (char-code c) 97)))
+            ((char<= #\n c #\y) (* -3600 (- (char-code c) 109)))))))
+
+(defun %parse-tz-offset (tok)
+  "Parse +HHMM, -HHMM, +HH:MM, -HH:MM, +HH, -HH, or named TZ abbrev.
+Returns offset in seconds or NIL."
+  (let ((abbr (assoc (the cstring (string-downcase tok)) *tz-abbrevs*
+                     :test #'string=)))
+    (cond (abbr (cdr abbr))
+          ((%military-offset tok))
+          (t (%parse-numeric-tz tok 0 (length tok))))))
+
+(defun %parse-sec-and-frac (str start end)
+  "Parse SS[.frac] or SS[,frac] in STR[START..END). Returns (VALUES SEC NSEC
+OK)."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (let* ((dot (or (position #\. str :start start :end end)
+                  (position #\, str :start start :end end)))
+         (sec (%parse-uint-range str start (or dot end) 1 2)))
+    (unless sec
+      (return-from %parse-sec-and-frac (values 0 0 nil)))
+    (unless dot
+      (return-from %parse-sec-and-frac (values sec 0 t)))
+    (let ((acc 0)
+          (frac-digits 0))
+      (declare (type (unsigned-byte 32) acc)
+               (type (integer 0 9) frac-digits))
+      (loop for i of-type fixnum from (1+ dot) below end
+            for d = (digit-char-p (char str i))
+            unless d do (return-from %parse-sec-and-frac (values 0 0 nil))
+            when (< frac-digits 9)
+              do (setf acc (+ (* acc 10) d))
+                 (incf frac-digits))
+      (values sec
+              (if (plusp frac-digits)
+                  (the nsec (* acc (pow10 (- 9 frac-digits))))
+                  0)
+              t))))
+
+(defun %strip-time-suffixes (tok)
+  "Strip optional Z, +/-TZ offset, and am/pm from TOK.
+Returns (VALUES END TZ-OFFSET AMPM)."
+  (declare (type cstring tok))
+  (let ((end (length tok))
+        (tz-off nil)
+        (ampm nil))
+    (declare (type fixnum end))
+    (when (and (> end 1) (case (char tok (1- end)) ((#\Z #\z) t)))
+      (setf tz-off 0)
+      (decf end))
+    (let ((sign-pos (or (position #\+ tok :start 1 :end end)
+                        (position #\- tok :start 1 :end end))))
+      (when sign-pos
+        (let ((off (%parse-numeric-tz tok sign-pos end)))
+          (when off
+            (setf tz-off off
+                  end sign-pos)))))
+    (when (and (>= end 3) (char-equal (char tok (1- end)) #\m))
+      (setf ampm (case (char tok (- end 2))
+                   ((#\a #\A) :am)
+                   ((#\p #\P) :pm)))
+      (when ampm (decf end 2)))
+    (values end tz-off ampm)))
+
+(defun %parse-time-tok (tok)
+  "Parse HH:MM[:SS[.frac]][am|pm] or HHam/pm.
+Returns (VALUES H M S NSEC TZ-OFFSET-OR-NIL) or NIL."
+  (multiple-value-bind (end tz-off ampm) (%strip-time-suffixes tok)
+    (let ((colon1 (position #\: tok :end end))
+          (h nil)
+          (m 0)
+          (sec 0)
+          (nsec 0))
+      (declare (type (integer 0 99) sec)
+               (type nsec nsec))
+      (cond
+        ((null colon1)
+         (when ampm
+           (setf h (%parse-uint-range tok 0 end 1 2))))
+        (t
+         (let ((colon2 (position #\: tok :start (1+ colon1) :end end)))
+           (setf h (%parse-uint-range tok 0 colon1 1 2)
+                 m (%parse-uint-range tok (1+ colon1) (or colon2 end) 1 2))
+           (when colon2
+             (multiple-value-bind (ps pns ok)
+                 (%parse-sec-and-frac tok (1+ colon2) end)
+               (unless ok (return-from %parse-time-tok nil))
+               (setf sec ps nsec pns))))))
+      (unless (and h m) (return-from %parse-time-tok nil))
+      (when ampm
+        (unless (<= 1 h 12) (return-from %parse-time-tok nil))
+        (cond ((and (eq ampm :am) (= h 12)) (setf h 0))
+              ((and (eq ampm :pm) (< h 12)) (incf h 12))))
+      (when (and (<= h 23) (<= m 59) (<= sec 60))
+        (values h m sec nsec tz-off)))))
+
+(defun %all-digits-p (str start end)
+  "Return T if STR[START..END) contains one or more ASCII digits and nothing
+else."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (and (< start end)
+       (loop for i of-type fixnum from start below end
+             always (digit-char-p (char str i)))))
+
+(defun %parse-iso-date-range (tok start end)
+  "Parse YYYY-MM-DD or YYYYMMDD in TOK[START..END). Returns (VALUES Y M D) or
+(VALUES NIL NIL NIL)."
+  (declare (type cstring tok)
+           (type fixnum start end))
+  (let ((len (- end start)))
+    (cond
+      ((and (= len 8) (%all-digits-p tok start end))
+       (let ((y (parse-int tok :start start :end (+ start 4)))
+             (m (parse-int tok :start (+ start 4) :end (+ start 6)))
+             (d (parse-int tok :start (+ start 6) :end end)))
+         (if (and (<= 1 m 12) (<= 1 d 31))
+             (values y m d)
+             (values nil nil nil))))
+      ((>= len 8)
+       (let* ((d1 (position #\- tok :start start :end end))
+              (d2 (and d1 (position #\- tok :start (1+ d1) :end end))))
+         (when (and d1 d2
+                    (not (position #\- tok :start (1+ d2) :end end))
+                    (>= (- d1 start) 4)
+                    (%all-digits-p tok start d1))
+           (let ((m (%parse-uint-range tok (1+ d1) d2 1 2))
+                 (d (%parse-uint-range tok (1+ d2) end 1 2)))
+             (when (and m d (<= 1 m 12) (<= 1 d 31))
+               (return-from %parse-iso-date-range
+                 (values (parse-int tok :start start :end d1) m d))))))
+       (values nil nil nil))
+      (t (values nil nil nil)))))
+
+(defun %parse-iso-date (tok)
+  "Parse YYYY-MM-DD or YYYYMMDD. Returns (VALUES Y M D) or NIL."
+  (%parse-iso-date-range tok 0 (length tok)))
+
+(defun %parse-slash-date (tok cur-year)
+  "Parse MM/DD[/[CC]YY] or YYYY/MM/DD. Returns (VALUES Y M D) or NIL."
+  (let* ((s1 (position #\/ tok))
+         (s2 (and s1 (position #\/ tok :start (1+ s1)))))
+    (when s1
+      (let* ((p1 (subseq tok 0 s1))
+             (p2 (if s2 (subseq tok (1+ s1) s2) (subseq tok (1+ s1))))
+             (p3 (if s2 (subseq tok (1+ s2)) nil)))
+        (when (and (plusp (length p1)) (plusp (length p2))
+                   (every #'digit-char-p p1) (every #'digit-char-p p2)
+                   (or (null p3)
+                       (and (plusp (length p3)) (every #'digit-char-p p3))))
+          (let ((n1 (parse-int p1)) (n2 (parse-int p2)))
+            (cond
+              ((null p3)
+               (when (and (<= 1 n1 12) (<= 1 n2 31))
+                 (values cur-year n1 n2)))
+              ((= (length p1) 4)
+               (let ((n3 (parse-int p3)))
+                 (when (and (<= 1 n2 12) (<= 1 n3 31))
+                   (values n1 n2 n3))))
+              (t
+               (let* ((n3 (parse-int p3))
+                      (y (cond ((< (length p3) 4)
+                                (if (>= n3 69) (+ 1900 n3) (+ 2000 n3)))
+                               (t n3))))
+                 (when (and (<= 1 n1 12) (<= 1 n2 31))
+                   (values y n1 n2)))))))))))
+
+(declaim (inline %dt-delim-p))
+(defun %dt-delim-p (c)
+  (declare (type character c))
+  (case c ((#\Space #\Tab #\Newline #\Return #\,) t)))
+
+(defun %iso-split-pos (str start end)
+  "Return index of ISO 'T'/'t' separator in STR[START..END) if preceded by
+a valid ISO date and followed by a digit, else NIL."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (let ((tpos (loop for i of-type fixnum from start below end
+                    when (case (char str i) ((#\T #\t) t))
+                      return i)))
+    (when (and tpos
+               (>= (- tpos start) 8)
+               (< (1+ tpos) end)
+               (digit-char-p (char str (1+ tpos)))
+               (%parse-iso-date-range str start tpos))
+      tpos)))
+
+(defun %meridian (tok)
+  "Return am or pm if TOK says one, with or without periods, else NIL."
+  (declare (type string tok))
+  (cond ((or (string-equal tok "am") (string-equal tok "a.m.")) "am")
+        ((or (string-equal tok "pm") (string-equal tok "p.m.")) "pm")))
+
+(defun %join-meridians (tokens)
+  "Return TOKENS with each am or pm joined to the token with digits before it."
+  ;; Tokens are strings of any length.
+  (declare (type list tokens)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with out = nil
+        for tok in tokens
+        for half = (%meridian tok)
+        do (if (and half out (digit-char-p (char (first out)
+                                                 (1- (length (first out))))))
+               (setf (first out) (concatenate 'cstring (first out) half))
+               (push tok out))
+        finally (return (nreverse out))))
+
+(defun %bare-time-p (tok)
+  "Return true if TOK is a time of day with no zone, am or pm."
+  (declare (type string tok))
+  (and (find #\: tok)
+       (every (lambda (c) (or (digit-char-p c) (find c ":.,"))) tok)))
+
+(defun %zone-digits-p (tok start)
+  "Return true if TOK from START could be the digits of a zone offset."
+  (declare (type string tok)
+           (type (integer 0 1) start))
+  (let ((end (length tok)))
+    (and (< start end)
+         (every (lambda (c) (or (digit-char-p c) (char= c #\:)))
+                (the string (subseq tok start))))))
+
+(defun %join-zones (tokens)
+  "Return TOKENS with a signed number after a time joined to it, as its zone,
+which is what GNU takes it to be."
+  ;; Tokens are strings of any length.
+  (declare (type list tokens)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with out = nil
+        while tokens
+        for tok = (pop tokens)
+        for sign = (and (plusp (length tok)) (find (char tok 0) "+-"))
+        do (cond ((not (and sign out (%bare-time-p (first out))))
+                  (push tok out))
+                 ((%zone-digits-p tok 1)
+                  (setf (first out) (concatenate 'cstring (first out) tok)))
+                 ((and (= (length tok) 1) tokens
+                       (%zone-digits-p (first tokens) 0))
+                  (setf (first out)
+                        (concatenate 'cstring (first out) tok (pop tokens))))
+                 (t (push tok out)))
+        finally (return (nreverse out))))
+
+(defun %tokenize-datetime (str)
+  "Split STR into tokens on whitespace/commas while keeping ISO 'T' split."
+  (let ((tokens nil)
+        (len (length str))
+        (i 0))
+    (declare (type fixnum len i))
+    (loop for start = (position-if-not #'%dt-delim-p str :start i :end len)
+          while start
+          for end of-type fixnum = (or (position-if #'%dt-delim-p str
+                                                    :start start :end len) len)
+          for tpos = (%iso-split-pos str start end)
+          do (if tpos
+                 (progn
+                   (push (subseq str start tpos) tokens)
+                   (push (subseq str (1+ tpos) end) tokens))
+                 (push (subseq str start end) tokens))
+             (setf i end))
+    (%join-zones (%join-meridians (nreverse tokens)))))
+
+(defun %unit-info (tok)
+  "Return unit keyword and multiplier if TOK is a relative unit name, else NIL."
+  (let ((s (the cstring (string-downcase tok))))
+    (when (and (> (length s) 1) (char= (char s (1- (length s))) #\s))
+      (setf s (subseq s 0 (1- (length s)))))
+    (cond
+      ((string= s "year") '(:months 12))
+      ((string= s "month") '(:months 1))
+      ((string= s "fortnight") '(:days 14))
+      ((string= s "week") '(:days 7))
+      ((string= s "day") '(:days 1))
+      ((string= s "hour") '(:seconds 3600))
+      ((or (string= s "minute") (string= s "min")) '(:seconds 60))
+      ((or (string= s "second") (string= s "sec")) '(:seconds 1))
+      (t nil))))
+
+(defun %signed-int-p (tok)
+  (let ((len (length tok)))
+    (when (plusp len)
+      (let ((start (case (char tok 0) ((#\+ #\-) 1) (t 0))))
+        (when (%all-digits-p tok start len)
+          (parse-int tok))))))
+
+(defstruct (dt-state (:copier nil))
+  (cur-y 0 :type fixnum)
+  (cur-m 0 :type fixnum)
+  (cur-d 0 :type fixnum)
+  (cur-h 0 :type fixnum)
+  (cur-mi 0 :type fixnum)
+  (cur-s 0 :type fixnum)
+  (cur-wday 0 :type fixnum)
+  (cur-isdst 0 :type fixnum)
+  (now-nsec 0 :type nsec)
+  (year 0 :type fixnum)
+  (month 0 :type fixnum)
+  (day 0 :type fixnum)
+  (hour 0 :type fixnum)
+  (min 0 :type fixnum)
+  (sec 0 :type fixnum)
+  (nsec 0 :type nsec)
+  (has-date nil :type boolean)
+  (has-time nil :type boolean)
+  (has-rel nil :type boolean)           ; some relative word was seen
+  (weekday nil :type (or null (integer 0 6)))
+  (weekday-ord 0 :type fixnum)
+  (tz-off nil :type (or null fixnum))
+  (rel-months 0 :type fixnum)
+  (rel-days 0 :type fixnum)
+  (rel-seconds 0 :type fixnum)
+  (pending-kind nil :type (or null keyword))
+  (pending-amount 0 :type fixnum))
+
+(declaim (inline %dt-add-rel %dt-apply-unit))
+(defun %dt-add-rel (st kind amount &optional record-pending)
+  "Adjust ST's relative month, day or second counter by AMOUNT."
+  (declare (type dt-state st)
+           (type keyword kind)
+           (type fixnum amount))
+  (setf (dt-state-has-rel st) t)
+  (ecase kind
+    (:months (incf (dt-state-rel-months st) amount))
+    (:days (incf (dt-state-rel-days st) amount))
+    (:seconds (incf (dt-state-rel-seconds st) amount)))
+  (when record-pending
+    (setf (dt-state-pending-kind st) kind
+          (dt-state-pending-amount st) amount)))
+
+(defun %dt-apply-unit (st num uinfo)
+  (declare (type dt-state st)
+           (type small num)
+           (type list uinfo))
+  (%dt-add-rel st
+               (the keyword (first uinfo))
+               (* num (the (integer 1 1209600) (second uinfo)))
+               t))
+
+(defun %dt-parse-opt-year (st toks max-len-4)
+  "Consume an optional trailing 2- or 4-digit year token into ST; return
+remaining TOKS."
+  (declare (type dt-state st))
+  (let ((ytok (first toks)))
+    (when (and ytok
+               (%all-digits-p (the cstring ytok) 0 (length (the cstring ytok)))
+               (or (not max-len-4) (<= (length (the cstring ytok)) 4)))
+      (let ((y (parse-int (the cstring ytok))))
+        (when (< y 100)
+          (incf y (if (>= y 69) 1900 2000)))
+        (setf (dt-state-year st) y)
+        (pop toks))))
+  toks)
+
+(defun %dt-apply-day-keyword (st low)
+  "Apply 'now', 'today', 'yesterday', or 'tomorrow' to ST. Return T if matched."
+  (declare (type dt-state st)
+           (type cstring low))
+  (cond
+    ((or (string= low "now") (string= low "today"))
+     (setf (dt-state-has-rel st) t))
+    ((string= low "yesterday") (%dt-add-rel st :days -1) t)
+    ((string= low "tomorrow") (%dt-add-rel st :days 1) t)))
+
+(defun %ordinal (low)
+  "Return the number the word LOW stands for before a unit or day, or NIL."
+  (declare (type cstring low))
+  (cdr (assoc low '(("last" . -1) ("this" . 0) ("next" . 1) ("first" . 1)
+                    ("third" . 3) ("fourth" . 4) ("fifth" . 5) ("sixth" . 6)
+                    ("seventh" . 7) ("eighth" . 8) ("ninth" . 9)
+                    ("tenth" . 10) ("eleventh" . 11) ("twelfth" . 12))
+              :test #'string=)))
+
+(defun %weekday (low)
+  "Return the number of the day of the week LOW names, Sunday 0, or NIL."
+  (declare (type cstring low))
+  (cdr (assoc low *weekday-names* :test #'string=)))
+
+(defun %dt-set-weekday (st weekday ord)
+  "Record in ST the ORDth day WEEKDAY, 0 being the coming one."
+  (declare (type dt-state st)
+           (type (integer 0 6) weekday)
+           (type fixnum ord))
+  (setf (dt-state-weekday st) weekday
+        (dt-state-weekday-ord st) ord)
+  t)
+
+(defun %dt-parse-ordinal-rel (st ord next-tok rest-toks)
+  "Parse the unit or weekday NEXT-TOK that the ordinal ORD counts."
+  ;; Offsets of any size.
+  (declare (type dt-state st)
+           (type small ord)
+           (type list rest-toks)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (unless next-tok
+    (return-from %dt-parse-ordinal-rel (values :error nil)))
+  (let* ((nxt (the cstring (string-downcase (the cstring next-tok))))
+         (uinfo (%unit-info nxt))
+         (weekday (unless uinfo (%weekday nxt))))
+    (cond (uinfo
+           (%dt-apply-unit st ord uinfo)
+           (values :ok rest-toks))
+          (weekday
+           (%dt-set-weekday st weekday ord)
+           (values :ok rest-toks))
+          (t (values :error nil)))))
+
+(defun %dt-parse-named-rel (st low toks)
+  "Parse the day words, ordinals and weekdays at the head of TOKS.
+
+Returns (VALUES STATUS NEXT-TOKS) where STATUS is :OK, :ERROR, or NIL
+(unmatched)."
+  (declare (type dt-state st)
+           (type cstring low)
+           (type list toks))
+  (when (%dt-apply-day-keyword st low)
+    (return-from %dt-parse-named-rel (values :ok (rest toks))))
+  (let ((ord (%ordinal low)))
+    (when ord
+      (return-from %dt-parse-named-rel
+        (%dt-parse-ordinal-rel st ord (second toks) (cddr toks)))))
+  (let ((weekday (%weekday low)))
+    (cond (weekday
+           (%dt-set-weekday st weekday 0)
+           (values :ok (rest toks)))
+          (t (values nil toks)))))
+
+(defun %parse-day-num (tok)
+  "Parse TOK as a day of month (1..31), or NIL."
+  (declare (type cstring tok))
+  (when (%all-digits-p tok 0 (length tok))
+    (let ((d (parse-int tok)))
+      (when (<= 1 d 31) d))))
+
+(defun %dt-finish-month-date (st month-entry day tail max-len-4)
+  "Record MONTH-ENTRY and DAY into ST, consume optional trailing year, and
+return :OK."
+  (declare (type dt-state st)
+           (type cons month-entry)
+           (type (integer 1 31) day))
+  (setf (dt-state-month st) (the (integer 1 12) (cdr month-entry))
+        (dt-state-day st) day
+        (dt-state-has-date st) t)
+  (values :ok (%dt-parse-opt-year st tail max-len-4)))
+
+(defun %dt-parse-month-date (st tok low toks)
+  "Parse '<Month> <Day> [Year]' or '<Day> <Month> [Year]'.
+Returns (VALUES STATUS NEXT-TOKS) where STATUS is :OK, :ERROR, or NIL."
+  (declare (type dt-state st)
+           (type cstring tok low)
+           (type list toks))
+  (let ((next (second toks))
+        (m-entry (assoc low *month-names* :test #'string=)))
+    (when m-entry
+      (let ((d (and next (%parse-day-num (the cstring next)))))
+        (return-from %dt-parse-month-date
+          (if d
+              (%dt-finish-month-date st m-entry d (cddr toks) t)
+              (values :error nil)))))
+    (let* ((d (and next (%parse-day-num tok)))
+           (m2 (and d (assoc (the cstring (string-downcase (the cstring next)))
+                             *month-names* :test #'string=))))
+      (if m2
+          (%dt-finish-month-date st m2 d (cddr toks) nil)
+          (values nil toks)))))
+
+(declaim (inline %dt-set-ymd))
+(defun %dt-set-ymd (st y m d)
+  "Set year, month, day, and HAS-DATE on ST."
+  (declare (type dt-state st)
+           (type fixnum y m d))
+  (setf (dt-state-year st) y
+        (dt-state-month st) m
+        (dt-state-day st) d
+        (dt-state-has-date st) t))
+
+(defun %dt-parse-rel-phrase (st tok low toks)
+  "Try parsing '[+/-] N unit' or 'ago' at TOKS. Returns (VALUES MATCHED
+NEXT-TOKS)."
+  (declare (type dt-state st)
+           (type cstring tok low)
+           (type list toks))
+  ;; Words are strings of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (and (string= low "ago") (dt-state-pending-kind st))
+    (%dt-add-rel st (dt-state-pending-kind st)
+                 (* -2 (dt-state-pending-amount st)))
+    (setf (dt-state-pending-kind st) nil
+          (dt-state-pending-amount st) 0)
+    (return-from %dt-parse-rel-phrase (values t (rest toks))))
+  (let* ((has-sign (and (or (string= tok "+") (string= tok "-")) (third toks)))
+         (ntok (if has-sign (second toks) tok))
+         (utok (if has-sign (third toks) (second toks)))
+         (num (and utok (%signed-int-p (the cstring ntok))))
+         (uinfo (and num (%unit-info (the cstring utok))))
+         (weekday (and num (not uinfo) (not has-sign)
+                       (digit-char-p (char ntok 0))
+                       (%weekday (the cstring (string-downcase utok))))))
+    (when weekday
+      (%dt-set-weekday st weekday num)
+      (return-from %dt-parse-rel-phrase (values t (cddr toks))))
+    (when uinfo
+      (%dt-apply-unit st (if (and has-sign (string= tok "-")) (- num) num)
+                      uinfo)
+      (return-from %dt-parse-rel-phrase
+        (values t (if has-sign (cdddr toks) (cddr toks))))))
+  (let ((alone (%unit-info low)))
+    (cond (alone
+           (%dt-apply-unit st 1 alone)
+           (values t (rest toks)))
+          (t (values nil toks)))))
+
+(defun %dt-parse-single-tok (st tok)
+  "Try parsing single token TOK as ISO date, slash date, time, ctime year, or
+TZ."
+  (declare (type dt-state st)
+           (type cstring tok))
+  (multiple-value-bind (y m d) (%parse-iso-date tok)
+    (when y
+      (%dt-set-ymd st y m d)
+      (return-from %dt-parse-single-tok t)))
+  (multiple-value-bind (y m d) (%parse-slash-date tok (dt-state-cur-y st))
+    (when y
+      (%dt-set-ymd st y m d)
+      (return-from %dt-parse-single-tok t)))
+  (multiple-value-bind (h mi s ns toff) (%parse-time-tok tok)
+    (when h
+      (setf (dt-state-hour st) h (dt-state-min st) mi
+            (dt-state-sec st) s (dt-state-nsec st) ns
+            (dt-state-has-time st) t)
+      (when toff (setf (dt-state-tz-off st) toff))
+      (return-from %dt-parse-single-tok t)))
+  (when (and (dt-state-has-date st) (dt-state-has-time st)
+             (= (length tok) 4) (%all-digits-p tok 0 4))
+    (setf (dt-state-year st) (parse-int tok))
+    (return-from %dt-parse-single-tok t))
+  (when (string-equal tok "j")
+    (return-from %dt-parse-single-tok t))
+  (let ((off (and (or (dt-state-has-time st)
+                      (not (find (char tok 0) "+-0123456789")))
+                  (%parse-tz-offset tok))))
+    (when off
+      (setf (dt-state-tz-off st) off)
+      t)))
+
+(defun %dt-step (st toks)
+  "Consume one datetime phrase starting at (FIRST TOKS).
+Returns (VALUES OK NEXT-TOKS)."
+  (declare (type dt-state st)
+           (type list toks))
+  (let* ((tok (the cstring (first toks)))
+         (low (the cstring (string-downcase tok))))
+    (multiple-value-bind (stat next) (%dt-parse-named-rel st low toks)
+      (case stat
+        (:ok (return-from %dt-step (values t next)))
+        (:error (return-from %dt-step (values nil nil)))))
+    (multiple-value-bind (matched next) (%dt-parse-rel-phrase st tok low toks)
+      (when matched
+        (return-from %dt-step (values t next))))
+    (multiple-value-bind (stat next) (%dt-parse-month-date st tok low toks)
+      (case stat
+        (:ok (return-from %dt-step (values t next)))
+        (:error (return-from %dt-step (values nil nil)))))
+    (if (%dt-parse-single-tok st tok)
+        (values t (rest toks))
+        (values nil nil))))
+
+(defun %civil-days (year month day)
+  "Return the number of days from 1970-01-01 to the date; DAY may overflow."
+  ;; Calendar arithmetic on bounded years.
+  (declare (type (integer -2000000 2000000) year)
+           (type (integer 1 12) month)
+           (type (integer -100000000 100000000) day))
+  (let* ((y (if (<= month 2) (1- year) year))
+         (era (floor y 400))
+         (yoe (- y (* era 400)))
+         (doy (+ (floor (+ (* 153 (mod (+ month 9) 12)) 2) 5) (1- day)))
+         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
+    (+ (* era 146097) doe -719468)))
+
+(defun %days-civil (days)
+  "Return the year, month and day of the date DAYS days after 1970-01-01."
+  (declare (type (integer -1000000000 1000000000) days))
+  (let* ((z (+ days 719468))
+         (era (floor z 146097))
+         (doe (- z (* era 146097)))
+         (yoe (floor (- doe (floor doe 1460) (- (floor doe 36524))
+                        (floor doe 146096))
+                     365))
+         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
+         (mp (floor (+ (* 5 doy) 2) 153))
+         (day (1+ (- doy (floor (+ (* 153 mp) 2) 5))))
+         (month (if (< mp 10) (+ mp 3) (- mp 9)))
+         (year (+ yoe (* era 400))))
+    (values (if (<= month 2) (1+ year) year) month day)))
+
+(defun %valid-date-p (year month day)
+  "Return true if the calendar has the date."
+  (declare (type (integer -2000000 2000000) year)
+           (type fixnum month day))
+  ;; The day count is an integer of unknown size to the compiler.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (<= 1 month 12)
+       (<= 1 day 31)
+       (multiple-value-bind (y m d) (%days-civil (%civil-days year month day))
+         (and (= y year) (= m month) (= d day)))))
+
+(defun %dt-weekday-days (st)
+  "Return how many days forward ST's day of the week lies, 0 if it has none."
+  ;; Ordinals are small.
+  (declare (type dt-state st)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((weekday (dt-state-weekday st))
+        (ord (dt-state-weekday-ord st)))
+    (if (or (null weekday) (dt-state-has-date st))
+        0
+        (+ (mod (- weekday (dt-state-cur-wday st)) 7)
+           (* 7 (- ord (if (and (plusp ord) (/= weekday (dt-state-cur-wday st)))
+                           1
+                           0)))))))
+
+(defun %dt-default-time (st)
+  "Give ST the current time of day if it only says where to move from now."
+  (declare (type dt-state st))
+  (when (and (dt-state-has-rel st)
+             (not (or (dt-state-has-time st) (dt-state-has-date st)
+                      (dt-state-weekday st))))
+    (setf (dt-state-hour st) (dt-state-cur-h st)
+          (dt-state-min st) (dt-state-cur-mi st)
+          (dt-state-sec st) (dt-state-cur-s st)
+          (dt-state-nsec st) (dt-state-now-nsec st))))
+
+(defun %local-epoch (year month day hour min sec isdst)
+  "Return the epoch of the local time, ISDST being mktime's hint, or NIL."
+  (declare (type fixnum year month day hour min sec isdst))
+  ;; The epoch is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-sap-buffer (tm-sap +sizeof-tm+)
+    (progn
+      (dotimes (i +sizeof-tm+) (setf (sb-sys:sap-ref-8 tm-sap i) 0))
+      (setf (sb-sys:signed-sap-ref-32 tm-sap 0) sec
+            (sb-sys:signed-sap-ref-32 tm-sap 4) min
+            (sb-sys:signed-sap-ref-32 tm-sap 8) hour
+            (sb-sys:signed-sap-ref-32 tm-sap 12) day
+            (sb-sys:signed-sap-ref-32 tm-sap 16) (1- month)
+            (sb-sys:signed-sap-ref-32 tm-sap 20) (- year 1900)
+            (sb-sys:signed-sap-ref-32 tm-sap 32) isdst)
+      (let ((epoch (the fixnum (%mktime tm-sap))))
+        (and (/= epoch -1) epoch)))))
+
+(defun %moved-date (year month day months days)
+  "Return the date MONTHS months and DAYS days after the one given."
+  ;; Offsets of any size are refused here.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((total (+ (* year 12) (1- month) months)))
+    (%days-civil (+ (%civil-days (floor total 12) (1+ (mod total 12)) day)
+                    days))))
+
+(defun %dt-in-range-p (st)
+  "Return true if ST's date exists and its offsets are of a usable size."
+  (declare (type dt-state st))
+  (and (<= -1000000 (dt-state-year st) 1000000)
+       (<= -10000000 (dt-state-rel-months st) 10000000)
+       (<= -10000000 (dt-state-rel-days st) 10000000)
+       (<= -1000000 (dt-state-weekday-ord st) 1000000)
+       (%valid-date-p (dt-state-year st) (dt-state-month st)
+                      (dt-state-day st))))
+
+(defun %dt-isdst-hint (st)
+  "Return mktime's daylight saving hint for ST.
+
+It is that of now if ST only moves from now."
+  (declare (type dt-state st))
+  (if (or (dt-state-has-date st) (dt-state-has-time st) (dt-state-weekday st))
+      -1
+      (dt-state-cur-isdst st)))
+
+(defun %dt-epoch (st y m d)
+  "Return the epoch of the date Y M D at ST's time and zone, or NIL."
+  ;; Epochs of any size.
+  (declare (type dt-state st)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((h (dt-state-hour st))
+        (mi (dt-state-min st))
+        (s (dt-state-sec st))
+        (zone (dt-state-tz-off st)))
+    (if zone
+        (values (%tm-to-epoch y m d h mi s zone))
+        (%local-epoch y m d h mi s (%dt-isdst-hint st)))))
+
+(defun %dt-shift-calendar (st y m d epoch)
+  "Return EPOCH, which is the date Y M D, moved by ST's months and days."
+  ;; Epochs of any size.
+  (declare (type dt-state st)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((months (dt-state-rel-months st))
+        (days (dt-state-rel-days st)))
+    (if (and (zerop months) (zerop days))
+        epoch
+        (multiple-value-bind (ny nm nd) (%moved-date y m d months days)
+          (%dt-epoch st ny nm nd)))))
+
+(defun %dt-finalize (st tz)
+  "Apply the offsets of ST and convert to (VALUES EPOCH NSEC T) or NIL."
+  ;; Epochs of any size.
+  (declare (type dt-state st)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%dt-default-time st)
+  (if (not (%dt-in-range-p st))
+      (values nil nil nil)
+      (multiple-value-bind (y m d)
+          (%moved-date (dt-state-year st) (dt-state-month st)
+                          (dt-state-day st) 0 (%dt-weekday-days st))
+        (with-tz tz
+          (let* ((local (and (dt-state-has-time st) (not (dt-state-tz-off st))))
+                 (base (if local
+                           (values (%tm-to-epoch y m d (dt-state-hour st)
+                                                 (dt-state-min st)
+                                                 (dt-state-sec st)))
+                           (%dt-epoch st y m d)))
+                 (epoch (and base (%dt-shift-calendar st y m d base))))
+            (if epoch
+                (values (+ (the sec epoch) (dt-state-rel-seconds st))
+                        (dt-state-nsec st) t)
+                (values nil nil nil)))))))
+
+(defun %dt-init-state (tz has-date)
+  "Create a dt-state initialized from current wall-clock time in TZ."
+  (multiple-value-bind (now-sec now-nsec) (current-time)
+    (declare (type (or null sec) now-sec)
+             (type (or nsec errno) now-nsec))
+    (unless now-sec (setf now-sec 0 now-nsec 0))
+    (multiple-value-bind (cur-y cur-m cur-d cur-h cur-mi cur-s cur-wday isdst)
+        (%epoch-to-tm-fields now-sec tz)
+      (make-dt-state :cur-y cur-y :cur-m cur-m :cur-d cur-d
+                     :cur-h cur-h :cur-mi cur-mi :cur-s cur-s
+                     :cur-wday cur-wday :cur-isdst isdst :now-nsec now-nsec
+                     :year cur-y :month cur-m :day cur-d
+                     :has-date has-date))))
+
+(defun %parse-datetime (str default-tz)
+  "Parse GNU date -d STRING. Returns (VALUES SEC NSEC T) or (VALUES NIL NIL
+NIL)."
+  (multiple-value-bind (inline-tz body) (%extract-inline-tz str)
+    (let ((trimmed (string-trim '(#\Space #\Tab #\Newline #\Return) body)))
+      (when (and (plusp (length trimmed)) (char= (char trimmed 0) #\@))
+        (return-from %parse-datetime (%parse-epoch-string trimmed)))
+      (let* ((tz (or inline-tz default-tz))
+             (st (%dt-init-state tz (zerop (length trimmed))))
+             (toks (%tokenize-datetime trimmed)))
+        (loop while toks
+              do (multiple-value-bind (ok next) (%dt-step st toks)
+                   (unless ok
+                     (return-from %parse-datetime (values nil nil nil)))
+                   (setf toks next)))
+        (%dt-finalize st tz)))))
+
+
+;;; Public entry points: accept any STRING and hand SIMPLE-CHARACTER-STRINGs to
+;;; the typed implementation above.
+
+(declaim
+ (ftype (function (string) (values simple-string &optional)) adjust-resolution)
+ (ftype (function (string) (values (or null sec) (or null sec) (or null errno)
+                                   &optional))
+        file-mtime)
+ (ftype (function (string sec nsec (or null string) t)
+                  (values (or null simple-string) &optional))
+        format-date)
+ (ftype (function (string (or null string))
+                  (values (or null sec) (or null nsec) boolean &optional))
+        parse-posix-time parse-datetime))
+
+(defun adjust-resolution (format)
+  (%adjust-resolution (cstr format)))
+
+(defun file-mtime (path)
+  (%file-mtime (cstr path)))
+
+(defun format-date (format sec nsec tzstring use-c-locale)
+  (%format-date (cstr format) sec nsec (and tzstring (cstr tzstring))
+                use-c-locale))
+
+(defun parse-posix-time (str tzstring)
+  (%parse-posix-time (cstr str) (and tzstring (cstr tzstring))))
+
+(defun parse-datetime (str default-tz)
+  (%parse-datetime (cstr str) (and default-tz (cstr default-tz))))
+;;; api.cl ends here

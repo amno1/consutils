@@ -1,0 +1,59 @@
+;;; packages.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+(in-package #:cl-user)
+
+(defpackage #:nice.cli
+  (:nicknames #:nice)
+  (:use #:cl #:nice.api)
+  (:import-from #:consutils.common
+   #:*help-header*
+   #:*copyright-header*
+   #:define-main
+   #:with-cli-args
+   #:quote-arg)
+  (:import-from #:nice.api
+   #:cstr
+   #:cstring
+   #:with-cstrings
+   #:c-isdigit-p
+   #:*invocation-name*
+   #:*program-name*
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:+nzero+
+   #:diag
+   #:diag-errno
+   #:write-string-fd)
+  (:export
+   #:parse-adjustment
+   #:get-niceness
+   #:adjust-niceness
+   #:exec-command
+   #:nice-config
+   #:make-nice-config
+   #:nice-config-action
+   #:nice-config-adjustment
+   #:nice-config-adjustment-given-p
+   #:nice-config-command
+   #:parse-cli-args
+   #:print-help
+   #:print-version
+   #:run
+   #:main))
+
+;;; packages.cl ends here

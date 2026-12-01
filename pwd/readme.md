@@ -1,0 +1,35 @@
+# pwd
+
+Everything not listed here is meant to work as in GNU `pwd`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
+
+## Differences from GNU
+
+None known.
+
+## Implementation notes
+
+find_dir_entry in the C version uses dirfd() / fchdir() to atomically switch the
+cwd to the open directory handle. SBCL's sb-posix exposes neither, so the CL
+port does chdir("..") after opendir(".."). This introduces a small window where
+the parent directory could be renamed between the two calls — a case that even
+the C fallback path (when dirfd is unavailable) has. In practice on Linux this
+is unobservable.
+
+xgetcwd vs sb-posix:getcwd — gnulib's xgetcwd already attempts a deleted-cwd
+recovery internally. The CL port uses sb-posix:getcwd directly, so its failure
+routes immediately to robust-getcwd. The result for a deleted cwd is the same
+diagnostic either way (couldn't find directory entry … with matching i-node),
+matching what the C program prints when xgetcwd's internal fallback also fails.
+
+robust-getcwd has a side effect: it chdir's to / (mirroring pwd.c, which also
+leaves the process at / after the walk). Library callers that need to preserve
+cwd should chdir to the original location beforehand; there's no way to restore
+it after getcwd(2) has already failed.
+
+sb-posix:dirent-ino returns 0 on platforms without d_ino; %safe-dirent-ino also
+wraps it in a handler-case so a missing accessor degrades to lstat-based
+comparison rather than signalling.

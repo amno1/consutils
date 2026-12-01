@@ -1,0 +1,395 @@
+;;; test-shellutils.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; Verification suite for the shellutils programmatic Common Lisp API.
+;;; Run in a clean SBCL:
+;;;   run-sbcl.sh --noinform --no-userinit --non-interactive \
+;;;     --eval '(require :asdf)' \
+;;;     --load shellutils/tests/test-shellutils.cl
+
+(asdf:load-asd (merge-pathnames "../../shellutils.asd" *load-truename*))
+(asdf:load-system "shellutils")
+
+(defpackage #:shellutils.tests
+  (:use #:cl))
+
+(in-package #:shellutils.tests)
+
+(defvar *passed* 0)
+(defvar *failed* 0)
+
+(defun check (name pred &optional detail)
+  (if pred
+      (incf *passed*)
+      (progn
+        (incf *failed*)
+        (format *error-output* "FAIL: ~a~@[ (~a)~]~%" name detail))))
+
+(defmacro check-equal (name actual expected)
+  `(let ((a ,actual) (e ,expected))
+     (check ,name (equal a e) (format nil "got ~s, expected ~s" a e))))
+
+(defmacro check-signals (name condition-type &body body)
+  `(let ((signaled nil))
+     (handler-case (progn ,@body)
+       (,condition-type () (setf signaled t)))
+     (check ,name signaled "expected condition not signaled")))
+
+;;; 1. Isolation checks: all 46 .API packages present, zero .CLI / CLI nickname
+;;; packages
+(let ((api-dirs
+       '("arch" "basename" "basenc" "cat" "chroot" "date" "dirname" "du"
+         "echo" "env" "expr" "factor" "false" "groups" "hostid" "id"
+         "lbracket" "link" "logname" "nice" "nohup" "nproc" "pathchk"
+         "pinky" "printenv" "printf" "pwd" "readlink" "runcon" "seq"
+         "sleep" "stat" "stdbuf" "stty" "tee" "timeout" "true" "tty"
+         "uname" "unlink" "uptime" "users" "wordcount" "who" "whoami" "yes")))
+  (dolist (d api-dirs)
+    (let ((u (string-upcase d)))
+      (check (format nil "pkg ~a.api loaded" d)
+             (find-package (format nil "~a.API" u)))
+      (check (format nil "pkg ~a.cli not loaded" d)
+             (null (find-package (format nil "~a.CLI" u))))
+      (check (format nil "pkg ~a CLI nickname not loaded" d)
+             (null (find-package u)))))
+  (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
+
+;;; 2. Exports check: exact 49 commands exported and fboundp
+(let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
+                  "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
+                  "groups" "hostid" "id" "link" "logname" "nice" "nohup" "nproc"
+                  "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
+                  "runcon"
+                  "seq" "sleep" "stat" "stdbuf" "stty" "tee" "test" "timeout"
+                  "true" "tty" "uname" "unlink" "uptime" "users" "wc" "who"
+                  "whoami" "yes" "["))
+      (actual nil))
+  (do-external-symbols (s :shellutils)
+    (push (string-downcase (symbol-name s)) actual)
+    (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
+  (check-equal "exactly 49 exports"
+               (sort actual #'string<)
+               (sort (copy-list expected) #'string<)))
+
+(defun check-arch-to-du (f1)
+  ;; arch
+  (let ((a (shellutils:arch)))
+    (check "arch non-empty string" (and (stringp a) (plusp (length a)))))
+  (check-equal "arch stream"
+               (with-output-to-string (s) (shellutils:arch :stream s))
+               (format nil "~a~%" (shellutils:arch)))
+
+  ;; basename & dirname
+  (check-equal "basename simple" (shellutils:basename "/usr/bin/sort")
+               "sort")
+  (check-equal "basename suffix"
+               (shellutils:basename "include/stdio.h" :suffix ".h")
+               "stdio")
+  (check-equal "basename batch"
+               (shellutils:basename '("/a/b.c" "/d/e.c") :suffix ".c")
+               '("b" "e"))
+  (check-equal "basename stream"
+               (with-output-to-string (s)
+                 (shellutils:basename '("/a/b.txt" "/c/d.txt")
+                                      :suffix ".txt" :zero t :stream s))
+               (format nil "b~Cd~C" #\Nul #\Nul))
+  (check-equal "dirname simple" (shellutils:dirname "/usr/bin/sort")
+               "/usr/bin")
+  (check-equal "dirname list" (shellutils:dirname '("/a/b" "stdio.h"))
+               '("/a" "."))
+
+  ;; date
+  (check-equal "date epoch utc"
+               (shellutils:date :date "@0" :utc t
+                                :format "%Y-%m-%d %H:%M:%S" :stream nil)
+               "1970-01-01 00:00:00")
+  (check "date iso-8601"
+         (= (length (shellutils:date :date "2024-02-03" :iso-8601 t
+                                     :stream nil)) 10))
+  (check "date rfc-3339 stream"
+         (search "1970-01-01 00:00:00"
+                 (with-output-to-string (s)
+                   (shellutils:date :date "@0" :utc t :rfc-3339 :seconds
+                                    :stream s))))
+
+  ;; du
+  (let ((du-out (with-output-to-string (s)
+                  (check-equal "du exit 0"
+                               (shellutils:du :files f1 :bytes t
+                                              :summarize t :stream s)
+                               0))))
+    (check "du bytes output"
+           (search (format nil "17~C~a" #\Tab f1) du-out))))
+
+(defun check-echo-to-link (f1 f2)
+  ;; echo
+  (check-equal "echo basic"
+               (with-output-to-string (s)
+                 (shellutils:echo '("hello" "world") :stream s))
+               (format nil "hello world~%"))
+  (check-equal "echo -n -e"
+               (with-output-to-string (s)
+                 (shellutils:echo "a\\tb\\nc\\cignored" :no-newline t
+                                  :escapes t :stream s))
+               (format nil "a~Cb~%c" #\Tab))
+
+  ;; expr
+  (check-equal "expr arithmetic" (shellutils:expr 2 "+" 3 "*" 4) 14)
+  (check-equal "expr match" (shellutils:expr "abcdef" ":" "\\(abc\\)")
+               "abc")
+  (check-signals "expr div-zero signals exit-error" expr.api:exit-error
+    (shellutils:expr 1 "/" 0))
+
+  ;; factor
+  (check-equal "factor 60" (shellutils:factor 60 :stream nil) '(2 2 3 5))
+  (check-equal "factor exponents"
+               (shellutils:factor 60 :exponents t :stream nil)
+               '((2 . 2) (3 . 1) (5 . 1)))
+  (check-equal "factor stream"
+               (with-output-to-string (s)
+                 (shellutils:factor 30 :stream s))
+               (format nil "30: 2 3 5~%"))
+
+  ;; true & false
+  (check-equal "true returns t" (shellutils:true "ignored") t)
+  (check-equal "false returns nil" (shellutils:false "ignored") nil)
+
+  ;; groups & id & whoami & logname & hostid
+  (let ((gs (shellutils:groups :stream nil)))
+    (check "groups returns non-empty list"
+           (and (listp gs) (plusp (length gs)))))
+  (let ((uid (shellutils:id :user t :stream nil)))
+    (check-equal "id -u matches getuid" uid (sb-posix:getuid)))
+  (let ((un (shellutils:id :user t :name t :stream nil)))
+    (check-equal "whoami matches id -un" (shellutils:whoami) un))
+  (let ((hid (shellutils:hostid)))
+    (check "hostid 8 hex chars" (and (stringp hid) (= (length hid) 8))))
+  ;; logname may succeed or signal "no login name" in non-tty containers
+  (handler-case
+      (check "logname string" (stringp (shellutils:logname)))
+    (error (e)
+      (check "logname non-login error clean"
+             (search "logname" (princ-to-string e)))))
+
+  ;; link & unlink
+  (check-equal "link returns t" (shellutils:link f1 f2) t)
+  (check "link target exists" (probe-file f2))
+  (check-equal "unlink returns t" (shellutils:unlink f2) t)
+  (check "unlink removed" (null (probe-file f2))))
+
+(defun check-readlink-to-pwd (f1 sym)
+  ;; readlink
+  (sb-posix:symlink f1 sym)
+  (check-equal "readlink raw" (shellutils:readlink sym) f1)
+  (check-equal "readlink canonical"
+               (shellutils:readlink sym :canonicalize-existing t)
+               (or (namestring (truename f1)) f1))
+
+  ;; nproc
+  (check "nproc >= 1" (>= (shellutils:nproc) 1))
+  (check "nproc all >= current"
+         (>= (shellutils:nproc :all t) (shellutils:nproc)))
+
+  ;; pathchk
+  (check-equal "pathchk valid" (shellutils:pathchk '("foo/bar" "baz")) t)
+  (multiple-value-bind (ok bad)
+      (shellutils:pathchk '("-bad" "") :extra-portability t)
+    (check-equal "pathchk invalid ok=nil" ok nil)
+    (check-equal "pathchk invalid list" bad '("-bad" "")))
+
+  ;; printenv & env
+  (let ((p (shellutils:printenv :variables "PATH" :stream nil)))
+    (check "printenv PATH string" (or (null p) (stringp p))))
+  (let ((env-list (shellutils:env :ignore-environment t
+                                  :set '("A=1" "B=2") :stream nil)))
+    (check-equal "env build vector" env-list '("A=1" "B=2")))
+  (let ((env-unset (shellutils:env :unset "PATH" :set "SHELLUTILS_NEW=1"
+                                   :stream nil)))
+    (check "env unset removes PATH"
+           (null
+            (find-if (lambda (e) (eql 0 (search "PATH=" e))) env-unset)))
+    (check "env set adds SHELLUTILS_NEW"
+           (member "SHELLUTILS_NEW=1" env-unset :test #'string=)))
+  (check-equal "env exec subprocess"
+               (shellutils:env :ignore-environment t
+                               :set "SHELLUTILS_X=99"
+                               :command '("/bin/sh" "-c"
+                                          "test \"$SHELLUTILS_X\" = 99"))
+               0)
+
+  ;; printf
+  (let* ((captured nil)
+         (res (with-output-to-string (s)
+                (let ((*standard-output* s))
+                  (setf captured (shellutils:printf "%s=%04d" "x" 7))))))
+    (check-equal "printf return" captured "x=0007")
+    (check-equal "printf output" res "x=0007"))
+
+  ;; pwd
+  (let ((d (shellutils:pwd)))
+    (check "pwd non-empty" (and (stringp d) (char= (char d 0) #\/)))))
+
+(defun check-seq-to-test (f1 f2 f3)
+  ;; seq
+  (check-equal "seq 1..4"
+               (with-output-to-string (s)
+                 (shellutils:seq 4 :separator "," :stream s))
+               (format nil "1,2,3,4~%"))
+  (check-equal "seq width format"
+               (with-output-to-string (s)
+                 (shellutils:seq '(2 2 6) :equal-width t :stream s))
+               (format nil "2~%4~%6~%"))
+
+  ;; sleep
+  (check-equal "sleep 0.01" (shellutils:sleep 0.005 "0.005s") t)
+
+  ;; stat
+  (let ((out (with-output-to-string (s)
+               (check-equal "stat single"
+                            (shellutils:stat f1 :format "%s" :stream s)
+                            t))))
+    (check-equal "stat size output" out (format nil "17~%")))
+  (let ((fs-out (with-output-to-string (s)
+                  (check-equal "stat -f"
+                               (shellutils:stat f1 :file-system t
+                                                :terse t :stream s)
+                               t))))
+    (check "stat -f output non-empty" (plusp (length fs-out))))
+
+  ;; tee
+  (let ((tout (with-output-to-string (s)
+                (check-equal "tee write"
+                             (shellutils:tee
+                              f3 :input (format nil "line1~%") :stream s)
+                             t))))
+    (check-equal "tee stdout" tout (format nil "line1~%"))
+    (check-equal "tee append"
+                 (shellutils:tee f3 :input (format nil "line2~%")
+                                 :append t :stream nil)
+                 t)
+    (with-open-file (in f3)
+      (check-equal "tee file line 1" (read-line in) "line1")
+      (check-equal "tee file line 2" (read-line in) "line2")))
+
+  ;; test & [
+  (check-equal "test -f true" (shellutils:test "-f" f1) t)
+  (check-equal "test -f false" (shellutils:test "-f" f2) nil)
+  (check-equal "[ -s ]" (shellutils:[ "-s" f1 "]") t)
+  (check-signals "[ missing ]" error (shellutils:[ "-f" f1)))
+
+(defun check-timeout-to-uname (tmp-dir)
+  ;; timeout & nice & nohup & stdbuf & chroot & runcon
+  (check-equal "timeout fast command" (shellutils:timeout 2 '("true")) 0)
+  (check-equal "timeout expired" (shellutils:timeout 0.05 '("sleep" "5"))
+               124)
+  (check "nice query integer" (integerp (shellutils:nice)))
+  (check-equal "nice exec"
+               (shellutils:nice :command '("true") :adjustment 1) 0)
+  (check-equal "nohup exec" (shellutils:nohup '("true") tmp-dir) 0)
+  (check-equal "stdbuf exec"
+               (shellutils:stdbuf '("true") :output "0"
+                                  :program-path (namestring
+                                                 (merge-pathnames
+                                                  "../../bin/multi/stdbuf"
+                                                  *load-truename*)))
+               0)
+  ;; chroot non-existent dir fails in child cleanly with 125
+  (check-equal "chroot bad root child status"
+               (shellutils:chroot
+                (concatenate 'string tmp-dir "no-such-root")
+                :command '("true"))
+               125)
+  ;; runcon on non-SELinux host signals cleanly instead of killing host
+  (handler-case
+      (let ((ctx (shellutils:runcon)))
+        (check "runcon context string" (stringp ctx)))
+    (error (e)
+      (check "runcon clean non-selinux error"
+             (search "runcon" (princ-to-string e)))))
+
+  ;; tty & stty
+  (multiple-value-bind (name is-tty) (shellutils:tty :silent t)
+    (check "tty returns valid pair"
+           (or (and is-tty (stringp name)) (not is-tty))))
+  (handler-case
+      (shellutils:stty :all t :stream (make-string-output-stream))
+    (error (e)
+      (check "stty non-tty error without host exit"
+             (search "stty" (princ-to-string e)))))
+
+  ;; uname
+  (multiple-value-bind (u alist) (shellutils:uname :all t :stream nil)
+    (check "uname all non-empty"
+           (and (stringp u) (plusp (length u)) (consp alist)))))
+
+(defun check-cat-to-yes (f1)
+  ;; cat, base64, base32, basenc, wc
+  (check-equal "cat -n stream"
+               (with-output-to-string (s)
+                 (check-equal "cat rc"
+                              (shellutils:cat f1 :number t :stream s) 0))
+               (format nil "     1~c~a~%" #\Tab "hello shellutils"))
+  (check-equal "base64 stream"
+               (with-output-to-string (s)
+                 (check-equal "base64 rc"
+                              (shellutils:base64 f1 :stream s) 0))
+               (format nil "aGVsbG8gc2hlbGx1dGlscwo=~%"))
+  (check-equal "basenc --base16 stream"
+               (with-output-to-string (s)
+                 (check-equal "basenc rc" (shellutils:basenc
+                                           f1 :base16 t :stream s) 0))
+               (format nil "68656C6C6F207368656C6C7574696C730A~%"))
+  (multiple-value-bind (wc-res wc-err)
+      (shellutils:wc f1 :lines t :words t :bytes t)
+    (check "wc no error" (not wc-err))
+    (check-equal "wc counts" (first wc-res) (list 1 2 17 f1)))
+
+  ;; uptime, users, who, pinky
+  (check "uptime clean"
+         (integerp
+          (shellutils:uptime :stream (make-string-output-stream))))
+  (handler-case
+      (let ((us (shellutils:users :stream (make-string-output-stream))))
+        (check "users list" (listp us)))
+    (error (e)
+      (check "users missing utmp error clean"
+             (search "users" (princ-to-string e)))))
+  (check "who clean"
+         (integerp (shellutils:who :stream (make-string-output-stream))))
+  (check "pinky clean"
+         (integerp
+          (shellutils:pinky :stream (make-string-output-stream))))
+
+  ;; yes
+  (check-equal "yes count 3"
+               (with-output-to-string (s)
+                 (shellutils:yes :operands '("hi" "there") :count 3
+                                 :stream s))
+               (format nil "hi there~%hi there~%hi there~%")))
+
+;;; 3. Functional checks across all 44 utilities
+(let ((tmp-dir (format nil "/tmp/shellutils_test_~d/" (sb-posix:getpid))))
+  (ensure-directories-exist tmp-dir)
+  (unwind-protect
+       (let ((f1 (concatenate 'string tmp-dir "file1.txt"))
+             (f2 (concatenate 'string tmp-dir "file2.txt"))
+             (f3 (concatenate 'string tmp-dir "file3.txt"))
+             (sym (concatenate 'string tmp-dir "sym1")))
+         (with-open-file (out f1 :direction :output :if-exists :supersede)
+           (format out "hello shellutils~%"))
+
+         (check-arch-to-du f1)
+         (check-echo-to-link f1 f2)
+         (check-readlink-to-pwd f1 sym)
+         (check-seq-to-test f1 f2 f3)
+         (check-timeout-to-uname tmp-dir)
+         (check-cat-to-yes f1))
+    (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "sym1")))
+    (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file1.txt")))
+    (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file2.txt")))
+    (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file3.txt")))
+    (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "nohup.out")))
+    (ignore-errors (sb-posix:rmdir tmp-dir))))
+
+(format t "~%~d passed, ~d failed~%" *passed* *failed*)
+(sb-ext:exit :code (if (zerop *failed*) 0 1) :abort t)

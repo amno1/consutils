@@ -1,0 +1,21 @@
+# who
+
+Everything not listed here is meant to work as in GNU `who`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
+
+## Differences from GNU
+
+- `--lookup` is best effort and may show the host as recorded.
+
+## About
+
+The parts:
+
+- `common/src/utmp.cl` — the 384-byte Linux utmp record parser (the format glibc writes on 32- and 64-bit; the `__WORDSIZE_TIME64_COMPAT32` variant with 32-bit `ut_tv`).
+- `api.cl` — pure helpers: `idle-string`, `time-string`, `format-time-string`, `is-tty-writable-p`, `extract-trimmed-name`.
+- `format.cl` — `print-line` and the per-record-type printers.
+- `driver.cl` — `scan-entries`, `list-entries-who`, `who`.
+- `cli-options.cl` — the flag labyrinth and its interactions (`-a`, `-u`, `-q`, `-s`, `-H`, `-m`, `-T`/`-w`, `--lookup`, `-b`, `-d`, `-l`, `-p`, `-r`, `-t`).

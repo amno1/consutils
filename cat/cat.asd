@@ -1,0 +1,69 @@
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (require :sb-posix)
+  (require :sb-simd))
+
+;; The AVX2 and AVX-512 kernels are compiled in when the SBCL that loads this
+;; system supports them (sb-impl:+internal-features+ lists :AVX512 only
+;; in a build with the AVX-512 backend); CAT_NO_SIMD=1 at build time
+;; builds the portable version only.  Whether the CPU running the
+;; program can execute them is checked again when it starts.
+#+sbcl
+(unless (uiop:getenv "CAT_NO_SIMD")
+  (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
+    (pushnew :avx2 *features*))
+  (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+    (pushnew :avx512 *features*)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (unless (find-package :cat.system)
+    (defpackage :cat.system
+      (:use :common-lisp :asdf)))
+  (let ((this-file (or *load-truename* *compile-file-truename*)))
+    (when this-file
+      (let* ((dir (make-pathname :directory (pathname-directory this-file)
+                                 :name nil :type nil))
+             (common (merge-pathnames
+                      (make-pathname :directory '(:relative :up "common"))
+                      dir)))
+        (pushnew common asdf:*central-registry* :test #'equal)))))
+
+(in-package :cat.system)
+
+(defclass src (cl-source-file)
+  ((type :initform "cl")))
+
+(defsystem :cat/api
+  :description "cat program (API)"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("sb-posix" "sb-simd" "consutils-pool" "consutils-common"
+                          "consutils-io")
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages-api")
+                             (src "common")
+                             (:module "kernels"
+                              :serial t
+                              :components ((src "popcount")
+                                           (src "format")))
+                             (src "api")
+                             (src "copy")
+                             (src "stream")
+                             (src "scheduler")
+                             (src "driver")))))
+
+(defsystem :cat
+  :description "cat program"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:cat/api "consutils-common")
+  :build-operation program-op
+  :build-pathname "../bin/cat"
+  :entry-point "cat::main"
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "cli-options")
+                             (src "main")))))

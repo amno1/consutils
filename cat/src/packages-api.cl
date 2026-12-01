@@ -1,0 +1,80 @@
+;;; packages-api.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#-sbcl
+(error "This program requires SBCL.")
+
+(in-package #:cl-user)
+
+(defpackage #:cat.api
+  (:use #:cl)
+  (:import-from #:consutils.common
+   #:cstring
+   #:errno
+   #:cstr
+   #:with-cstrings
+   #:strerror
+   #:quote-name
+   #:%read
+   #:%sysconf
+   #:*program-name*
+   #:diag)
+  (:import-from #:consutils.io
+   #:%write
+   #:%splice
+   #:%aligned-alloc
+   #:%free
+   #:full-write
+   #:set-pipe-size
+   #:null-sap)
+  (:local-nicknames #+avx2 (#:avx2 #:sb-simd-avx2)
+                    #+avx512 (#:avx512bw #:sb-simd-avx512bw))
+  (:export
+   ;; Configuration
+   #:+default-chunk-size+
+   #:cat-config
+   #:make-cat-config
+   #:cat-config-action
+   #:cat-config-files
+   #:cat-config-number
+   #:cat-config-number-nonblank
+   #:cat-config-squeeze-blank
+   #:cat-config-show-ends
+   #:cat-config-show-nonprinting
+   #:cat-config-show-tabs
+   #:cat-config-implementation
+   #:cat-config-threads
+   #:cat-config-chunk-size
+   #:cat-config-formatting-p
+
+   ;; Line counter
+   #:make-line-counter
+   #:line-counter-next
+   #:line-counter-string
+   #:line-counter-set
+
+   ;; Formatting engine & implementations
+   #:available-implementations
+   #:resolve-implementation
+   #:format-octets
+   #:count-numbered
+
+   ;; High-level API & driver
+   #:cat
+   #:cat-stream
+   #:run))
+
+;;; packages-api.cl ends here
