@@ -26,9 +26,7 @@
 
 (define-main ("nohup" :error-code +exit-canceled+)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (nohup-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:run     (run config)))))
+    (with-help-and-version (nohup-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

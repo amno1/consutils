@@ -60,12 +60,8 @@ the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *invocation-name* *help-header* '("printenv")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "printenv (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie and Richard Mlynarik.
-" *version* *copyright-header*))
+  (print-version-info "printenv" "David MacKenzie and Richard Mlynarik" stream))
 
 (defun %style-argument (string option)
   (multiple-value-bind (style problem) (match-quoting-style string)

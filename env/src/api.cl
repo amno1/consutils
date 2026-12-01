@@ -465,9 +465,15 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
    with ARGV-LIST. Only returns on failure (returning ERRNO)."
   (with-c-argv (eptrs env-list)
     (with-c-argv (aptrs argv-list)
-      (setf %environ eptrs)
-      (apply-deferred-signals deferred-signals)
-      (%execvp program aptrs)
-      (errno))))
+      (let ((saved %environ))
+        (setf %environ eptrs)
+        ;; The array is freed below, so the environment must not be left
+        ;; pointing at it.
+        (unwind-protect
+             (progn
+               (apply-deferred-signals deferred-signals)
+               (%execvp program aptrs)
+               (errno))
+          (setf %environ saved))))))
 
 ;;; api.cl ends here

@@ -39,7 +39,8 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:+lc-all+)
   (:export
    #:expr-value
    #:make-int-value

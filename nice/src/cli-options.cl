@@ -62,18 +62,12 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* (- +nzero+) (1- +nzero+) *help-header* '("nice")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "nice (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "nice" "David MacKenzie" stream))
 
 (defun command-required-failure ()
-  (diag "a command must be given with an adjustment")
-  (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                             *invocation-name*))
-  (sb-ext:exit :code +exit-canceled+ :abort t))
+  (usage-fail *program-name* *invocation-name* +exit-canceled+
+              "a command must be given with an adjustment"))
 
 (defun %obsolete-adjustment-p (arg)
   "Match nice.c's `s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] ==

@@ -26,9 +26,7 @@
 
 (define-main ("link")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (link-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:link    (run config)))))
+    (with-help-and-version (link-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

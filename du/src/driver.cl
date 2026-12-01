@@ -367,7 +367,7 @@ FILES-FROM is what --files0-from named, or NIL."
   (and (not *out-stream*)
        (not (du-config-null-terminate config))
        (= (%isatty out-fd) 1)
-       (let ((style (%default-quoting-style)))
+       (let ((style (default-quoting-style)))
          (if (eq style :literal) nil style))))
 
 (defun run (config &key (out-fd 1))

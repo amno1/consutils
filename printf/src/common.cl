@@ -31,7 +31,6 @@
   "The status to exit with when no error ends the program early.")
 (defvar *posixly-correct* nil)
 
-(deftype octets () '(simple-array (unsigned-byte 8) (*)))
 
 (declaim (ftype (function (octets &key (:start fixnum) (:end (or null fixnum)))
                           (values simple-string &optional))

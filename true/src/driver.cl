@@ -27,33 +27,25 @@
 
 (defun print-help (mode &optional (stream *standard-output*))
   "Print help text appropriate to MODE."
-  (let* ((name (mode-program-name mode))
-         (description (if (eq mode :true)
-                          "Exit with a status code indicating success."
-                          "Exit with a status code indicating failure.")))
-    (format stream
-            "Usage: ~a [ignored command line arguments]~%~
-             ~4@Ti:  ~a OPTION~%~
-             ~a~%~%~
-             ~4@TMandatory arguments to long options are mandatory for short ~
-             options too.~%~
-             ~8@T--help     display this help and exit~%~
-             ~8@T--version  output version information and exit~%~%~
-             ~4@TNOTE: your shell may have its own version of ~a, which ~
-             usually supersedes~%~
-             ~4@Tthe version described here.  Please refer to your shell's ~
-             documentation~%~
-             ~4@Tfor details about the options it supports.~%"
-            name name description name)
-    (format stream "~%~?" *help-header* (list name))))
+  (let ((name (mode-program-name mode)))
+    (format stream "Usage: ~a [ignored command line arguments]
+  or:  ~:*~a OPTION
+Exit with a status code indicating ~a.
 
-(defparameter *version* "0.1.0")
+      --help
+         display this help and exit
+      --version
+         output version information and exit
+
+Your shell may have its own version of ~a, which usually supersedes
+the version described here.  Please refer to your shell's documentation
+for details about the options it supports.
+~%~?" *invocation-name* (if (eq mode :true) "success" "failure") name
+            *help-header* (list name))))
 
 (defun print-version (mode &optional (stream *standard-output*))
   "Print version line for MODE."
-  (format stream "~a (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering.
-" (mode-program-name mode) *version* *copyright-header*))
+  (print-version-info (mode-program-name mode) "Jim Meyering" stream))
 
 (defun %emit (mode stream error-stream print-fn)
   "Run PRINT-FN with (MODE STREAM), flush, and return MODE's exit status.
@@ -66,7 +58,7 @@ Original coreutils version written by Jim Meyering.
         (finish-output stream)
         (mode-exit-status mode))
     (error (e)
-      (format error-stream "~a: write error: ~a~%" (mode-program-name mode) e)
+      (format error-stream "~a: ~a~%" (mode-program-name mode) (error-text e))
       (ignore-errors (finish-output error-stream))
       1)))
 

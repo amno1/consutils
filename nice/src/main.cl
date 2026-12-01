@@ -26,9 +26,7 @@
 
 (define-main ("nice" :error-code +exit-canceled+)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (nice-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:run     (run config)))))
+    (with-help-and-version (nice-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

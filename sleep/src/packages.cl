@@ -21,10 +21,13 @@
   (:use #:cl #:sleep.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:usage-fail
+   #:write-try-help
+   #:with-help-and-version)
   (:import-from #:sleep.api
    #:cstr
    #:cstring

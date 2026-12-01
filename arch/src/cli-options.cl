@@ -43,12 +43,8 @@ Print machine architecture.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("arch")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "arch (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie and Karel Zak.
-" *version* *copyright-header*))
+  (print-version-info "arch" "David MacKenzie and Karel Zak" stream))
 
 (defun extra-operand (arg)
   (usage-fail *program-name* *invocation-name* 1 "extra operand ~a"

@@ -28,7 +28,7 @@
   "Return how to quote the entries env prints, or NIL for as they are."
   (let ((style (env-config-quoting-style config)))
     (when (and (not program-p) (null style) (= (%isatty out-fd) 1))
-      (setf style (%default-quoting-style)))
+      (setf style (default-quoting-style)))
     (if (eq style :literal) nil style)))
 
 (defun %merge-env0 (environment file)
@@ -80,9 +80,7 @@
 (defun %refuse (message)
   "Diagnose MESSAGE, point to --help and return the exit status."
   (diag message)
-  (format *error-output* "Try '~a --help' for more information.~%"
-          *invocation-name*)
-  (finish-output *error-output*)
+  (write-try-help *invocation-name*)
   +exit-canceled+)
 
 (defun %environment-octets (environment style end-byte)

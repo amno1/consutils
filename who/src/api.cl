@@ -20,8 +20,6 @@
 
 ;;; Locale detection
 
-(defconstant +lc-time+ 2)
-(defconstant +lc-all+ 6)
 
 (defun hard-locale-time-p ()
   "Return true if LC_TIME is a locale other than C and POSIX, as gnulib's
@@ -66,7 +64,7 @@ hard_locale says; C.UTF-8 is one."
        (or (not (zerop (mod year 100)))
            (zerop (mod year 400)))))
 
-(defparameter +month-cum-days+
+(defparameter +month-days+
   #(0 0 31 59 90 120 151 181 212 243 273 304 334))
 
 (defun format-time-string (unix-seconds format-string)
@@ -102,7 +100,7 @@ hard_locale says; C.UTF-8 is one."
                       (#\B (write-string (aref +month-names+ month) out))
                       (#\a (write-string (aref +day-abbrevs+ day) out))
                       (#\A (write-string (aref +day-names+ day) out))
-                      (#\j (let ((yday (+ (aref +month-cum-days+ month)
+                      (#\j (let ((yday (+ (aref +month-days+ month)
                                           date
                                           (if (and (> month 2)
                                                    (%leap-year-p year))
@@ -145,11 +143,13 @@ Uses `*idle-now*' when already bound, or initializes it once from current time;
                       (floor (mod secs 3600) 60))))
         " old ")))
 
+;; who.c's time_string
+(declaim (inline time-string))
 (defun time-string (entry time-format)
-  "Format ENTRY's ut_tv.tv_sec using TIME-FORMAT. Mirrors who.c's
-   time_string."
+  "Format ENTRY's ut_tv.tv_sec using TIME-FORMAT."
   (format-time-string (utmp-entry-ut-tv-sec entry) time-format))
 
+(declaim (inline is-tty-writable-p))
 (defun is-tty-writable-p (st-mode)
   (declare (type (unsigned-byte 32) st-mode))
   "Return T iff the tty device's mode grants group write (S_IWGRP).

@@ -64,12 +64,8 @@ Exit status:
 ~%~?" *invocation-name* *invocation-name* *invocation-name*
           *help-header* '("nohup")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "nohup (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "nohup" "Jim Meyering" stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a NOHUP-CONFIG. Exits 125/127 on error."
@@ -87,10 +83,8 @@ Original coreutils version written by Jim Meyering.
              (:version (setf (nohup-config-action config) :version)
                        (return-from parse-cli-args config)))))
     (when (null rest-args)
-      (diag "missing operand")
-      (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                                 *invocation-name*))
-      (sb-ext:exit :code fail-code :abort t))
+      (usage-fail *program-name* *invocation-name* fail-code
+                  "missing operand"))
     (setf (nohup-config-command config) rest-args)
     config))
 

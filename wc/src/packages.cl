@@ -40,14 +40,16 @@
   (:use #:cl #:with-user-abort #:wordcount.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:cstring
    #:cstr
    #:with-cstrings
    #:with-cli-args
    #:system-string
-   #:write-names)
+   #:write-names
+   #:print-version-info
+   #:usage-fail
+   #:quote-name)
   (:shadowing-import-from #:wordcount.api #:debug)
   (:nicknames #:wordcount #:wc)
   (:export

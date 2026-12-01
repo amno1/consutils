@@ -21,15 +21,20 @@
   (:use #:cl #:stdbuf.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
+   #:*invocation-name*
+   #:*usage-exit-code*
+   #:usage-failure
+   #:system-octets
+   #:write-all
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:usage-fail)
   (:import-from #:stdbuf.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*lib-name*
    #:*program-name*
    #:+exit-canceled+
@@ -37,8 +42,7 @@
    #:+exit-enoent+
    #:c-isspace-p
    #:diag
-   #:diag-errno
-   #:write-string-fd)
+   #:diag-errno)
   (:export
    #:parse-size
    #:dir-name

@@ -26,9 +26,7 @@
 
 (define-main ("echo")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (echo-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:echo    (run config)))))
+    (with-help-and-version (echo-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

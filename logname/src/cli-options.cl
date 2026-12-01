@@ -36,12 +36,8 @@ Print the user's login name.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("logname")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "logname (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "logname" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
   "Act on --help and --version, and exit with status 1 on any other

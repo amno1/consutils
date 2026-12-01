@@ -24,7 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
 (defconstant +exit-trouble+ 2)
 
 (defvar *invocation-name* "printenv"

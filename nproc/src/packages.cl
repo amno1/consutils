@@ -21,11 +21,12 @@
   (:use #:cl #:nproc.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:c-isspace-p
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:try-help-and-exit)
   (:import-from #:nproc.api
    #:cstr
    #:clamp-ulong

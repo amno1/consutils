@@ -21,14 +21,16 @@
   (:use #:cl #:env.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:system-octets
-   #:%default-quoting-style
+   #:default-quoting-style
    #:define-main
    #:usage-fail
    #:with-cli-args
    #:quote-arg
-   #:quoteaf-arg)
+   #:quoteaf-arg
+   #:print-version-info
+   #:write-try-help
+   #:try-help-and-exit)
   (:import-from #:env.api
    #:cstr
    #:cstring

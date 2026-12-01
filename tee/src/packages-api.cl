@@ -27,7 +27,10 @@
    #:quote-name
    #:%read
    #:*program-name*
-   #:diag)
+   #:diag
+   #:argmatch
+   #:%tee
+   #:%poll)
   (:import-from #:consutils.io
    #:%write
    #:%splice

@@ -81,13 +81,11 @@ Examples:
   cat        Copy standard input to standard output.
 ~%~?" *invocation-name* *help-header* '("cat")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "cat (CL consutils) ~a~%~a
-Original coreutils version written by Torbjorn Granlund and
-Richard M. Stallman.
-" *version* *copyright-header*))
+  (print-version-info "cat"
+                      "Torbjorn Granlund and
+Richard M. Stallman"
+                      stream))
 
 (defun %parse-integer-option (option string min max)
   (declare (type fixnum min max))

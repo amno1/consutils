@@ -25,8 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +size-max+ (1- (ash 1 64)))
-
 (defparameter *size-suffix-powers*
   '((#\k . 1)
     (#\K . 1)
@@ -58,14 +56,17 @@
 A number too big for 64 bits is returned as the largest size."
   (declare (type cstring str)
            (type fixnum start end))
-  ;; More than 20 digits cannot fit, so they are not even parsed.
-  (let ((n (if (> (- end start) 20)
-               (1+ +size-max+)
-               (parse-integer str :start start :end end))))
+  ;; More than 20 digits cannot fit, so they are not even parsed.  Leading
+  ;; zeros do not count among them.
+  (let* ((first (or (position #\0 str :start start :end end :test-not #'char=)
+                    (1- end)))
+         (n (if (> (- end first) 20)
+                (1+ +ulong-max+)
+                (parse-integer str :start first :end end))))
     (declare (type integer n))
     (if (typep n '(unsigned-byte 64))
         (values n nil)
-        (values +size-max+ t))))
+        (values +ulong-max+ t))))
 
 (declaim (inline %suffix-base))
 (defun %suffix-base (str i)
@@ -92,8 +93,8 @@ A number too big for 64 bits is returned as the largest size."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with overflow = nil
         repeat power
-        do (if (> val (truncate +size-max+ base))
-               (setf val +size-max+
+        do (if (> val (truncate +ulong-max+ base))
+               (setf val +ulong-max+
                      overflow t)
                (setf val (* val base)))
         finally (return (values val overflow))))
@@ -146,37 +147,6 @@ Returns (values size nil) or (values nil err-kind) where ERR-KIND is
          (%apply-suffix str start 1 nil))
         (t (values nil :invalid))))))
 
-(declaim (inline %last-non-slash))
-(defun %last-non-slash (path end)
-  "Return the index of the last char of PATH before END that is no slash."
-  (declare (type cstring path)
-           (type fixnum end))
-  (position #\/ path :end end :from-end t :test-not #'char=))
-
-(defun dir-name (path)
-  "POSIX / gnulib dir_name(PATH)."
-  (with-cstrings (path)
-    (let* ((last (%last-non-slash path (length path)))
-           (slash (and last (position #\/ path :end (1+ last) :from-end t)))
-           (end (and slash (%last-non-slash path slash))))
-      (cond ((zerop (length path)) ".")
-            ((null last) "/")
-            ((null slash) ".")
-            (end (subseq path 0 (1+ end)))
-            (t "/")))))
-
-(defun %readlink-str (path)
-  (let ((sz 256))
-    (loop
-      (let ((buf (make-array sz :element-type '(unsigned-byte 8)
-                                :initial-element 0)))
-        (sb-sys:with-pinned-objects (buf)
-          (clear-errno)
-          (let ((n (%readlink path (sb-sys:vector-sap buf) sz)))
-            (cond ((< n 0) (return-from %readlink-str nil))
-                  ((< n sz) (return-from %readlink-str (byte-string buf 0 n)))
-                  (t (setf sz (* sz 2))))))))))
-
 (defun %split-path (path-str)
   (with-cstrings (path-str)
   (let ((result nil)
@@ -201,7 +171,7 @@ Returns (values size nil) or (values nil err-kind) where ERR-KIND is
   (with-cstrings (invocation-name)
     (when (position #\/ invocation-name)
       (return-from find-program-path (dir-name invocation-name)))
-    (let ((self (%readlink-str "/proc/self/exe")))
+    (let ((self (readlink-string "/proc/self/exe")))
       (when self
         (return-from find-program-path (dir-name self))))
     (let ((path-env (%getenv "PATH")))

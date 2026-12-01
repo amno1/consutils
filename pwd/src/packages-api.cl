@@ -20,11 +20,11 @@
   (:use #:cl)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:cstring
    #:errno
    #:cstr
-   #:with-cstrings)
+   #:with-cstrings
+   #:print-version-info)
   (:export
    #:logical-getcwd
    #:valid-logical-path-p

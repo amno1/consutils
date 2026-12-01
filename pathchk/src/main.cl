@@ -27,9 +27,7 @@
 (define-main ("pathchk" :error-code +exit-failure+)
   (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (pathchk-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:check   (run config)))))
+    (with-help-and-version (pathchk-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

@@ -88,12 +88,8 @@ the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *invocation-name* *invocation-name* *help-header* '("printf")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "printf (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "printf" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
   "ARGS is the command line without the program name.  Returns the format
@@ -108,11 +104,7 @@ Original coreutils version written by David MacKenzie.
   (when (and args (string= (cstr (first args)) "--"))
     (pop args))
   (when (null args)
-    (diag "missing operand")
-    (format *error-output* "Try '~a --help' for more information.~%"
-            *invocation-name*)
-    (finish-output *error-output*)
-    (sb-ext:exit :code 1 :abort t))
+    (usage-fail *program-name* *invocation-name* 1 "missing operand"))
   (values (first args) (rest args)))
 
 ;;; cli-options.cl ends here

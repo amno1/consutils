@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; The three libc calls this program is made of, the exit statuses, and
-;;; the diagnostics.
+;;; The exit statuses of tty.
 
 ;;; Code:
 
@@ -29,8 +28,5 @@
 (defconstant +exit-usage+ 2)
 (defconstant +exit-write-error+ 3)
 (defconstant +exit-ttyname-failure+ 4)
-
-(defvar *invocation-name* "tty"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
 
 ;;; common.cl ends here

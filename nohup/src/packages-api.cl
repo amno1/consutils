@@ -37,7 +37,10 @@
    #:string-bytes
    #:write-string-fd
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+)
   (:export
    #:fd-reopen
    #:open-nohup-out

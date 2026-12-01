@@ -25,9 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-canceled+ 125)
-(defconstant +exit-cannot-invoke+ 126)
-(defconstant +exit-enoent+ 127)
 
 (defvar *invocation-name* "chroot"
   "argv[0] as typed, which getopt-style diagnostics and the usage line use.")

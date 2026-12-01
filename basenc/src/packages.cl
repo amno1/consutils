@@ -24,7 +24,6 @@
   (:use #:cl #:basenc.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:cstring
    #:cstr
    #:with-cstrings
@@ -33,7 +32,8 @@
    #:program-usage-failure
    #:usage-failure
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info)
   (:import-from #:basenc.api
    #:encode-base64-generic
    #:+base64-alphabet-bytes+

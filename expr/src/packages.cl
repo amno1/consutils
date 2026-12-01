@@ -21,8 +21,10 @@
   (:use #:cl #:expr.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
-   #:define-main)
+   #:define-main
+   #:print-version-info
+   #:usage-fail
+   #:with-help-and-version)
   (:import-from #:expr.api
    #:cstr
    #:cstring

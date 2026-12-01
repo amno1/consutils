@@ -30,14 +30,14 @@
   (:use #:cl #:cat.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:cstring
    #:cstr
    #:with-cstrings
    #:usage-fail
    #:usage-failure
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info)
   (:import-from #:cat.api
    #:+min-chunk-size+
    #:+max-chunk-size+

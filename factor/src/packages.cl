@@ -21,10 +21,11 @@
   (:use #:cl #:factor.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:factor.api
    #:cstr
    #:cstring

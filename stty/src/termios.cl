@@ -27,7 +27,6 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (deftype termios-buf () 'sb-posix:termios)
-(deftype u32 () '(unsigned-byte 32))
 
 (declaim (ftype (function () (values termios-buf &optional)) make-termios-buf)
          (ftype (function (termios-buf) (values u32 &optional)) tm-iflag

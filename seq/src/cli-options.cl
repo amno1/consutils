@@ -71,18 +71,12 @@ it defaults to %.PRECf if FIRST, INCREMENT, and LAST are all fixed point
 decimal numbers with maximum precision PREC, and to %g otherwise.
 ~%~?" *invocation-name* *invocation-name* *invocation-name* *help-header* '("seq")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "seq (CL consutils) ~a~%~a
-Original coreutils version written by Ulrich Drepper.
-" *version* *copyright-header*))
+  (print-version-info "seq" "Ulrich Drepper" stream))
 
 (defun operand-failure (control &rest args)
-  (apply #'diag control args)
-  (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                             *invocation-name*))
-  (sb-ext:exit :code +exit-failure+ :abort t))
+  (apply #'usage-fail *program-name* *invocation-name* +exit-failure+ control
+         args))
 
 (defun %negative-number-arg-p (arg)
   (with-cstrings (arg)

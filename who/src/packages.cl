@@ -21,14 +21,15 @@
   (:use #:cl #:who.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:*invocation-name*
    #:usage-fail
    #:program-usage-failure
    #:quote-arg
    #:usage-failure
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:who.api
    #:cstr
    #:cstring

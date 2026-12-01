@@ -105,20 +105,14 @@
                 name name))
     (format stream "~%~?" *help-header* (list name))))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*) (mode :basenc))
   "The text of `--version' for MODE."
-  (format stream "~a (CL consutils) ~a~%~a
-Original coreutils version written by ~a.
-" (ecase mode
-    (:base64 "base64")
-    (:base32 "base32")
-    (:basenc "basenc"))
-    *version* *copyright-header*
-    (if (eq mode :basenc)
-        "Simon Josefsson and Assaf Gordon"
-        "Simon Josefsson")))
+  (print-version-info
+   (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))
+   (if (eq mode :basenc)
+       "Simon Josefsson and Assaf Gordon"
+       "Simon Josefsson")
+   stream))
 
 
 ;;; Errors, worded as GNU's error() and getopt do

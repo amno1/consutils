@@ -26,9 +26,7 @@
 
 (define-main ("pinky" :error-code +exit-failure+)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (pinky-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:run     (run config)))))
+    (with-help-and-version (pinky-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

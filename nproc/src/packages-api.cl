@@ -30,7 +30,8 @@
    #:%write
    #:write-all
    #:*program-name*
-   #:diag)
+   #:diag
+   #:+ulong-max+)
   (:export
    #:num-processors
    #:affinity-count

@@ -31,7 +31,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((style (printenv-config-quoting-style config))
          (style (if (and (null style) (= (%isatty out-fd) 1))
-                    (%default-quoting-style)
+                    (default-quoting-style)
                     style))
          (style (if (eq style :literal) nil style))
          (terminator (if (printenv-config-null-terminate config) 0 10))

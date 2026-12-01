@@ -30,9 +30,7 @@
 (define-main ("unlink")
   (multiple-value-bind (file terminal)
       (parse-cli-args (rest sb-ext:*posix-argv*))
-    (case terminal
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (t (unlink-driver file)))))
+    (with-help-and-version terminal
+      (unlink-driver file))))
 
 ;;; main.cl ends here

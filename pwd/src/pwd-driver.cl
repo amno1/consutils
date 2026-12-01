@@ -57,12 +57,7 @@
                   for details about the options it supports.
 ~%~?" *help-header* '("pwd")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "pwd (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering.
-"
-          *version* *copyright-header*))
+  (print-version-info "pwd" "Jim Meyering" stream))
 
 ;;; pwd-driver.cl ends here

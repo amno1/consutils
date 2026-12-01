@@ -38,7 +38,7 @@ failure)."
   (let* ((zero (readlink-config-zero config))
          (quote-output (and (not zero)
                             (= (%isatty out-fd) 1)
-                            (let ((style (%default-quoting-style)))
+                            (let ((style (default-quoting-style)))
                               (if (eq style :literal) nil style))))
          (no-newline (readlink-config-no-newline config))
          (delimiter (cond (no-newline nil)

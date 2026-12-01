@@ -21,13 +21,13 @@
   (:use #:cl #:id.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
    #:quote-arg
    #:diag-errno
    #:lookup-pwuid
-   #:*out*)
+   #:*out*
+   #:print-version-info)
   (:import-from #:id.api
    #:cstr
    #:cstring

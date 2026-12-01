@@ -74,7 +74,6 @@
                " " (%line-text config (or user "   .") state line time-str idle
                                pid comment exit-str))))
 
-
 ;;; Per-record printers
 
 ;; Mirrors who.c's `char *space = strchr (line, ' ')'

@@ -57,12 +57,8 @@ then they will determine the minimum and maximum returned value respectively.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("nproc")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "nproc (CL consutils) ~a~%~a
-Original coreutils version written by Giuseppe Scrivano.
-" *version* *copyright-header*))
+  (print-version-info "nproc" "Giuseppe Scrivano" stream))
 
 (defun %parse-ignore (string)
   "xnumtoumax(STRING, 10, 0, ULONG_MAX, ...) with XTOINT_MAX_QUIET: a
@@ -94,9 +90,6 @@ Original coreutils version written by Giuseppe Scrivano.
 
 (defun usage-failure-quiet ()
   "The try-help line after a diagnostic already printed; exit 1."
-  (format *error-output* "Try '~a --help' for more information.~%"
-          *invocation-name*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code 1 :abort t))
+  (try-help-and-exit 1))
 
 ;;; cli-options.cl ends here

@@ -54,7 +54,10 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+)
   (:export
    #:+exit-canceled+
    #:+exit-cannot-invoke+

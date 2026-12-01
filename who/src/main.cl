@@ -32,9 +32,7 @@
 (define-main ("who")
   (multiple-value-bind (config operands terminal)
       (parse-cli-args (rest sb-ext:*posix-argv*))
-    (case terminal
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (t (%run config operands)))))
+    (with-help-and-version terminal
+      (%run config operands))))
 
 ;;; main.cl ends here

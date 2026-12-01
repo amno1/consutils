@@ -25,8 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
-(defconstant +lc-all+ 6)
 (defconstant +seq-fast-step-limit+ 200)
 
 (defvar *invocation-name* "seq"
@@ -41,13 +39,5 @@
   (size sb-alien:unsigned-long)
   (format sb-alien:c-string)
   (val sb-alien:double-float))
-
-(defun c-decimal-point ()
-  "Return the active LC_NUMERIC decimal point string from localeconv()."
-  ;; The locale's decimal point comes back through a raw pointer.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (or (sap-byte-string
-       (sb-sys:int-sap (sb-sys:sap-ref-64 (%localeconv) 0)))
-      "."))
 
 ;;; common.cl ends here

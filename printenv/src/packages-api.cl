@@ -35,7 +35,8 @@
    #:write-all
    #:*program-name*
    #:string-bytes
-   #:diag)
+   #:diag
+   #:+exit-failure+)
   (:export
    #:quote-string
    #:*quoting-styles*

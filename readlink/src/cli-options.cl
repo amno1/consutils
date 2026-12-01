@@ -79,20 +79,12 @@ Print value of a symbolic link or canonical file name
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("readlink")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "readlink (CL consutils) ~a~%~a
-Original coreutils version written by Dmitry V. Levin.
-" *version* *copyright-header*))
+  (print-version-info "readlink" "Dmitry V. Levin" stream))
 
 (defun missing-operand ()
   "Print missing operand diagnostic and exit with status 1."
-  (let ((err *error-output*))
-    (format err "~a: missing operand~%" *program-name*)
-    (format err "Try '~a --help' for more information.~%" *invocation-name*)
-    (finish-output err)
-    (sb-ext:exit :code 1 :abort t)))
+  (usage-fail *program-name* *invocation-name* 1 "missing operand"))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without the program name). Handles options, permutations,

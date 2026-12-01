@@ -76,31 +76,13 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* *help-header* '("stdbuf")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "stdbuf (CL consutils) ~a~%~a
-Original coreutils version written by Padraig Brady.
-" *version* *copyright-header*))
-
-(defun %try-help ()
-  (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                             *invocation-name*)))
-
-(defun getopt-failure (control &rest args)
-  (let ((msg (with-output-to-string (out)
-               (write-string *invocation-name* out)
-               (write-string ": " out)
-               (apply #'format out control args)
-               (write-char #\Newline out))))
-    (write-string-fd 2 msg))
-  (%try-help)
-  (sb-ext:exit :code +exit-canceled+ :abort t))
+  (print-version-info "stdbuf" "Padraig Brady" stream))
 
 (defun usage-error (control &rest args)
-  (apply #'diag control args)
-  (%try-help)
-  (sb-ext:exit :code +exit-canceled+ :abort t))
+  "Report a usage error of stdbuf's own and exit."
+  (apply #'usage-fail *program-name* *invocation-name* +exit-canceled+ control
+         args))
 
 (defun %strip-leading-spaces (str)
   (with-cstrings (str)
@@ -141,11 +123,13 @@ Original coreutils version written by Padraig Brady.
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a STDBUF-CONFIG. Exits 125 on option/mode
 error."
-  (let* ((config (make-stdbuf-config))
+  (let* ((*usage-exit-code* +exit-canceled+)
+         (config (make-stdbuf-config))
          (rest-args
            (with-cli-args (args :long *long-options*
                                 :short "+i:o:e:"
-                                :fail #'getopt-failure
+                                :fail #'usage-failure
+                                :diag-long-arg-p t
                                 :key key
                                 :value value)
              ((#\i #\o #\e)

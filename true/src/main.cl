@@ -26,22 +26,10 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(consutils.common:read-names-as-bytes)
+(define-main ("true" :entry "MAIN-TRUE")
+  (run :true (rest sb-ext:*posix-argv*)))
 
-(defun %main (mode)
-  (let ((status
-          (handler-case
-              (run mode (rest sb-ext:*posix-argv*))
-            (error (e)
-              (format *error-output* "~a: ~a~%" (mode-program-name mode) e)
-              (ignore-errors (finish-output *error-output*))
-              1))))
-    (sb-ext:exit :code status :abort t)))
-
-(defun main-true ()
-  (%main :true))
-
-(defun main-false ()
-  (%main :false))
+(define-main ("false" :entry "MAIN-FALSE" :error-code 1)
+  (run :false (rest sb-ext:*posix-argv*)))
 
 ;;; main.cl ends here

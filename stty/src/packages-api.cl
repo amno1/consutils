@@ -19,51 +19,50 @@
 (defpackage #:stty.api
   (:use #:cl)
   (:import-from #:consutils.util
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:clear-errno
-   #:c-isspace-p
-   #:c-isdigit-p
-   #:+exit-success+
-   #:+exit-failure+
    #:+einval+
    #:+eoverflow+
-   #:+ulong-max+
-   #:+uint32-max+
-   #:+int-max+
-   #:*program-name*
-   #:*invocation-name*
-   #:*exit-on-error*
-   #:*out-stream*
-   #:exit-error
-   #:exit-error-code
-   #:%getenv
-   #:maybe-exit
-   #:write-string-fd
    #:out-flush
    #:out-push-byte
    #:out-push-string
-   #:diag
-   #:diag-errno
-   #:quote-arg
    #:quotef
    #:%parse-xstrtoul-base0
    #:integer-arg)
   (:import-from #:consutils.terminal
-   #:*sizeof-winsize*
-   #:+tiocgwinsz+
-   #:+tiocswinsz+
-   #:%ioctl-ptr
+   #:change-window-size
    #:isatty-p
    #:get-window-size
    #:%xstrtol-columns
    #:screen-columns)
   (:import-from #:consutils.common
    #:%close
-   #:%dup2)
+   #:%dup2
+   #:write-try-help
+   #:u32
+                  #:cstring
+                  #:errno
+                  #:cstr
+                  #:with-cstrings
+                  #:strerror
+                  #:clear-errno
+                  #:c-isspace-p
+                  #:c-isdigit-p
+                  #:+exit-success+
+                  #:+exit-failure+
+                  #:+ulong-max+
+                  #:+uint32-max+
+                  #:+int-max+
+                  #:*program-name*
+                  #:*invocation-name*
+                  #:*exit-on-error*
+                  #:*out-stream*
+                  #:exit-error
+                  #:exit-error-code
+                  #:%getenv
+                  #:maybe-exit
+                  #:write-string-fd
+                  #:diag
+                  #:diag-errno
+                  #:quote-arg)
   (:export
    #:+exit-failure+
    #:+tcsanow+

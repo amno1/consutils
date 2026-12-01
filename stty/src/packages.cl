@@ -21,9 +21,9 @@
   (:use #:cl #:stty.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
-   #:match-long-option-arg)
+   #:match-long-option-arg
+   #:print-version-info)
   (:import-from #:stty.api
    #:cstr
    #:cstring
@@ -36,6 +36,7 @@
    #:diag
    #:diag-errno
    #:errno
+   #:maybe-exit
    #:out-push-string
    #:quotef)
   (:export

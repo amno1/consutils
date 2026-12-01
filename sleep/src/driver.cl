@@ -39,9 +39,7 @@
                 (diag "invalid time interval ~a" (quote-arg arg))
                 (setf ok nil))))))
     (unless ok
-      (format *error-output* "Try '~a --help' for more information.~%"
-              *invocation-name*)
-      (finish-output *error-output*)
+      (write-try-help *invocation-name*)
       (return-from run +exit-failure+))
     (let ((err (xnanosleep seconds)))
       (when err

@@ -88,12 +88,13 @@
 is within LOW and HIGH."
   ;; Offsets are parsed from arbitrary-length digit strings.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((tail (subseq name 5)))
-    (cond ((zerop (length tail)) base)
-          ((and (find (char tail 0) "+-")
-                (>= (length tail) 2)
-                (every #'c-isdigit-p (subseq tail 1)))
-           (let ((offset (parse-integer tail)))
+  (let ((len (length name)))
+    (cond ((= len 5) base)
+          ((and (find (char name 5) "+-")
+                (>= len 7)
+                (loop for i from 6 below len
+                      always (c-isdigit-p (char name i))))
+           (let ((offset (parse-integer name :start 5)))
              (and (<= low offset high)
                   (+ base offset)))))))
 
@@ -200,8 +201,10 @@ is within LOW and HIGH."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-sys:with-pinned-objects (sa-buf)
     (clear-errno)
-    (%sigaction sig (sb-sys:int-sap 0) (sb-sys:vector-sap sa-buf))
-    (sb-sys:sap-ref-64 (sb-sys:vector-sap sa-buf) 0)))
+    ;; Some signals cannot be asked about; the buffer is then left as it was.
+    (if (zerop (%sigaction sig (sb-sys:int-sap 0) (sb-sys:vector-sap sa-buf)))
+        (sb-sys:sap-ref-64 (sb-sys:vector-sap sa-buf) 0)
+        0)))
 
 (defun %sig-needs-handling-p (sig term-signal sa-buf)
   ;; Handler addresses are unsigned words.
@@ -212,10 +215,11 @@ is within LOW and HIGH."
 
 (defun %write-i64 (buf off val)
   ;; The value is a signed word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((u (ldb (byte 64 0) val)))
-    (dotimes (b 8)
-      (setf (aref buf (+ off b)) (ldb (byte 8 (* 8 b)) u)))))
+  (declare (type byte-buffer buf)
+           (type (integer 0 24) off)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-sys:with-pinned-objects (buf)
+    (setf (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap buf) off) val)))
 
 (declaim (inline %timer-id))
 (defun %timer-id (timerid-buf)
@@ -279,14 +283,16 @@ is within LOW and HIGH."
         (+ whole (if (< (float whole 0.0d0) duration) 1 0)))))
 
 (defun %set-timeout (duration timerid-buf its-buf warn-p)
-  "Have SIGALRM sent after DURATION seconds."
+  "Have SIGALRM sent after DURATION seconds.  True if a timer was made, which
+TIMERID-BUF then holds."
   ;; Durations are doubles.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (unless (%arm-posix-timer duration timerid-buf its-buf warn-p)
-    ;; Fallback to alarm(3)
-    (sb-int:with-float-traps-masked
-        (:overflow :underflow :invalid :divide-by-zero :inexact)
-      (sb-posix:alarm (%alarm-seconds duration)))))
+  (or (%arm-posix-timer duration timerid-buf its-buf warn-p)
+      ;; Fallback to alarm(3)
+      (sb-int:with-float-traps-masked
+          (:overflow :underflow :invalid :divide-by-zero :inexact)
+        (sb-posix:alarm (%alarm-seconds duration))
+        nil)))
 
 (defun %send-sig (where sig wsap tmp-set)
   ;; Signal sets are raw buffers.
@@ -307,12 +313,13 @@ is within LOW and HIGH."
   (clear-errno)
   (when (= (%prctl2 +pr-set-dumpable+ 0) 0)
     (return-from %disable-core-dumps t))
-  (let ((rl (make-array 16 :element-type '(unsigned-byte 8)
-                           :initial-element 0)))
-    (sb-sys:with-pinned-objects (rl)
-      (clear-errno)
-      (when (= (%setrlimit +rlimit-core+ (sb-sys:vector-sap rl)) 0)
-        (return-from %disable-core-dumps t))))
+  ;; struct rlimit: no core of any size.
+  (sb-alien:with-alien ((limit (array sb-alien:unsigned-long 2)))
+    (setf (sb-alien:deref limit 0) 0
+          (sb-alien:deref limit 1) 0)
+    (clear-errno)
+    (when (= (%setrlimit +rlimit-core+ (sb-alien:alien-sap limit)) 0)
+      (return-from %disable-core-dumps t)))
   (diag-errno (errno) "warning: disabling core dumps failed")
   nil)
 
@@ -336,6 +343,8 @@ is within LOW and HIGH."
     (tmp-set (%byte-buffer +sizeof-sigset+)   :type byte-buffer)
     (siginfo (%byte-buffer +sizeof-siginfo+)  :type byte-buffer)
     (timerid (%byte-buffer 8) :type byte-buffer)
+    ;; Every timer made, to be deleted once the command has ended.
+    (timers nil :type list)
     (itimerspec (%byte-buffer +sizeof-itimerspec+) :type byte-buffer)))
 
 (declaim (inline %default-signal %ignore-signal))
@@ -409,6 +418,18 @@ is within LOW and HIGH."
                                    (sb-sys:vector-sap orig-set)))
         (diag-errno (errno) "warning: sigprocmask")))))
 
+(defparameter *sbcl-sigs* '(4 5 7 8 11 12)
+  "ILL, TRAP, BUS, FPE, SEGV and USR2, whose handlers SBCL itself relies on.")
+
+(defun %restore-ignored-signals ()
+  "SBCL puts handlers of its own in place when it starts.  Ignore again those
+signals that were inherited as ignored, which GNU timeout leaves alone."
+  (dolist (sig *term-sigs*)
+    (when (and (/= sig sb-posix:sigalrm)
+               (not (member sig *sbcl-sigs*))
+               (ignored-at-start-p sig))
+      (%ignore-signal sig))))
+
 (declaim (inline %prepare-signals))
 (defun %prepare-signals (m)
   "Set up the monitor's signal handlers and mask before forking."
@@ -420,6 +441,7 @@ is within LOW and HIGH."
   ;; The monitor ignores the tty stop signals.
   (%ignore-signal sb-posix:sigttin)
   (%ignore-signal sb-posix:sigttou)
+  (%restore-ignored-signals)
   (%fill-wait-set m)
   (%block-wait-set m))
 
@@ -478,7 +500,20 @@ is within LOW and HIGH."
   "Have SIGALRM sent to the monitor after DURATION seconds."
   (declare (type monitor m)
            (type double-float duration))
-  (%set-timeout duration (monitor-timerid m) (monitor-itimerspec m) warn-p))
+  (when (%set-timeout duration (monitor-timerid m) (monitor-itimerspec m)
+                      warn-p)
+    (let ((timerid (monitor-timerid m)))
+      (sb-sys:with-pinned-objects (timerid)
+        (push (%timer-id timerid) (monitor-timers m))))))
+
+(defun %delete-timers (m)
+  "Delete M's timers, so that none fires once we are done with the command."
+  (declare (type monitor m))
+  ;; The timer ids are raw pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (dolist (timer (monitor-timers m))
+    (%timer-delete timer))
+  (setf (monitor-timers m) nil))
 
 (declaim (inline %signal-command))
 (defun %signal-command (m sig)
@@ -544,8 +579,13 @@ is within LOW and HIGH."
         (clear-errno)
         (let ((sig (%sigwaitinfo (sb-sys:vector-sap wait-set)
                                  (sb-sys:vector-sap siginfo))))
-          (when (and (> sig 0) (/= sig sb-posix:sigchld))
-            (%handle-signal m sig)))))))
+          (cond ((< sig 0)
+                 ;; Only an interrupted wait is worth trying again.
+                 (let ((e (errno)))
+                   (unless (= e sb-posix:eintr)
+                     (return (values -1 0 e)))))
+                ((and (> sig 0) (/= sig sb-posix:sigchld))
+                 (%handle-signal m sig))))))))
 
 (declaim (inline %die-by-signal))
 (defun %die-by-signal (m sig)
@@ -619,7 +659,9 @@ is within LOW and HIGH."
                 +exit-canceled+)
             (0 (%run-child m parent-pid c-argv))
             (t (setf (monitor-pid m) pid)
-               (%arm-timer m duration t)
-               (%supervise m))))))))
+               (unwind-protect
+                    (progn (%arm-timer m duration t)
+                           (%supervise m))
+                 (%delete-timers m)))))))))
 
 ;;; api.cl ends here

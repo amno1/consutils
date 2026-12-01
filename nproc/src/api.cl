@@ -30,7 +30,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +ulong-max+ (1- (expt 2 64)))
 
 (declaim (inline clamp-ulong))
 

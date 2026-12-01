@@ -26,16 +26,14 @@
 
 (define-main ("whoami")
   (multiple-value-bind (operands terminal)
-      (parse-cli-args (rest sb-ext:*posix-argv*))
+      (parse-standard-args (rest sb-ext:*posix-argv*))
     (declare (type list operands))
-    (case terminal
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
+    (with-help-and-version terminal
       ;; RUN reports this itself, for library users; the program words it as
       ;; GNU does, with the names it was started by.
-      (t (if operands
-             (program-usage-failure "extra operand ~a"
-                                    (quote-arg (first operands)))
-             (run operands))))))
+      (if operands
+          (program-usage-failure "extra operand ~a"
+                                 (quote-arg (first operands)))
+          (run operands)))))
 
 ;;; main.cl ends here

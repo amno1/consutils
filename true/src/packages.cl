@@ -21,7 +21,10 @@
   (:use #:cl #:true.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*)
+   #:print-version-info
+   #:define-main
+   #:error-text
+   #:*invocation-name*)
   (:export
    #:+true-status+
    #:+false-status+

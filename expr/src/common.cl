@@ -29,7 +29,6 @@
 (defconstant +exit-invalid+ 2)
 (defconstant +exit-failure+ 3)
 
-(defconstant +lc-all+ 6)
 (defconstant +re-pattern-buffer-size+ 64)
 (defconstant +re-registers-size+ 24)
 ;; RE_SYNTAX_POSIX_BASIC & ~RE_CONTEXT_INVALID_DUP & ~RE_NO_EMPTY_RANGES

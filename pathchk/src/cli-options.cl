@@ -51,13 +51,11 @@ Diagnose invalid or non-portable file names.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("pathchk")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "pathchk (CL consutils) ~a~%~a
-Original coreutils version written by Paul Eggert, David MacKenzie, and
-Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "pathchk"
+                      "Paul Eggert, David MacKenzie, and
+Jim Meyering"
+                      stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a PATHCHK-CONFIG. Exits 1 on error."
@@ -78,10 +76,8 @@ Jim Meyering.
                    (setf (pathchk-config-action config) :version)
                    (return-from parse-cli-args config)))))
     (when (null names)
-      (diag "missing operand")
-      (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                                 *invocation-name*))
-      (sb-ext:exit :code +exit-failure+ :abort t))
+      (usage-fail *program-name* *invocation-name* +exit-failure+
+                  "missing operand"))
     (setf (pathchk-config-names config) names)
     config))
 ;;; cli-options.cl ends here

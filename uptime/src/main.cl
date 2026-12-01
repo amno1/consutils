@@ -14,16 +14,8 @@
 
 (define-main ("uptime")
   (multiple-value-bind (operands terminal)
-      (parse-cli-args (rest sb-ext:*posix-argv*))
-    (declare (type list operands))
-    (case terminal
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (t
-       (case (length operands)
-         ((0) (uptime-driver +utmp-file+ t))
-         ((1) (uptime-driver (first operands) nil))
-         (t (program-usage-failure "extra operand ~a"
-                                   (quote-arg (second operands)))))))))
+      (parse-standard-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version terminal
+      (run-with-utmp-operand operands #'uptime-driver))))
 
 ;;; main.cl ends here

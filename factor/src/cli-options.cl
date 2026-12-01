@@ -51,13 +51,11 @@ are specified on the command line, read them from standard input.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("factor")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "factor (CL consutils) ~a~%~a
-Original coreutils version written by Paul Rubin, Torbjorn Granlund, and
-Niels Moller.
-" *version* *copyright-header*))
+  (print-version-info "factor"
+                      "Paul Rubin, Torbjorn Granlund, and
+Niels Moller"
+                      stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a FACTOR-CONFIG.

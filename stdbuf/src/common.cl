@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings, exit statuses, diagnostics, and quoting helpers for
-;;; stdbuf.
+;;; Exit statuses of stdbuf and where its library is looked for.
 
 ;;; Code:
 
@@ -25,15 +24,9 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-canceled+ 125)
-(defconstant +exit-cannot-invoke+ 126)
-(defconstant +exit-enoent+ 127)
 
 (defparameter *lib-name* "libstdbuf.so")
 (defparameter *fallback-lib-dirs*
   '("/usr/lib/coreutils" "/usr/libexec/coreutils"))
-
-(defvar *invocation-name* "stdbuf"
-  "argv[0] as invoked: prefix for getopt diagnostics, usage, and --help.")
 
 ;;; common.cl ends here

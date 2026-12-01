@@ -21,12 +21,13 @@
   (:use #:cl #:readlink.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:string-bytes
    #:system-octets
-   #:%default-quoting-style
+   #:default-quoting-style
    #:define-main
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info
+   #:usage-fail)
   (:import-from #:readlink.api
    #:cstr
    #:cstring

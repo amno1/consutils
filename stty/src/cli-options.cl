@@ -204,12 +204,8 @@ settings, CHAR is taken literally, or coded as in ^c, 0x37, 0177 or
 127; special values ^- or undef used to disable special characters.
 ~%~?" *invocation-name* *invocation-name* *invocation-name* *help-header* '("stty")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "stty (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "stty" "David MacKenzie" stream))
 
 (defun %match-long-quiet (name)
   "Match --NAME[=VAL] against *LONG-OPTIONS*.
@@ -222,7 +218,7 @@ Returns (values kind inline-val) or NIL on invalid."
 (defun %set-file-device (config dev)
   (when (stty-config-file-name config)
     (diag "only one device may be specified")
-    (sb-ext:exit :code +exit-failure+ :abort t))
+    (maybe-exit +exit-failure+))
   (setf (stty-config-file-name config) dev))
 
 (deftype arg-index ()
@@ -341,7 +337,7 @@ Returns (values kind inline-val) or NIL on invalid."
   "Exit with a diagnostic if the options of CONFIG exclude each other."
   (flet ((fail (message)
            (diag message)
-           (sb-ext:exit :code +exit-failure+ :abort t)))
+           (maybe-exit +exit-failure+)))
     (when (and (stty-config-verbose-p config)
                (stty-config-recoverable-p config))
       (fail "the options for verbose and stty-readable output styles are~%~

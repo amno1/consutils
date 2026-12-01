@@ -30,17 +30,10 @@ If FILE is not specified, use ~a.  ~a as FILE is common.
         --version  output version information and exit
 ~%~?" *invocation-name* +utmp-file+ +wtmp-file+ *help-header* '("uptime")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "uptime (CL consutils) ~a~%~a
-Original coreutils version written by Joseph Arceneaux, David MacKenzie, and
-Kaveh Ghazi.
-" *version* *copyright-header*))
-
-(defun parse-cli-args (args)
-  "Parse ARGS (the list after argv[0]).  Returns (VALUES OPERANDS TERMINAL),
-where TERMINAL is :HELP, :VERSION or NIL."
-  (parse-standard-args args))
+  (print-version-info "uptime"
+                      "Joseph Arceneaux, David MacKenzie, and
+Kaveh Ghazi"
+                      stream))
 
 ;;; cli-options.cl ends here

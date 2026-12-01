@@ -30,7 +30,6 @@
 
 (defconstant +sizeof-stat+ 144)
 (defconstant +sizeof-tm+ 56)
-(defconstant +lc-all+ 6)
 
 (declaim (inline %fnmatch))
 (sb-alien:define-alien-routine ("fnmatch" %fnmatch) sb-alien:int

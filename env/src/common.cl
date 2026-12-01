@@ -25,9 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-canceled+ 125)
-(defconstant +exit-cannot-invoke+ 126)
-(defconstant +exit-enoent+ 127)
 
 (defconstant +signum-bound+ 64)
 (defconstant +sizeof-sigset+ 128)

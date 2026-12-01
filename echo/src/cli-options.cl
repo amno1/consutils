@@ -72,12 +72,8 @@ Consider using the printf(1) command instead,
 as it avoids problems when outputting option-like strings.
 ~%~?" *invocation-name* *invocation-name* *help-header* '("echo")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "echo (CL consutils) ~a~%~a
-Original coreutils version written by Brian Fox and Chet Ramey.
-" *version* *copyright-header*))
+  (print-version-info "echo" "Brian Fox and Chet Ramey" stream))
 
 (defun parse-cli-args (args &key (posixly-correct (and (sb-ext:posix-getenv
                                                         "POSIXLY_CORRECT") t)))

@@ -21,8 +21,8 @@
   (:use #:cl #:lbracket.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info)
   (:import-from #:lbracket.api
    #:cstr
    #:cstring

@@ -21,9 +21,10 @@
   (:use #:cl #:printf.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
-   #:%setlocale)
+   #:%setlocale
+   #:print-version-info
+   #:usage-fail)
   (:import-from #:printf.api
    #:cstr
    #:cstring

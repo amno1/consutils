@@ -104,12 +104,9 @@ the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *help-header* '("test")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "~a (CL consutils) ~a~%~a
-Original coreutils version written by Kevin Braunsdorf and Matthew Bradburn.
-" *program-name* *version* *copyright-header*))
+  (print-version-info *program-name* "Kevin Braunsdorf and Matthew Bradburn"
+                      stream))
 
 (defun parse-cli-args (args &optional (mode :lbracket))
   "Parse ARGS (without argv[0]) for MODE (:LBRACKET or :TEST) into TEST-CONFIG."

@@ -33,6 +33,6 @@
     ;; define-main has already given SIGPIPE its inherited setting.
     (unless (eq (tee-config-output-error config) :sigpipe)
       (sb-sys:enable-interrupt sb-unix:sigpipe :ignore))
-    (run config)))
+    (run config :close-stdin t)))
 
 ;;; main.cl ends here

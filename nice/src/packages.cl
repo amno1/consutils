@@ -21,10 +21,12 @@
   (:use #:cl #:nice.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:usage-fail
+   #:with-help-and-version)
   (:import-from #:nice.api
    #:cstr
    #:cstring

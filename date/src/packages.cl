@@ -21,7 +21,6 @@
   (:use #:cl #:date.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:usage-failure
@@ -29,7 +28,9 @@
    #:write-all
    #:system-octets
    #:name-external-format
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:argmatch)
   (:import-from #:date.api
    #:cstr
    #:cstring

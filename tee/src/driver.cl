@@ -39,8 +39,7 @@
                 :nfiles nfiles
                 :policy policy
                 :pipe-check (and (member policy '(:warn-nopipe :exit-nopipe))
-                                 (iopoll-input-ok 0))
-                :buffer (make-buffer +buffer-size+)))))
+                                 (iopoll-input-ok 0))))))
 
 (defun add-output (job i fd)
   "Make FD output I of JOB."
@@ -97,6 +96,7 @@
   "Close file output I of JOB if it is still open."
   (let ((fd (svref (job-fds job) i)))
     (when (>= (the fixnum fd) 0)
+      (setf (svref (job-fds job) i) -1)
       (handler-case (sb-posix:close fd)
         (sb-posix:syscall-error (e)
           (diag "~a: ~a" (quote-name (svref (job-names job) i))
@@ -110,9 +110,23 @@
       (diag "standard input: ~a" (strerror (sb-posix:syscall-errno e)))
       (throw 'tee-exit 1))))
 
-(defun run (config)
-  "Copy standard input to standard output and the files of CONFIG.
-   Returns the exit status."
+(defun %abandon (job)
+  "Release what JOB still holds, saying nothing: an output may have been left
+open by an exit part way through."
+  ;; The descriptors are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for i from 1 to (job-nfiles job)
+        for fd = (svref (job-fds job) i)
+        when (>= (the fixnum fd) 0)
+          do (setf (svref (job-fds job) i) -1)
+             (ignore-errors (sb-posix:close fd)))
+  (unless (zerop (sb-sys:sap-int (job-buffer job)))
+    (free-buffer (job-buffer job))))
+
+(defun run (config &key close-stdin)
+  "Copy standard input to standard output and the files of CONFIG.  Returns
+the exit status.  CLOSE-STDIN closes standard input afterwards, as the program
+does."
   ;; The job buffer is a raw pointer.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (catch 'tee-exit
@@ -125,8 +139,9 @@
              ;; Close the files, but not standard output.
              (loop for i from 1 to (job-nfiles job)
                    do (close-output job i))
-             (close-standard-input)
+             (when close-stdin
+               (close-standard-input))
              (if (job-ok job) 0 1))
-        (free-buffer (job-buffer job))))))
+        (%abandon job)))))
 
 ;;; driver.cl ends here

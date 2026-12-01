@@ -43,12 +43,8 @@ Print the numeric identifier (in hexadecimal) for the current host.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("hostid")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "hostid (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "hostid" "Jim Meyering" stream))
 
 (defun extra-operand (arg)
   (usage-fail *program-name* *invocation-name* 1 "extra operand ~a"

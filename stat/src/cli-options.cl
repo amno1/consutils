@@ -140,47 +140,22 @@ the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *invocation-name* *help-header* '("stat")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "stat (CL consutils) ~a~%~a
-Original coreutils version written by Michael Meskes.
-" *version* *copyright-header*))
-
-(defun operand-failure (control &rest args)
-  (apply #'diag control args)
-  (format *error-output* "Try '~a --help' for more information.~%"
-          *invocation-name*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code +exit-failure+ :abort t))
-(defun %matching-cached-modes (str)
-  "Return the entries of *CACHED-MODES* that STR can stand for."
-  (declare (type cstring str))
-  (let ((exact (find-if (lambda (e) (string= str (the cstring (car e))))
-                        *cached-modes*)))
-    (if exact
-        (list exact)
-        (remove-if-not
-         (lambda (e)
-           (let ((name (the cstring (car e))))
-             (and (<= (length str) (length name))
-                  (string= str name :end2 (length str)))))
-         *cached-modes*))))
+  (print-version-info "stat" "Michael Meskes" stream))
 
 (defun %cached-mode-failure (kind str)
   "Exit, saying that STR is a KIND argument for --cached."
-  (operand-failure "~a argument ~a for '--cached'~%~
+  (program-usage-failure "~a argument ~a for '--cached'~%~
                     Valid arguments are:~{~%  - '~a'~}"
                    kind (quote-arg str) (mapcar #'car *cached-modes*)))
 
 (defun %parse-cached-mode (str)
   "Return the caching mode that the --cached argument STR names."
-  (with-cstrings (str)
-    (let ((cands (%matching-cached-modes str)))
-      (cond ((or (null cands) (zerop (length str)))
-             (%cached-mode-failure "invalid" str))
-            ((cdr cands) (%cached-mode-failure "ambiguous" str))
-            (t (cdr (first cands)))))))
+  (multiple-value-bind (mode problem) (argmatch str *cached-modes*)
+    (case problem
+      (:invalid (%cached-mode-failure "invalid" str))
+      (:ambiguous (%cached-mode-failure "ambiguous" str))
+      (t mode))))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a STAT-CONFIG. Exits 1 on invalid usage."
@@ -189,6 +164,7 @@ Original coreutils version written by Michael Meskes.
           (with-cli-args (args :long *long-options*
                                :short "Lftc:"
                                :prefix *invocation-name*
+                               :diag-long-arg-p t
                                :exit-code +exit-failure+
                                :value value)
             ((#\L :dereference)
@@ -215,7 +191,7 @@ Original coreutils version written by Michael Meskes.
              (setf (stat-config-action config) :version)
              (return-from parse-cli-args config))))
     (when (null (stat-config-files config))
-      (operand-failure "missing operand"))
+      (program-usage-failure "missing operand"))
     config))
 
 ;;; cli-options.cl ends here

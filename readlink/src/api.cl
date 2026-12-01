@@ -34,30 +34,13 @@
 (defconstant +can-missing+ :missing
   "Canonicalize mode -m: no requirements on component existence.")
 
-(defun %link-target (path &optional (size 256))
-  "Return the target of the link PATH, or its errno.  SIZE is the first guess
-at its length."
-  (declare (type string path)
-           (type (integer 1 #.(ash 1 30)) size))
-  ;; The result is a string or a boxed errno.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((buf (make-array size :element-type '(unsigned-byte 8)))
-         (count (sb-sys:with-pinned-objects (buf)
-                  (%readlink path (sb-sys:vector-sap buf) size))))
-    (cond ((minusp count) (sb-alien:get-errno))
-          ((< count size) (system-string buf count))
-          (t (%link-target path (* 2 size))))))
-
 (defun read-symlink (path)
   "Read the contents of symbolic link PATH.
    Returns (VALUES TARGET NIL) on success, or (VALUES NIL ERRNO) on failure."
   (with-cstrings (path)
     (if (zerop (length path))
         (values nil sb-posix:enoent)
-        (let ((target (%link-target path)))
-          (if (stringp target)
-              (values target nil)
-              (values nil target))))))
+        (readlink-string path :decode #'system-string))))
 
 
 ;;; Canonicalize (-f, -e, -m)
@@ -184,14 +167,15 @@ at its length."
        (setf (walk-done walk) (butlast (walk-done walk))))
      nil)
     (t
-     (let* ((candidate (join-path (append (walk-done walk) (list component))))
-            (target (%link-target candidate)))
-       (cond
-         ((stringp target) (%follow-link walk component target))
-         ((= target sb-posix:einval)
-          (%step-existing walk component candidate))
-         ((= target sb-posix:enoent) (%step-missing walk component))
-         (t target))))))
+     (let ((candidate (join-path (append (walk-done walk) (list component)))))
+       (multiple-value-bind (target errno)
+           (readlink-string candidate :decode #'system-string)
+         (cond
+           (target (%follow-link walk component target))
+           ((= errno sb-posix:einval)
+            (%step-existing walk component candidate))
+           ((= errno sb-posix:enoent) (%step-missing walk component))
+           (t errno)))))))
 
 (defun %working-components ()
   "Return the components of the working directory, or :UNKNOWN."

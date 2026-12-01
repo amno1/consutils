@@ -21,7 +21,6 @@
   (:use #:cl #:whoami.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:*invocation-name*
    #:*program-name*
@@ -31,7 +30,10 @@
    #:program-usage-failure
    #:quote-arg
    #:usage-failure
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info
+   #:write-try-help
+   #:with-help-and-version)
   (:import-from #:whoami.api
    #:cstr
    #:cstring
@@ -44,7 +46,6 @@
    #:needs-shell-quote-p
    #:run
    #:try-help
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:usage-failure

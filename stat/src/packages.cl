@@ -21,18 +21,21 @@
   (:use #:cl #:stat.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
+   #:*invocation-name*
+   #:program-usage-failure
    #:with-cli-args
    #:quote-arg
-   #:quoteaf-arg)
+   #:quoteaf-arg
+   #:print-version-info
+   #:argmatch
+   #:with-help-and-version)
   (:import-from #:stat.api
    #:cstr
    #:cstring
    #:with-cstrings
    #:%setlocale
    #:%tzset
-   #:*invocation-name*
    #:*program-name*
    #:+lc-all+
    #:default-format

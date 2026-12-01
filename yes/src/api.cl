@@ -50,7 +50,7 @@ least once.  Mirrors yes.c's `bufused = bufalloc / copysize * copysize'."
                      (* once (max 1 (floor target-size once)))))
            (out (make-string size)))
       (replace out pattern)
-      ;; Copy what is there already, twice as much every time.
+      ;; Copy what is already in, twice as much every time.
       (loop for done = once then (* 2 done)
             while (< 0 done size)
             do (replace out out :start1 done :end2 (min done (- size done))))

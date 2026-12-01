@@ -27,9 +27,7 @@
 (define-main ("seq" :error-code +exit-failure+)
   (setf *locale-ok* (not (null (%setlocale +lc-all+ ""))))
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (seq-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:seq     (run config)))))
+    (with-help-and-version (seq-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

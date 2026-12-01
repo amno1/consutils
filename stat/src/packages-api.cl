@@ -40,7 +40,6 @@
    #:%open
    #:%close
    #:%stat
-   #:%readlink
    #:%tzset
    #:%localtime-r
    #:%strftime
@@ -60,9 +59,20 @@
    #:exit-error-code
    #:maybe-exit
    #:lookup-pwuid
-   #:lookup-grgid)
+   #:lookup-grgid
+   #:dir-name
+   #:readlink-string
+   #:decimal-point
+   #:c-isdigit-p
+   #:+lc-all+
+   #:u32
+   #:u64
+   #:s64
+   #:+int-max+
+   #:octets
+   #:default-quoting-style
+                  #:+exit-failure+)
   (:import-from #:consutils.util
-   #:+exit-failure+
    #:out-flush
    #:out-push-byte
    #:out-push-string)
@@ -81,6 +91,7 @@
    #:+s-ifchr+
    #:+s-ifmt+
    #:format-to-mask
+   #:with-run-caches
    #:print-formatted
    #:out-flush
    #:*out-stream*

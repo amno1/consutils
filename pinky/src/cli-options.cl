@@ -54,13 +54,11 @@ A lightweight 'finger' program;  print user information.
 The utmp file will be ~a.
 ~%~?" *invocation-name* +utmp-file+ *help-header* '("pinky")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "pinky (CL consutils) ~a~%~a
-Original coreutils version written by Joseph Arceneaux, David MacKenzie, and
-Kaveh Ghazi.
-" *version* *copyright-header*))
+  (print-version-info "pinky"
+                      "Joseph Arceneaux, David MacKenzie, and
+Kaveh Ghazi"
+                      stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a PINKY-CONFIG. Exits 1 on invalid usage."

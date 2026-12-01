@@ -21,12 +21,13 @@
   (:use #:cl #:yes.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:system-octets
    #:usage-fail
    #:usage-failure
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:yes.api
    #:cstr
    #:cstring
@@ -36,7 +37,6 @@
    #:build-yes-pattern
    #:build-filled-buffer
    #:run
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:usage-failure

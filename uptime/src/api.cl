@@ -19,10 +19,6 @@
 
 ;;; getloadavg
 
-(sb-alien:define-alien-routine ("getloadavg" %getloadavg) sb-alien:int
-  (loadavg sb-sys:system-area-pointer)
-  (nelem sb-alien:int))
-
 (defun get-loadavg ()
   "Return a list of up to 3 doubles from getloadavg(3), or NIL on failure."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

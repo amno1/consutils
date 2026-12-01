@@ -21,10 +21,11 @@
   (:use #:cl #:pinky.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:pinky.api
    #:cstr
    #:cstring

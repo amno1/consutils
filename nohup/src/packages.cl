@@ -21,10 +21,12 @@
   (:use #:cl #:nohup.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
-   #:quoteaf-arg)
+   #:quoteaf-arg
+   #:print-version-info
+   #:usage-fail
+   #:with-help-and-version)
   (:import-from #:nohup.api
    #:cstr
    #:cstring

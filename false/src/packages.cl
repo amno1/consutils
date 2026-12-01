@@ -21,9 +21,9 @@
   (:use #:cl #:false.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
-   #:write-all)
+   #:write-all
+   #:print-version-info)
   (:import-from #:false.api
    #:cstr
    #:cstring

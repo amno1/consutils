@@ -30,7 +30,6 @@
 (defconstant +exit-false+ 1)
 (defconstant +exit-failure+ 2)
 
-(defconstant +lc-all+ 6)
 (defconstant +sizeof-stat+ 144)
 
 (defconstant +r-ok+ 4)

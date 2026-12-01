@@ -28,7 +28,7 @@
 (defun %fail-device (err control device-name)
   "Diagnose errno ERR about DEVICE-NAME using format CONTROL, then exit."
   (diag-errno err control (quotef device-name))
-  (sb-ext:exit :code +exit-failure+ :abort t))
+  (maybe-exit +exit-failure+))
 
 (defun %reopen-stdin (device-name)
   (let ((fd (handler-case

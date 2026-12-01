@@ -44,7 +44,8 @@
    #:out-byte
    #:out-octets
    #:out-string
-   #:flush-output-buffer)
+   #:flush-output-buffer
+   #:octets)
   (:export
    #:parse-integer-argument
    #:parse-long-double

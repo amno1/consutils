@@ -115,43 +115,21 @@ Mandatory arguments to long options are mandatory for short options too.
          output version information and exit
 ~%~?" *invocation-name* *invocation-name* *help-header* '("date")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "date (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "date" "David MacKenzie" stream))
 
 (defun error-usage (control &rest args)
-  (let ((err *error-output*))
-    (format err "~a: " *program-name*)
-    (apply #'format err control args)
-    (format err "~%Try '~a --help' for more information.~%" *invocation-name*)
-    (finish-output err)
-    (sb-ext:exit :code 1 :abort t)))
+  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
 
 (defun %argmatch-time-spec (value option specs)
   (declare (type list specs))
-  (with-cstrings (value)
-    (let ((exact
-           (find-if (lambda (e) (string= value (the cstring (car e)))) specs)))
-      (when exact (return-from %argmatch-time-spec (cdr exact)))
-      (let ((matches (remove-if-not
-                      (lambda (e)
-                        (and (<= (length value) (length (the cstring (car e))))
-                             (string= value (the cstring (car e))
-                                      :end2 (length value))))
-                      specs)))
-        (cond
-          ((null matches)
-           (error-usage
-            "invalid argument ~a for '~a'~%Valid arguments are:~{~%  - '~a'~}"
-            (quote-arg value) option (mapcar #'car specs)))
-          ((cdr matches)
-           (error-usage
-            "ambiguous argument ~a for '~a'~%Valid arguments are:~{~%  - '~a'~}"
-            (quote-arg value) option (mapcar #'car specs)))
-          (t (cdr (first matches))))))))
+  (multiple-value-bind (meaning problem) (argmatch value specs)
+    (if problem
+        (error-usage
+         "~a argument ~a for '~a'~%Valid arguments are:~{~%  - '~a'~}"
+         (if (eq problem :invalid) "invalid" "ambiguous")
+         (quote-arg value) option (mapcar #'car specs))
+        meaning)))
 
 (defun %apply-option (config key value)
   (case key

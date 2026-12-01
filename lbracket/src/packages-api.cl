@@ -43,7 +43,9 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:+int-max+
+   #:+lc-all+)
   (:export
    #:+exit-true+
    #:+exit-false+

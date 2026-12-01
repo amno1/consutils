@@ -25,7 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
 (defconstant +factor-pipe-buf+ 4096)
 
 (defvar *invocation-name* "factor"

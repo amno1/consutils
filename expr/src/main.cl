@@ -27,9 +27,7 @@
 (define-main ("expr" :error-code +exit-failure+)
   (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (expr-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:eval    (run config)))))
+    (with-help-and-version (expr-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

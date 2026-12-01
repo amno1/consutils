@@ -25,23 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "tee"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(declaim (inline %tee))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("tee" %tee) sb-alien:long
-    (fd-in sb-alien:int)
-    (fd-out sb-alien:int)
-    (len sb-alien:unsigned-long)
-    (flags sb-alien:unsigned-int)))
-
-(declaim (inline %poll))
-(sb-alien:define-alien-routine ("poll" %poll) sb-alien:int
-  (fds sb-sys:system-area-pointer)
-  (nfds sb-alien:unsigned-long)
-  (timeout sb-alien:int))
-
 (defun make-buffer (size)
   (alloc-pages size))
 
@@ -69,25 +52,25 @@
    each as two values, or NIL on timeout (non-blocking), or :error."
   ;; Buffers and poll structures are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fds (make-buffer 64)))
-    (unwind-protect
-         (loop
-           (setf (sb-sys:sap-ref-32 fds 0) (ldb (byte 32 0) fdin)
-                 (sb-sys:sap-ref-16 fds 4) events-in
-                 (sb-sys:sap-ref-16 fds 6) 0
-                 (sb-sys:sap-ref-32 fds 8) (ldb (byte 32 0) fdout)
-                 (sb-sys:sap-ref-16 fds 12) events-out
-                 (sb-sys:sap-ref-16 fds 14) 0)
-           (let ((r (%poll fds 2 (if block -1 0))))
-             (cond ((> r 0)
-                    (return
-                      (values (sb-sys:sap-ref-16 fds 6)
-                              (sb-sys:sap-ref-16 fds 14))))
-                   ((and (= r 0) (not block))
-                    (return nil))
-                   ((and (< r 0) (/= (errno) sb-posix:eintr))
-                    (return :error)))))
-      (free-buffer fds))))
+  ;; struct pollfd[2], on the stack.
+  (sb-alien:with-alien ((pair (array (sb-alien:unsigned 8) 16)))
+    (let ((fds (sb-alien:alien-sap pair)))
+      (loop
+        (setf (sb-sys:sap-ref-32 fds 0) (ldb (byte 32 0) fdin)
+              (sb-sys:sap-ref-16 fds 4) events-in
+              (sb-sys:sap-ref-16 fds 6) 0
+              (sb-sys:sap-ref-32 fds 8) (ldb (byte 32 0) fdout)
+              (sb-sys:sap-ref-16 fds 12) events-out
+              (sb-sys:sap-ref-16 fds 14) 0)
+        (let ((r (%poll fds 2 (if block -1 0))))
+          (cond ((> r 0)
+                 (return
+                   (values (sb-sys:sap-ref-16 fds 6)
+                           (sb-sys:sap-ref-16 fds 14))))
+                ((and (= r 0) (not block))
+                 (return nil))
+                ((and (< r 0) (/= (errno) sb-posix:eintr))
+                 (return :error))))))))
 
 (defun iopoll (fdin fdout)
   "Wait for FDIN to become readable or FDOUT to become a broken pipe.
@@ -132,10 +115,11 @@
          (cond ((> w 0) (incf done (the fixnum w)))
                ((= w 0) (return-from write-wait sb-posix:enospc))
                (t (let ((e (errno)))
-                    (if (= e sb-posix:eintr)
-                        (and (= e sb-posix:eagain)
-                             (wait-writable fd))
-                        (return-from write-wait e)))))))
+                    (cond ((= e sb-posix:eintr))
+                          ((/= e sb-posix:eagain) (return-from write-wait e))
+                          ;; A failed wait must not be retried for ever.
+                          ((not (wait-writable fd))
+                           (return-from write-wait (errno)))))))))
   nil)
 
 ;;; common.cl ends here

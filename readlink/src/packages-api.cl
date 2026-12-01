@@ -38,7 +38,8 @@
    #:*program-name*
    #:string-bytes
    #:diag
-   #:quotef-arg)
+   #:quotef-arg
+   #:readlink-string)
   (:export
    #:quote-string
    #:*quoting-styles*

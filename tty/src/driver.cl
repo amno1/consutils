@@ -33,12 +33,13 @@
              (type (or null (signed-byte 32)) err))
     (cond
       ((= status +exit-ttyname-failure+)
-       (diag "ttyname error: ~a" (strerror err))
+       (diag-errno err "ttyname error")
        status)
       (text
-       (let ((e (write-all out-fd (format nil "~a~%" text))))
+       ;; The name is written in the bytes the system gave.
+       (let ((e (write-all out-fd (system-octets (format nil "~a~%" text)))))
          (if e
-             (progn (diag "write error: ~a" (strerror e))
+             (progn (diag-errno e "write error")
                     +exit-write-error+)
              status)))
       (t status))))

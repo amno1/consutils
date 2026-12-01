@@ -16,8 +16,8 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (statx, statfs, localtime_r, strftime, realpath,
-;;; fchdir, dlopen/dlsym, write), constants, raw output buffer, and quoting.
+;;; The foreign bindings and constants that are stat's own, and its
+;;; configuration.
 
 ;;; Code:
 
@@ -25,11 +25,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(deftype u64 () '(unsigned-byte 64))
-(deftype s64 () '(signed-byte 64))
-(deftype u32 () '(unsigned-byte 32))
 
-(defconstant +lc-all+ 6)
 (defconstant +rtld-lazy+ 1)
 
 (defconstant +at-fdcwd+ -100)
@@ -61,9 +57,6 @@
 (defconstant +s-iflnk+ #xa000)
 (defconstant +s-ifsock+ #xc000)
 
-(defvar *invocation-name* "stat"
-  "argv[0] as typed, which getopt-style diagnostics and usage use.")
-
 (defstruct (stat-config (:copier nil))
   (action :stat :type (member :stat :help :version))
   (follow-links-p nil :type boolean)
@@ -75,7 +68,6 @@
   (cached-mode :default :type (member :default :never :always))
   (files nil :type list))
 
-(declaim (inline %statx))
 (sb-alien:define-alien-routine ("statx" %statx) sb-alien:int
   (dirfd sb-alien:int)
   (pathname sb-alien:c-string)
@@ -83,24 +75,14 @@
   (mask sb-alien:unsigned-int)
   (statxbuf sb-sys:system-area-pointer))
 
-(declaim (inline %statfs))
 (sb-alien:define-alien-routine ("statfs" %statfs) sb-alien:int
   (path sb-alien:c-string)
   (buf sb-sys:system-area-pointer))
 
-(declaim (inline %realpath))
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-alien:define-alien-routine ("realpath" %realpath)
       sb-sys:system-area-pointer
     (path sb-alien:c-string)
     (resolved sb-sys:system-area-pointer)))
-
-(defun c-decimal-point ()
-  ;; The locale's decimal point comes back through a raw pointer.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((lconv (%localeconv))
-         (dp-addr (sb-sys:sap-ref-64 lconv 0))
-         (dp (sap-byte-string (sb-sys:int-sap dp-addr))))
-    (if (and dp (plusp (length dp))) dp ".")))
 
 ;;; common.cl ends here

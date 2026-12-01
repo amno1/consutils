@@ -67,12 +67,8 @@ or (when USER omitted) for the current process.
 Without any OPTION, print some useful set of identified information.
 ~%~?" *invocation-name* *help-header* '("id")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "id (CL consutils) ~a~%~a
-Original coreutils version written by Arnold Robbins and David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "id" "Arnold Robbins and David MacKenzie" stream))
 
 (defun fatal (control &rest args)
   "error (EXIT_FAILURE, 0, ...)."

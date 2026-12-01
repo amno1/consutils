@@ -31,9 +31,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +int-max+ 2147483647)
-
-(deftype octets () '(simple-array (unsigned-byte 8) (*)))
 
 ;; Widths and precisions are generic integers: users write any number.
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

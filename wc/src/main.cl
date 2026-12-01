@@ -26,19 +26,11 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defun quote-file-name (name)
-  "Quote filenames containing newlines using shell $'\\n' escaping, matching
-GNU wc."
-  (with-cstrings (name)
-    (if (find #\Newline name)
-        (let ((parts nil)
-              (start 0))
-          (loop for pos = (position #\Newline name :start start)
-                while pos
-                do (push (subseq name start pos) parts)
-                   (setf start (1+ pos)))
-          (push (subseq name start) parts)
-          (format nil "'~{~a~^'$'\\n''~}'" (nreverse parts)))
-        name)))
+  "NAME as wc prints it: quoted only when it holds a newline."
+  (declare (type string name))
+  (if (find #\Newline name)
+      (quote-name name)
+      name))
 
 (defun print-count-line (counts path number-width)
   "Print a single line of counts formatted to match GNU wc."

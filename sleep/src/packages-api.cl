@@ -29,7 +29,9 @@
    #:%setlocale
    #:*program-name*
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:+lc-all+
+   #:+exit-failure+)
   (:import-from #:consutils.duration
    #:parse-duration
    #:dtimespec-bound)

@@ -31,8 +31,6 @@
 
 (defconstant +time-min+ (- (expt 2 63)))
 
-(deftype u64 () '(unsigned-byte 64))
-(deftype s64 () '(signed-byte 64))
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (duinfo (:copier nil))
@@ -205,17 +203,10 @@ START and END bound the digits, and NEGATIVE-P negates the result."
 
 GROUP says to group digits."
   (declare (type cstring spec))
-  (let ((names (remove-if-not
-                (lambda (name)
-                  (declare (type cstring name))
-                  (and (<= (length spec) (length name))
-                       (string= spec name :end2 (length spec))))
-                '("human-readable" "si"))))
-    (when (and names (null (cdr names)))
-      (list :autoscale t :si t
-            :base-1024 (string= (the cstring (first names))
-                                "human-readable")
-            :group group))))
+  (multiple-value-bind (base-1024 problem)
+      (argmatch spec '(("human-readable" . t) ("si" . nil)))
+    (unless problem
+      (list :autoscale t :si t :base-1024 base-1024 :group group))))
 
 (defun %numeric-block-size (spec group)
   "Return the block size SPEC writes and the options, or NIL if invalid."

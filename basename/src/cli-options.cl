@@ -58,12 +58,8 @@ Examples:
 ~:*~a -a any/str1 any/str2   -> \"str1\" followed by \"str2\"
 ~%~?" *program-name* *help-header* '("basename")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "basename (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "basename" "David MacKenzie" stream))
 
 (defun print-help-and-quit (format-string &rest args)
   (apply #'usage-fail *program-name* *program-name* 1 format-string args))

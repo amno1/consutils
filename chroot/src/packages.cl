@@ -21,11 +21,13 @@
   (:use #:cl #:chroot.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:with-cli-args
    #:quote-arg
-   #:lookup-pwuid)
+   #:lookup-pwuid
+   #:print-version-info
+   #:usage-fail
+   #:write-try-help)
   (:import-from #:chroot.api
    #:cstr
    #:cstring

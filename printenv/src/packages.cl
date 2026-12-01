@@ -21,14 +21,14 @@
   (:use #:cl #:printenv.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:system-octets
-   #:%default-quoting-style
+   #:default-quoting-style
    #:define-main
    #:byte-string
    #:usage-fail
    #:usage-failure
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info)
   (:import-from #:printenv.api
    #:cstr
    #:cstring

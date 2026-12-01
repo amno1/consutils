@@ -71,10 +71,22 @@
           do (return i)
         finally (return -1)))
 
+(defun %job-buffer (job)
+  "The buffer of the thread that runs JOB, made when first needed: splicing
+alone never needs it."
+  ;; The address is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (zerop (sb-sys:sap-int (job-buffer job)))
+    (setf (job-buffer job) (alloc-pages +buffer-size+)))
+  (job-buffer job))
+
 (defun fail-output (job i errno)
   "Drop output I after a write failure with ERRNO, reporting it if the
    policy says so.  In the exit modes a reported failure ends the
    program (THROW to TEE-EXIT)."
+  (declare (type fixnum i))
+  ;; The descriptor goes to the syscall wrapper boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((policy (job-policy job))
          (fail (reportable-error-p errno policy)))
     (when fail
@@ -82,6 +94,9 @@
       (setf (job-ok job) nil)
       (when (or (eq policy :exit) (eq policy :exit-nopipe))
         (throw 'tee-exit 1)))
+    ;; Standard output is not ours to close.
+    (when (plusp i)
+      (ignore-errors (sb-posix:close (svref (job-fds job) i))))
     (setf (svref (job-fds job) i) -1)
     (decf (job-live job))
     (when (= i (job-first-out job))
@@ -112,7 +127,7 @@
   ;; Buffers and pipes are raw pointers and descriptors handed to the syscall
   ;; wrappers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (job-buffer job))
+  (let ((buf (%job-buffer job))
         (fds (job-fds job)))
     (loop while (> (job-live job) 0)
           do (unless (poll-first-output job)
@@ -146,9 +161,10 @@
                    (cond ((> m 0) (decf n m))
                          ((and (< m 0) (= (errno) sb-posix:eintr)))
                          (t (setf (svref modes i) :rw))))
-                 (let ((r (%read rd buf (min n +buffer-size+))))
+                 (let* ((own (or buf (%job-buffer job)))
+                        (r (%read rd own (min n +buffer-size+))))
                    (cond ((> r 0)
-                          (let ((e (write-wait fd buf r)))
+                          (let ((e (write-wait fd own r)))
                             (when e
                               (return-from drain-to-output (values e (- n r)))))
                           (decf n r))
@@ -175,7 +191,7 @@
              (cond ((> m 0) (decf n m))
                    ((and (< m 0) (= (errno) sb-posix:eintr)))
                    (t
-                    (let ((r (%read rd (job-buffer job) (min n +buffer-size+))))
+                    (let ((r (%read rd (%job-buffer job) (min n +buffer-size+))))
                       (cond ((> r 0) (decf n r))
                             ((and (< r 0) (= (errno) sb-posix:eintr)))
                             (t (return)))))))))
@@ -322,7 +338,7 @@
         (rd (splicer-main-r s)))
     (if (output-live-p job 0)
         (multiple-value-bind (e left)
-            (drain-to-output job 0 rd n (job-buffer job))
+            (drain-to-output job 0 rd n nil)
           (when e
             (fail-output job 0 e)
             (discard-from-pipe job rd left)))
@@ -340,7 +356,7 @@
           do (let ((e (if (assigned-worker s i)
                           (svref (splicer-results s) i)
                           (drain-to-output job i (output-pipe-r job i) n
-                                           (job-buffer job)))))
+                                           nil))))
                (when e (fail-output job i e)))))
 
 (defun splice-rounds (s threads)
@@ -364,7 +380,9 @@
                       (finish-drains s n))
                      ((= n 0) (return nil))
                      ((= (errno) sb-posix:eintr))
-                     ((zerop rounds) (return :unsupported))
+                     ;; EINVAL before anything moved: splice will not do it.
+                     ((and (zerop rounds) (= (errno) sb-posix:einval))
+                      (return :unsupported))
                      (t (return (values :read-error (errno)))))))))
 
 (defun close-splicer (s)
@@ -375,7 +393,23 @@
     (ignore-errors (sb-posix:close fd)))
   (let ((devnull (job-devnull (splicer-job s))))
     (when (>= devnull 0)
+      (setf (job-devnull (splicer-job s)) -1)
       (ignore-errors (sb-posix:close devnull)))))
+
+(defun %splice-straight (job)
+  "With no files to write, splice standard input straight into standard output,
+which works when either is a pipe.  True at end of input; NIL to have the
+general copy go on from here, which also says what failed."
+  (declare (type job job))
+  ;; Byte counts are signed words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop while (> (job-live job) 0)
+        do (unless (poll-first-output job)
+             (let ((n (%splice 0 (null-sap) 1 (null-sap) +pipe-size+ 0)))
+               (cond ((> n 0))
+                     ((= n 0) (return t))
+                     ;; A splice that fails has moved nothing.
+                     ((/= (errno) sb-posix:eintr) (return nil)))))))
 
 (defun copy-splice (job &key (threads t))
   "Returns NIL at end of input, :UNSUPPORTED if splice cannot be used
@@ -384,11 +418,16 @@
    is long."
   ;; The keyword argument is passed boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((s (make-splicer job)))
-    (unwind-protect
-         (if (open-splice-pipes s)
-             (splice-rounds s threads)
-             :unsupported)
-      (close-splicer s))))
+  ;; Into a pipe, the large pipe of the general copy does better.
+  (if (and (zerop (job-nfiles job))
+           (not (isapipe 1))
+           (%splice-straight job))
+      nil
+      (let ((s (make-splicer job)))
+        (unwind-protect
+             (if (open-splice-pipes s)
+                 (splice-rounds s threads)
+                 :unsupported)
+          (close-splicer s)))))
 
 ;;; copy.cl ends here

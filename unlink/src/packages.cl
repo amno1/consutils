@@ -21,13 +21,14 @@
   (:use #:cl #:unlink.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:*invocation-name*
    #:program-usage-failure
    #:quote-arg
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:unlink.api
    #:cstr
    #:cstring

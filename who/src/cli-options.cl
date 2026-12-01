@@ -55,13 +55,11 @@
            usual.
 ~%~?" *help-header* '("who")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "who (CL consutils) ~a~%~a
-Original coreutils version written by Joseph Arceneaux, David MacKenzie, and
-Michael Stone.
-" *version* *copyright-header*))
+  (print-version-info "who"
+                      "Joseph Arceneaux, David MacKenzie, and
+Michael Stone"
+                      stream))
 
 
 (defparameter *long-options*

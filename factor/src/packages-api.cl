@@ -38,7 +38,8 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:+exit-failure+)
   (:export
    #:parse-positive-integer
    #:prime-p

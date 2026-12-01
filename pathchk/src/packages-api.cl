@@ -36,7 +36,9 @@
    #:string-bytes
    #:write-string-fd
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:+lc-all+
+   #:+exit-failure+)
   (:export
    #:validate-file-name))
 

@@ -16,7 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (open/fcntl/dup2/close) for stty.
+;;; Constants stty takes from sb-posix and the kernel.
 
 ;;; Code:
 

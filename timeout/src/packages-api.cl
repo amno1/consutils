@@ -25,6 +25,7 @@
    #:with-cstrings
    #:strerror
    #:clear-errno
+   #:ignored-at-start-p
    #:c-isdigit-p
    #:quote-arg
    #:with-c-argv
@@ -41,7 +42,21 @@
    #:string-bytes
    #:write-string-fd
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:+lc-all+
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:%sigrtmin
+   #:%sigrtmax
+   #:%sigwaitinfo
+   #:%signal
+   #:%raise
+   #:%timer-create
+   #:%timer-settime
+   #:%timer-delete
+   #:%prctl2
+   #:%setrlimit)
   (:import-from #:consutils.duration
    #:parse-duration)
   (:export

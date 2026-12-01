@@ -25,13 +25,11 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
 
 (defconstant +posix-path-max+ 256)
 (defconstant +posix-name-max+ 14)
 (defconstant +pc-name-max+ 3)
 (defconstant +pc-path-max+ 4)
-(defconstant +lc-all+ 6)
 
 (defvar *invocation-name* "pathchk"
   "argv[0] as typed, which getopt-style diagnostics and usage use.")

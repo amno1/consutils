@@ -21,16 +21,21 @@
   (:use-reexport #:tty.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:usage-failure
-   #:with-cli-args)
+   #:program-usage-failure
+   #:*usage-exit-code*
+   #:*invocation-name*
+   #:quote-arg
+   #:system-octets
+   #:diag-errno
+   #:with-cli-args
+   #:print-version-info)
   (:import-from #:tty.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:diag
    #:strerror

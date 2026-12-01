@@ -28,7 +28,9 @@
    #:sap-byte-string
    #:+unix-to-universal+
    #:quote-auto
-   #:%ttyname)
+   #:%ttyname
+   #:+lc-time+
+   #:+lc-all+)
   (:import-from #:consutils.utmp
    #:utmp-entry
    #:utmp-entry-ut-type

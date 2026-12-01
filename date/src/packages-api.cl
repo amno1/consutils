@@ -33,7 +33,10 @@
    #:%setlocale
    #:*program-name*
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:+lc-time+
+   #:+lc-all+
+   #:quotef-arg)
   (:export
    #:current-time
    #:time-resolution

@@ -34,7 +34,10 @@
    #:lookup-pwuid
    #:lookup-pwnam
    #:lookup-grnam
-   #:user-groups)
+   #:user-groups
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+)
   (:export
    #:+exit-canceled+
    #:+exit-cannot-invoke+

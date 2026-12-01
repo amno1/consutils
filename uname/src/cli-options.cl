@@ -68,12 +68,9 @@
       --version            output version information and exit
 ~%~?" *help-header* (list (if (eq mode :arch) "arch" "uname"))))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*) (mode :uname))
-  (format stream "~a (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" (if (eq mode :arch) "arch" "uname") *version* *copyright-header*))
+  (print-version-info (if (eq mode :arch) "arch" "uname") "David MacKenzie"
+                      stream))
 
 ;;; Parsing helpers
 

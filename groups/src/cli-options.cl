@@ -44,12 +44,8 @@ the current process (which may differ if the groups database has changed).
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("groups")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "groups (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie and James Youngman.
-" *version* *copyright-header*))
+  (print-version-info "groups" "David MacKenzie and James Youngman" stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (the command line without the program name).  Acts on --help

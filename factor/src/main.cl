@@ -26,9 +26,7 @@
 
 (define-main ("factor" :error-code +exit-failure+)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (factor-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:factor  (run config)))))
+    (with-help-and-version (factor-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

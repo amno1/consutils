@@ -30,8 +30,6 @@
   "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
 
 (defconstant +clock-realtime+ 0)
-(defconstant +lc-time+ 2)
-(defconstant +lc-all+ 6)
 (defconstant +nl-date-fmt+ #x2006c)
 
 (defconstant +sizeof-timespec+ 16)
@@ -73,22 +71,5 @@
 (declaim (inline %nl-langinfo))
 (sb-alien:define-alien-routine ("nl_langinfo" %nl-langinfo) sb-alien:c-string
   (item sb-alien:int))
-
-(declaim
-         (ftype (function (string) (values simple-string &optional))
-                quotef-arg))
-
-(defun quotef-arg (string)
-  "gnulib's quotef(): shell-escape quoting style (unquoted for plain paths)."
-  (let* ((string (cstr string))
-         (special (or (zerop (length string))
-                     (case (char string 0) ((#\~ #\#) t))
-                     (loop for c across string
-                           thereis (or (<= (char-code c) 32)
-                                       (>= (char-code c) 127)
-                                       (find c "!\"$&'()*;<=>?[\\^`|"))))))
-    (if special
-        (quote-arg string)
-        string)))
 
 ;;; common.cl ends here

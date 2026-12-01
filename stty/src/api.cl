@@ -184,29 +184,10 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
 
 (defun set-window-size (rows cols device-name)
   (declare (type (or null (unsigned-byte 32)) rows cols))
-  (let ((wbuf (make-array (the (integer 8 64) *sizeof-winsize*)
-                          :element-type '(unsigned-byte 8)
-                          :initial-element 0)))
-    (sb-sys:with-pinned-objects (wbuf)
-      (clear-errno)
-      (unless (= (%ioctl-ptr 0 +tiocgwinsz+ (sb-sys:vector-sap wbuf)) 0)
-        (let ((err (errno)))
-          (unless (= err +einval+)
-            (diag-errno err "~a" (quotef device-name))
-            (maybe-exit +exit-failure+))
-          (fill wbuf 0)))
-      (when (and rows (>= rows 0))
-        (let ((r (ldb (byte 16 0) rows)))
-          (setf (aref wbuf 0) (ldb (byte 8 0) r)
-                (aref wbuf 1) (ldb (byte 8 8) r))))
-      (when (and cols (>= cols 0))
-        (let ((c (ldb (byte 16 0) cols)))
-          (setf (aref wbuf 2) (ldb (byte 8 0) c)
-                (aref wbuf 3) (ldb (byte 8 8) c))))
-      (clear-errno)
-      (unless (= (%ioctl-ptr 0 +tiocswinsz+ (sb-sys:vector-sap wbuf)) 0)
-        (diag-errno (errno) "~a" (quotef device-name))
-        (maybe-exit +exit-failure+)))))
+  (let ((err (change-window-size 0 rows cols)))
+    (when err
+      (diag-errno err "~a" (quotef device-name))
+      (maybe-exit +exit-failure+))))
 
 
 ;;; Baud speed parsing, control chars, recover
@@ -283,7 +264,10 @@ Also accepts \"exta\" and \"extb\".  Returns an integer, or NIL if invalid."
                          0))
                 (speed (%round-baud arg end val)))
            ;; Linux TERMIOS_SPEED_T_SANE: 32 bits, excluding (speed_t)-1.
-           (and speed (< speed +uint32-max+) speed)))))))
+           ;; A + has to be followed by a digit, as strtoul has it.
+           (and speed (< speed +uint32-max+)
+                (not (and (> dstart start) (= dstart end)))
+                speed)))))))
 
 (defun %parse-hex-token (str start delim-char limit-val)
   "Parse base-16 token at START followed by DELIM-CHAR, or end of string.
@@ -622,7 +606,11 @@ Returns T on success, NIL on invalid format."
 (defvar *last-obaud* nil)
 
 (defun %wrapf (control &rest args)
-  (let* ((str (the simple-string (apply #'format nil control args)))
+  ;; Most mode names are printed as they are, with nothing to format.
+  (let* ((str (the simple-string
+                   (if (or args (find #\~ (the simple-string control)))
+                       (apply #'format nil control args)
+                       control)))
          (len (length str)))
     (declare (type fixnum len))
     (when (plusp *current-col*)
@@ -638,27 +626,18 @@ Returns T on success, NIL on invalid format."
 
 (defun %visible-cc (ch)
   (declare (type (unsigned-byte 8) ch))
-  (when (= ch +posix-vdisable+)
-    (return-from %visible-cc "<undef>"))
-  (with-output-to-string (out)
+  ;; One short string, without a stream for it.
+  (flet ((text (&rest characters)
+           (declare (dynamic-extent characters))
+           (coerce characters 'simple-string)))
     (cond
-      ((>= ch 32)
-       (cond
-         ((< ch 127) (write-char (code-char ch) out))
-         ((= ch 127) (write-string "^?" out))
-         (t
-          (write-string "M-" out)
-          (cond
-            ((>= ch (+ 128 32))
-             (if (< ch (+ 128 127))
-                 (write-char (code-char (- ch 128)) out)
-                 (write-string "^?" out)))
-            (t
-             (write-char #\^ out)
-             (write-char (code-char (+ (- ch 128) 64)) out))))))
-      (t
-       (write-char #\^ out)
-       (write-char (code-char (+ ch 64)) out)))))
+      ((= ch +posix-vdisable+) "<undef>")
+      ((< ch 32) (text #\^ (code-char (+ ch 64))))
+      ((< ch 127) (text (code-char ch)))
+      ((= ch 127) "^?")
+      ((< ch (+ 128 32)) (text #\M #\- #\^ (code-char (+ (- ch 128) 64))))
+      ((< ch (+ 128 127)) (text #\M #\- (code-char (- ch 128))))
+      (t "M-^?"))))
 
 (defun %display-speed (mode fancy)
   (declare (type termios-buf mode))
@@ -779,10 +758,9 @@ Returns T on success, NIL on invalid format."
 (defun %display-recoverable (mode)
   (declare (type termios-buf mode))
   (out-push-string
-   (format nil "~(~x:~x:~x:~x~)"
-           (tm-iflag mode) (tm-oflag mode) (tm-cflag mode) (tm-lflag mode)))
-  (dotimes (i +nccs+)
-    (out-push-string (format nil ":~(~x~)" (tm-cc mode i))))
+   (format nil "~(~x:~x:~x:~x~{:~x~}~)"
+           (tm-iflag mode) (tm-oflag mode) (tm-cflag mode) (tm-lflag mode)
+           (loop for i below +nccs+ collect (tm-cc mode i))))
   (out-push-byte 10))
 
 (defun display-settings (output-type mode device-name)
@@ -809,8 +787,7 @@ Returns T on success, NIL on invalid format."
 (defun %usage-fail (control &rest args)
   (out-flush)
   (apply #'diag control args)
-  (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                             *invocation-name*))
+  (write-try-help *invocation-name*)
   (maybe-exit +exit-failure+))
 
 (defun %set-speed (kind arg mode)

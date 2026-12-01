@@ -217,9 +217,7 @@ status."
     (cond
       ((and (not old-root) skip-chdir)
        (diag "option --skip-chdir only permitted if NEWROOT is old '/'")
-       (format *error-output* "Try '~a --help' for more information.~%"
-               *invocation-name*)
-       (finish-output *error-output*)
+       (write-try-help *invocation-name*)
        +exit-canceled+)
       (t
        (unless old-root

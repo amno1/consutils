@@ -27,9 +27,7 @@
 (define-main ("sleep" :error-code +exit-failure+)
   (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (sleep-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:sleep   (run config)))))
+    (with-help-and-version (sleep-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

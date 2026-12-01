@@ -27,7 +27,8 @@
    #:quote-auto
    #:strerror
    #:*program-name*
-   #:+unix-to-universal+)
+   #:+unix-to-universal+
+   #:%getloadavg)
   (:import-from #:consutils.utmp
    #:utmp-entry
    #:utmp-entry-ut-type

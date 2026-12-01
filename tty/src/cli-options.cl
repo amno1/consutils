@@ -26,8 +26,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (tty-config (:copier nil))
-  (silent nil :type boolean)
-  (operands nil :type list))
+  (silent nil :type boolean))
 
 (declaim (type list *long-options*))
 (defparameter *long-options*
@@ -48,18 +47,15 @@ Print the file name of the terminal connected to standard input.
          output version information and exit
 ~%~?" *invocation-name* *help-header* '("tty")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "tty (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "tty" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (the command line without the program name).  Acts on
    --help and --version, and exits with status 2 on a usage error
    (including an operand: tty takes none)."
-  (let* ((config (make-tty-config))
+  (let* ((*usage-exit-code* +exit-usage+)
+         (config (make-tty-config))
          (operands
            (with-cli-args (args :long *long-options*
                                 :short "s"
@@ -74,7 +70,7 @@ Original coreutils version written by David MacKenzie.
                        (finish-output)
                        (sb-ext:exit :code 0 :abort t)))))
     (when operands
-      (usage-failure "extra operand '~a'" (first operands)))
+      (program-usage-failure "extra operand ~a" (quote-arg (first operands))))
     config))
 
 ;;; cli-options.cl ends here

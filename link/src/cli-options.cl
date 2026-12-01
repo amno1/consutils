@@ -47,20 +47,11 @@ Call the link function to create a link named FILE2 to an existing FILE1.
          output version information and exit
 ~%~?" *invocation-name* *invocation-name* *help-header* '("link")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "link (CL consutils) ~a~%~a
-Original coreutils version written by Michael Stone.
-" *version* *copyright-header*))
+  (print-version-info "link" "Michael Stone" stream))
 
 (defun operand-error (control &rest args)
-  (let ((err *error-output*))
-    (format err "~a: " *program-name*)
-    (apply #'format err control args)
-    (format err "~%Try '~a --help' for more information.~%" *invocation-name*)
-    (finish-output err)
-    (sb-ext:exit :code 1 :abort t)))
+  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a LINK-CONFIG. Exits 1 on error."

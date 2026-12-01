@@ -26,9 +26,7 @@
 
 (define-main ("hostid")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (hostid-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:hostid  (run config)))))
+    (with-help-and-version (hostid-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

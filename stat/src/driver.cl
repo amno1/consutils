@@ -39,22 +39,22 @@
       (not (print-formatted fmt t escapes-p delim -1 filename
                             info follow-links-p)))))
 
-(defun %do-stat (filename fmt fmt2 escapes-p delim follow-links-p cached-mode)
+(defun %do-stat (filename fmt fmt2 mask escapes-p delim follow-links-p
+                 cached-mode)
   (with-cstrings (filename)
-    (let ((mask (format-to-mask fmt)))
-      (multiple-value-bind (info fd err)
-          (query-statx filename follow-links-p cached-mode mask)
-        (unless info
-          (if (string= filename "-")
-              (diag-errno err "cannot stat standard input")
-              (diag-errno err "cannot statx ~a" (quoteaf-arg filename)))
-          (return-from %do-stat nil))
-        (let* ((fmode (logand (statx-info-mode info) +s-ifmt+))
-               (use-fmt (if (or (= fmode +s-ifblk+) (= fmode +s-ifchr+))
-                            fmt2
-                            fmt)))
-          (not (print-formatted use-fmt nil escapes-p delim fd
-                                filename info follow-links-p)))))))
+    (multiple-value-bind (info fd err)
+        (query-statx filename follow-links-p cached-mode mask)
+      (unless info
+        (if (string= filename "-")
+            (diag-errno err "cannot stat standard input")
+            (diag-errno err "cannot statx ~a" (quoteaf-arg filename)))
+        (return-from %do-stat nil))
+      (let* ((fmode (logand (statx-info-mode info) +s-ifmt+))
+             (use-fmt (if (or (= fmode +s-ifblk+) (= fmode +s-ifchr+))
+                          fmt2
+                          fmt)))
+        (not (print-formatted use-fmt nil escapes-p delim fd
+                              filename info follow-links-p))))))
 
 (defun run (config)
   "Display status of all files in CONFIG; returns 0 on success, 1 on failure."
@@ -67,12 +67,15 @@
          (delim (stat-config-trailing-delim config))
          (fmt (or fmt-opt (default-format fs-p terse-p nil)))
          (fmt2 (or fmt-opt (default-format fs-p terse-p t)))
+         (mask (format-to-mask fmt))
          (ok t))
-    (dolist (file (stat-config-files config))
-      (unless (if fs-p
-                  (%do-statfs file fmt escapes-p delim follow-p)
-                  (%do-stat file fmt fmt2 escapes-p delim follow-p cached))
-        (setf ok nil)))
+    (with-run-caches
+      (dolist (file (stat-config-files config))
+        (unless (if fs-p
+                    (%do-statfs file fmt escapes-p delim follow-p)
+                    (%do-stat file fmt fmt2 mask escapes-p delim follow-p
+                              cached))
+          (setf ok nil))))
     (if ok 0 +exit-failure+)))
 
 ;;; driver.cl ends here

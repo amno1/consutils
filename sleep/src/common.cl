@@ -25,8 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
-(defconstant +lc-all+ 6)
 (defconstant +time-t-max+ 9223372036854775807)
 
 (defvar *invocation-name* "sleep"

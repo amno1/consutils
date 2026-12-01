@@ -21,9 +21,11 @@
   (:use #:cl #:pathchk.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info
+   #:usage-fail
+   #:with-help-and-version)
   (:import-from #:pathchk.api
    #:cstr
    #:cstring

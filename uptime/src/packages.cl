@@ -21,18 +21,21 @@
   (:use #:cl #:uptime.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:*invocation-name*
    #:usage-fail
    #:program-usage-failure
    #:quote-arg
    #:usage-failure
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:uptime.api
    #:cstr
    #:cstring
    #:with-cstrings)
+  (:import-from #:consutils.utmp
+   #:run-with-utmp-operand)
   (:export
    #:utmp-entry
    #:+user-process+
@@ -48,7 +51,6 @@
    #:needs-shell-quote-p
    #:print-uptime
    #:uptime-driver
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:main))

@@ -21,10 +21,11 @@
   (:use #:cl #:echo.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:system-octets
-   #:write-octets)
+   #:write-octets
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:echo.api
    #:cstr
    #:cstring

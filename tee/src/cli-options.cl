@@ -80,13 +80,11 @@ Option that GNU tee does not have:
       --method=KIND   copy loop: auto, splice or read-write
 ~%~?" *invocation-name* *help-header* '("tee")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "tee (CL consutils) ~a~%~a
-Original coreutils version written by Mike Parker, Richard M. Stallman, and
-David MacKenzie.
-" *version* *copyright-header*))
+  (print-version-info "tee"
+                      "Mike Parker, Richard M. Stallman, and
+David MacKenzie"
+                      stream))
 
 (defun %output-error-argument (string)
   (multiple-value-bind (policy problem) (match-output-error string)
@@ -94,12 +92,12 @@ David MacKenzie.
       ((nil) policy)
       (t
        (usage-failure
-        "~a argument '~a' for '--output-error'~%~
+        "~a argument ~a for '--output-error'~%~
          Valid arguments are:~{~%  - '~a'~}"
         (if (eq problem :ambiguous)
             "ambiguous"
             "invalid")
-        string (mapcar #'car *output-errors*))))))
+        (quote-arg string) (mapcar #'car *output-errors*))))))
 
 (defun %apply-option (config key value)
   (case key
@@ -116,9 +114,9 @@ David MacKenzie.
                  ((string-equal value "read-write") :read-write)
                  (t
                   (usage-failure
-                   "invalid argument '~a' for '--method'~%~
+                   "invalid argument ~a for '--method'~%~
                     Valid arguments are: auto, splice, read-write"
-                   value)))))))
+                   (quote-arg value))))))))
 
 (defun parse-cli-args (args)
   "Parse ARGS, the command line without the program name, into a
@@ -129,6 +127,7 @@ David MacKenzie.
           (with-cli-args (args :long *long-options*
                                :short *short-options*
                                :fail #'usage-failure
+                               :diag-long-arg-p t
                                :key key
                                :value value)
             ((#\a #\i #\p :help :version :method)

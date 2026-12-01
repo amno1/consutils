@@ -21,14 +21,16 @@
   (:use #:cl #:du.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:usage-failure
    #:with-cli-args
    #:quote-arg
    #:quotef-arg
-   #:name-external-format)
+   #:name-external-format
+   #:print-version-info
+   #:argmatch
+   #:try-help-and-exit)
   (:import-from #:du.api
    #:cstr
    #:cstring

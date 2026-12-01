@@ -21,12 +21,13 @@
   (:use #:cl #:hostid.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:with-cli-args
    #:write-all
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:hostid.api
    #:cstr
    #:cstring

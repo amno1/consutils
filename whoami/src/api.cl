@@ -24,15 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
-;;; Foreign declarations
-
-(declaim (inline %getpwuid))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine
-      ("getpwuid" %getpwuid) (sb-alien:* sb-alien:c-string)
-    (uid sb-alien:unsigned-int)))
-
 ;;; Public API
 
 (defun effective-uid ()

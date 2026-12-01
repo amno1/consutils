@@ -117,13 +117,11 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* *help-header* '("env")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "env (CL consutils) ~a~%~a
-Original coreutils version written by Richard Mlynarik, David MacKenzie, and
-Assaf Gordon.
-" *version* *copyright-header*))
+  (print-version-info "env"
+                      "Richard Mlynarik, David MacKenzie, and
+Assaf Gordon"
+                      stream))
 
 (defun error-usage (control &rest args)
   (apply #'usage-fail *program-name* *invocation-name* +exit-canceled+ control
@@ -197,10 +195,7 @@ Assaf Gordon.
     ((or (c-isspace-p c) (member (char-code c) '(11 12)))
      (diag "invalid option -- ~a" (quote-arg (string c)))
      (diag "use -[v]S to pass options in shebang lines")
-     (format *error-output* "Try '~a --help' for more information.~%"
-             *invocation-name*)
-     (finish-output *error-output*)
-     (sb-ext:exit :code +exit-canceled+ :abort t))
+     (try-help-and-exit +exit-canceled+))
     (t
      (usage-fail *invocation-name* *invocation-name* +exit-canceled+
                  "invalid option -- '~a'" c))))

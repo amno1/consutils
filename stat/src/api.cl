@@ -113,7 +113,7 @@
   "Return the statx mask bits the directive letter CH needs."
   (declare (type character ch))
   (case ch
-    ((#\N #\d #\D #\a #\A #\t #\T) +statx-mode+)
+    ((#\N #\d #\D #\a #\A #\t #\T #\r #\R) +statx-mode+)
     (#\i +statx-ino+)
     (#\f (logior +statx-mode+ +statx-basic-stats+))
     (#\F +statx-basic-stats+)
@@ -135,9 +135,14 @@
            (type fixnum percent))
   (let ((len (length format))
         (end (%format-code-offset format percent)))
-    (cond ((>= end len) nil)
-          ((and (find (char format end) "HLQ") (< (1+ end) len)) (1+ end))
-          (t end))))
+    (flet ((modifies (letters)
+             ;; A modifier takes the next letter only if it can modify it.
+             (and (< (1+ end) len)
+                  (find (char format (1+ end)) letters))))
+      (cond ((>= end len) nil)
+            ((and (find (char format end) "HL") (modifies "dr")) (1+ end))
+            ((and (char= (char format end) #\Q) (modifies "n")) (1+ end))
+            (t end)))))
 
 (defun format-to-mask (format)
   "Compute statx mask bits needed by FORMAT."
@@ -198,11 +203,10 @@ Returns (values info fd errno)."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (filename)
     (let* ((stdin-p (string= filename "-"))
-           (fd (if stdin-p 0 -1))
-           (buf (make-array 256 :element-type '(unsigned-byte 8)
-                                :initial-element 0)))
-      (sb-sys:with-pinned-objects (buf)
-        (let ((sap (sb-sys:vector-sap buf)))
+           (fd (if stdin-p 0 -1)))
+      ;; struct statx, which the kernel fills in whole.
+      (sb-alien:with-alien ((buf (array (sb-alien:unsigned 8) 256)))
+        (let ((sap (sb-alien:alien-sap buf)))
           (clear-errno)
           (if (< (%statx (if stdin-p 0 +at-fdcwd+)
                          (if stdin-p "" filename)
@@ -216,27 +220,25 @@ Returns (values info fd errno)."
   "Invoke statfs(2) on FILENAME. Returns (values statfs-info errno)."
   ;; The raw values are stored into structure slots (boxed words).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (make-array 128 :element-type '(unsigned-byte 8)
-                             :initial-element 0)))
-    (sb-sys:with-pinned-objects (buf)
-      (let ((sap (sb-sys:vector-sap buf)))
-        (clear-errno)
-        (when (< (%statfs filename sap) 0)
-          (return-from query-statfs (values nil (errno))))
-        (values
-         (make-statfs-info
-          :f-type (sb-sys:sap-ref-64 sap 0)
-          :f-bsize (sb-sys:sap-ref-64 sap 8)
-          :f-blocks (sb-sys:signed-sap-ref-64 sap 16)
-          :f-bfree (sb-sys:signed-sap-ref-64 sap 24)
-          :f-bavail (sb-sys:signed-sap-ref-64 sap 32)
-          :f-files (sb-sys:sap-ref-64 sap 40)
-          :f-ffree (sb-sys:signed-sap-ref-64 sap 48)
-          :f-fsid (logior (ash (sb-sys:sap-ref-32 sap 56) 32)
-                          (sb-sys:sap-ref-32 sap 60))
-          :f-namelen (sb-sys:sap-ref-64 sap 64)
-          :f-frsize (sb-sys:sap-ref-64 sap 72))
-         0)))))
+  (sb-alien:with-alien ((buf (array (sb-alien:unsigned 8) 128)))
+    (let ((sap (sb-alien:alien-sap buf)))
+      (clear-errno)
+      (when (< (%statfs filename sap) 0)
+        (return-from query-statfs (values nil (errno))))
+      (values
+       (make-statfs-info
+        :f-type (sb-sys:sap-ref-64 sap 0)
+        :f-bsize (sb-sys:sap-ref-64 sap 8)
+        :f-blocks (sb-sys:signed-sap-ref-64 sap 16)
+        :f-bfree (sb-sys:signed-sap-ref-64 sap 24)
+        :f-bavail (sb-sys:signed-sap-ref-64 sap 32)
+        :f-files (sb-sys:sap-ref-64 sap 40)
+        :f-ffree (sb-sys:signed-sap-ref-64 sap 48)
+        :f-fsid (logior (ash (sb-sys:sap-ref-32 sap 56) 32)
+                        (sb-sys:sap-ref-32 sap 60))
+        :f-namelen (sb-sys:sap-ref-64 sap 64)
+        :f-frsize (sb-sys:sap-ref-64 sap 72))
+       0))))
 
 
 ;;; Linux S_MAGIC_* filesystem name lookup
@@ -334,19 +336,22 @@ Returns (values info fd errno)."
           ((= type +s-ifsock+) #\s)
           (t #\?))))
 
-(defun %permission-chars (mode shift special-bit special)
-  "Return the three ls letters for one class of users.
+(defun %permission-chars (string at mode shift special-bit special)
+  "Put the three ls letters for one class of users into STRING from AT on.
 
 SHIFT       is where the class's permission bits start in MODE.
 SPECIAL-BIT is the set-id or sticky bit shown in the execute position.
 SPECIAL     is its letter when execute permission is set as well."
-  (declare (type (unsigned-byte 32) mode)
+  (declare (type simple-string string)
+           (type (integer 0 7) at)
+           (type (unsigned-byte 32) mode)
            (type (integer 0 6) shift)
            (type (unsigned-byte 12) special-bit)
            (type base-char special))
   (let ((bits (ldb (byte 3 shift) mode)))
-    (list (if (logtest bits 4) #\r #\-)
-          (if (logtest bits 2) #\w #\-)
+    (setf (char string at) (if (logtest bits 4) #\r #\-)
+          (char string (+ at 1)) (if (logtest bits 2) #\w #\-)
+          (char string (+ at 2))
           (cond ((logtest mode special-bit)
                  (if (logtest bits 1) special (char-upcase special)))
                 ((logtest bits 1) #\x)
@@ -355,11 +360,12 @@ SPECIAL     is its letter when execute permission is set as well."
 (defun human-access (mode)
   "Format file MODE bits as 10-character ls-style permission string (%A)."
   (declare (type (unsigned-byte 32) mode))
-  (coerce (cons (%type-char mode)
-                (nconc (%permission-chars mode 6 #o4000 #\s)
-                       (%permission-chars mode 3 #o2000 #\s)
-                       (%permission-chars mode 0 #o1000 #\t)))
-          'string))
+  (let ((string (make-string 10)))
+    (setf (char string 0) (%type-char mode))
+    (%permission-chars string 1 mode 6 #o4000 #\s)
+    (%permission-chars string 4 mode 3 #o2000 #\s)
+    (%permission-chars string 7 mode 0 #o1000 #\t)
+    string))
 
 (defun file-type-string (mode size)
   "Return GNU file_type string for MODE and SIZE (%F)."
@@ -381,27 +387,40 @@ SPECIAL     is its letter when execute permission is set as well."
   "Format SEC and NSEC as a plain number, for times with no calendar date."
   (format nil "~d.~9,'0d" sec nsec))
 
+(defun %time-string (ymd n1 nsec zone n2)
+  "The N1 bytes at YMD, the nine digits of NSEC and the N2 bytes at ZONE."
+  (declare (type sb-sys:system-area-pointer ymd zone)
+           (type (integer 0 64) n1 n2)
+           (type (integer 0 999999999) nsec))
+  (let ((out (make-string (+ n1 n2 11)))
+        (rest nsec))
+    (declare (type (integer 0 999999999) rest))
+    (dotimes (i n1)
+      (setf (char out i) (code-char (sb-sys:sap-ref-8 ymd i))))
+    (setf (char out n1) #\.
+          (char out (+ n1 10)) #\Space)
+    (loop for i of-type fixnum from (+ n1 9) downto (1+ n1)
+          do (multiple-value-bind (more digit) (truncate rest 10)
+               (setf (char out i) (code-char (+ 48 digit))
+                     rest more)))
+    (dotimes (i n2 out)
+      (setf (char out (+ n1 11 i)) (code-char (sb-sys:sap-ref-8 zone i))))))
+
 (defun %calendar-time (tmp sec nsec)
   "Format the struct tm at TMP and NSEC; SEC is used if strftime fails."
   (declare (type sb-sys:system-area-pointer tmp))
   ;; Seconds are any signed long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((ymdbuf (make-array 64 :element-type '(unsigned-byte 8)
-                               :initial-element 0))
-        (tzbuf (make-array 32 :element-type '(unsigned-byte 8)
-                              :initial-element 0)))
-    (sb-sys:with-pinned-objects (ymdbuf tzbuf)
-      (let ((n1 (the (integer 0 64)
-                     (%strftime (sb-sys:vector-sap ymdbuf) 64
-                                "%Y-%m-%d %H:%M:%S" tmp)))
-            (n2 (the (integer 0 32)
-                     (%strftime (sb-sys:vector-sap tzbuf) 32 "%z" tmp))))
-        (if (or (zerop n1) (zerop n2))
-            (%seconds-time sec nsec)
-            (format nil "~a.~9,'0d ~a"
-                    (byte-string ymdbuf 0 n1)
-                    nsec
-                    (byte-string tzbuf 0 n2)))))))
+  (sb-alien:with-alien ((ymd (array (sb-alien:unsigned 8) 64))
+                        (zone (array (sb-alien:unsigned 8) 32)))
+    (let* ((ymd-sap (sb-alien:alien-sap ymd))
+           (zone-sap (sb-alien:alien-sap zone))
+           (n1 (the (integer 0 64)
+                    (%strftime ymd-sap 64 "%Y-%m-%d %H:%M:%S" tmp)))
+           (n2 (the (integer 0 32) (%strftime zone-sap 32 "%z" tmp))))
+      (if (or (zerop n1) (zerop n2) (minusp nsec))
+          (%seconds-time sec nsec)
+          (%time-string ymd-sap n1 nsec zone-sap n2)))))
 
 (defun human-time (sec nsec)
   "Format (SEC . NSEC) as `%Y-%m-%d %H:%M:%S.<09d> %z'."
@@ -409,35 +428,66 @@ SPECIAL     is its letter when execute permission is set as well."
            (type (integer -1 999999999) nsec))
   ;; Seconds are any signed long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((tbuf (make-array 8 :element-type '(unsigned-byte 8)
-                            :initial-element 0))
-        (tmbuf (make-array 64 :element-type '(unsigned-byte 8)
-                              :initial-element 0)))
-    (sb-sys:with-pinned-objects (tbuf tmbuf)
-      (let ((tp (sb-sys:vector-sap tbuf))
-            (tmp (sb-sys:vector-sap tmbuf)))
-        (setf (sb-sys:signed-sap-ref-64 tp 0) sec)
-        (if (sb-sys:sap= (%localtime-r tp tmp) (sb-sys:int-sap 0))
-            (%seconds-time sec nsec)
-            (%calendar-time tmp sec nsec))))))
+  (sb-alien:with-alien ((time (array sb-alien:long 1))
+                        (tm (array (sb-alien:unsigned 8) 64)))
+    (let ((time-sap (sb-alien:alien-sap time))
+          (tm-sap (sb-alien:alien-sap tm)))
+      (setf (sb-sys:signed-sap-ref-64 time-sap 0) sec)
+      (if (sb-sys:sap= (%localtime-r time-sap tm-sap) (sb-sys:int-sap 0))
+          (%seconds-time sec nsec)
+          (%calendar-time tm-sap sec nsec)))))
 
 
 ;;; QUOTING_STYLE (lazy initialization for %N and %Qn)
 
+;;; What one run looks up only once.  Where these are NIL, outside
+;;; WITH-RUN-CACHES, everything but the quoting style is looked up every time.
+
 (defvar *active-quoting-style* nil)
+(defvar *prefixes* nil
+  "Of each format string seen, the directive prefixes cut from it so far.")
+(defvar *mounts* nil
+  "A cons holding the entries of /proc/mounts once they have been read.")
+(defvar *decimal-point* nil
+  "A cons holding the locale's decimal point once it has been asked for.")
+(defvar *selinux-symbols* nil
+  "The addresses found in libselinux so far, by name.")
+
+(defmacro with-run-caches (&body body)
+  "Run BODY, making each lookup that holds for a whole run once."
+  `(let ((*active-quoting-style* nil)
+         (*prefixes* (make-hash-table :test #'eq))
+         (*mounts* (list :unread))
+         (*decimal-point* (list nil))
+         (*selinux-symbols* (make-hash-table :test #'equal)))
+     ,@body))
+
+(defun %directive-prefix (format start end)
+  "The part of FORMAT from START to END, cut once per run."
+  (declare (type cstring format)
+           (type fixnum start end))
+  ;; The strings are of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (null *prefixes*)
+      (subseq format start end)
+      (let ((cut (or (gethash format *prefixes*)
+                     (setf (gethash format *prefixes*)
+                           (make-array (length format)
+                                       :initial-element nil)))))
+        (declare (type simple-vector cut))
+        (or (svref cut start)
+            (setf (svref cut start) (subseq format start end))))))
+
+(defun %run-decimal-point ()
+  "The decimal point of the locale, asked for once per run."
+  (cond ((null *decimal-point*) (cstr (decimal-point)))
+        (t (or (car *decimal-point*)
+               (setf (car *decimal-point*) (cstr (decimal-point)))))))
 
 (defun %resolve-quoting-style ()
   "The quoting style QUOTING_STYLE asks for, shell-escape by default."
   (or *active-quoting-style*
-      (setf *active-quoting-style*
-            (let ((env (sb-ext:posix-getenv "QUOTING_STYLE")))
-              (cond ((null env) :shell-escape)
-                    ((match-quoting-style env))
-                    (t
-                     (diag "ignoring invalid value of environment variable ~
-                            QUOTING_STYLE: ~a"
-                           (quote-arg (cstr env)))
-                     :shell-escape))))))
+      (setf *active-quoting-style* (default-quoting-style))))
 
 (defun format-quoted-name (name)
   "NAME quoted in the active quoting style."
@@ -446,6 +496,29 @@ SPECIAL     is its letter when execute permission is set as well."
 
 
 ;;; Mount point discovery (%m) & SELinux (%C)
+
+(defun %unescape-mount (field)
+  "FIELD of /proc/mounts with its octal escapes, such as \\040 for a space,
+put back."
+  (declare (type cstring field))
+  ;; The result grows one character at a time.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (not (find #\\ field))
+      field
+      (coerce
+       (with-output-to-string (out)
+         (loop with i = 0
+               while (< i (length field))
+               do (let ((code (and (char= (char field i) #\\)
+                                   (<= (+ i 4) (length field))
+                                   (parse-integer field :start (1+ i)
+                                                        :end (+ i 4) :radix 8
+                                                        :junk-allowed t))))
+                    (cond (code (write-char (code-char code) out)
+                                (incf i 4))
+                          (t (write-char (char field i) out)
+                             (incf i))))))
+       'cstring)))
 
 (defun %read-mounts ()
   "Read mount entries from /proc/mounts as (devname . mountdir) pairs."
@@ -458,8 +531,15 @@ SPECIAL     is its letter when execute permission is set as well."
               for p1 = (position #\Space line)
               for p2 = (when p1 (position #\Space line :start (1+ p1)))
               when (and p1 p2)
-                collect (cons (subseq line 0 p1) (subseq line (1+ p1) p2))))
+                collect (cons (%unescape-mount (subseq line 0 p1))
+                              (%unescape-mount (subseq line (1+ p1) p2)))))
     (error () nil)))
+
+(defun %mounts ()
+  "The entries of /proc/mounts, read once per run."
+  (cond ((null *mounts*) (%read-mounts))
+        ((eq (car *mounts*) :unread) (setf (car *mounts*) (%read-mounts)))
+        (t (car *mounts*))))
 
 (defun %c-stat-dev-ino (path)
   ;; The device and inode numbers are unsigned longs, boxed on return.
@@ -496,7 +576,7 @@ SPECIAL     is its letter when execute permission is set as well."
     (multiple-value-bind (dev ino) (%c-stat-dev-ino name)
       (and dev
            (car (find-if (lambda (m) (%bind-mount-of-p m name dev ino))
-                         (%read-mounts)))))))
+                         (%mounts)))))))
 
 (defun %enter-directory (dir)
   "Make DIR the working directory; on failure diagnose and return NIL."
@@ -505,15 +585,6 @@ SPECIAL     is its letter when execute permission is set as well."
       (diag-errno (sb-posix:syscall-errno e) "cannot change to directory ~a"
                   (quoteaf-arg dir))
       nil)))
-
-(declaim (inline %parent-name))
-(defun %parent-name (filename)
-  "Return the directory part of FILENAME."
-  (declare (type cstring filename))
-  (let ((slash (position #\/ filename :from-end t)))
-    (cond ((null slash) ".")
-          ((zerop slash) "/")
-          (t (subseq filename 0 slash)))))
 
 (defun %enter-start (filename info)
   "Make the directory the mount point search starts in the working one.
@@ -528,7 +599,7 @@ Returns the device and inode numbers to start from, or NIL on failure."
            (values (gnu-dev-makedev (statx-info-dev-major info)
                                     (statx-info-dev-minor info))
                    (statx-info-ino info)))
-      (let ((dir (%parent-name filename)))
+      (let ((dir (cstr (dir-name filename))))
         (when (%enter-directory dir)
           (multiple-value-bind (dev ino) (%c-stat-dev-ino ".")
             (unless dev
@@ -612,9 +683,13 @@ INO is the inode number of the working directory."
     (let ((h (%dlopen "libselinux.so.1" +rtld-lazy+)))
       (setf *libselinux-handle*
             (if (sb-sys:sap= h (sb-sys:int-sap 0)) :unavailable h))))
-  (unless (eq *libselinux-handle* :unavailable)
-    (let ((s (%dlsym *libselinux-handle* name)))
-      (unless (sb-sys:sap= s (sb-sys:int-sap 0)) s))))
+  (flet ((look-up ()
+           (let ((s (%dlsym *libselinux-handle* name)))
+             (unless (sb-sys:sap= s (sb-sys:int-sap 0)) s))))
+    (cond ((eq *libselinux-handle* :unavailable) nil)
+          ((null *selinux-symbols*) (look-up))
+          (t (or (gethash name *selinux-symbols*)
+                 (setf (gethash name *selinux-symbols*) (look-up)))))))
 
 (defun selinux-enabled-p ()
   (let ((fn (%selinux-sym "is_selinux_enabled")))
@@ -665,12 +740,6 @@ INO is the inode number of the working directory."
   (declare (type integer n))
   (if (typep n '(integer 0 2147483647)) n 2147483647))
 
-(declaim (inline %digitp))
-(defun %digitp (c)
-  "Return true if C is an ASCII digit."
-  (declare (type character c))
-  (char<= #\0 c #\9))
-
 (defun %epoch-precision (prefix dot)
   "Return the precision PREFIX asks for with the period at DOT."
   (declare (type cstring prefix)
@@ -678,7 +747,7 @@ INO is the inode number of the working directory."
   ;; A precision can be written with any number of digits.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((tail (subseq prefix (1+ dot))))
-    (if (and (plusp (length tail)) (%digitp (char tail 0)))
+    (if (and (plusp (length tail)) (c-isdigit-p (char tail 0)))
         (clamp-int (parse-integer tail))
         9)))
 
@@ -687,7 +756,7 @@ INO is the inode number of the working directory."
   (declare (type cstring prefix)
            (type fixnum dot))
   (loop with p of-type fixnum = (1- dot)
-        while (and (plusp p) (%digitp (char prefix (1- p))))
+        while (and (plusp p) (c-isdigit-p (char prefix (1- p))))
         do (decf p)
         finally (return p)))
 
@@ -726,7 +795,7 @@ whole seconds, the total width and the precision."
       ((not dot) (values prefix 0 0))
       ((not (and (plusp precision)
                  (plusp dot)
-                 (%digitp (char prefix (1- dot)))))
+                 (c-isdigit-p (char prefix (1- dot)))))
        (values (subseq prefix 0 dot) 0 precision))
       (t
        (let* ((p (%width-start prefix dot))
@@ -800,7 +869,7 @@ INT-LEN   is the number of bytes the whole seconds took."
   ;; The seconds are passed on as boxed integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (prefix)
-    (let ((dp (cstr (c-decimal-point))))
+    (let ((dp (%run-decimal-point)))
       (multiple-value-bind (sec-prefix width precision)
           (%epoch-layout prefix (length dp))
         (multiple-value-bind (sec frac minus-zero)
@@ -813,17 +882,10 @@ INT-LEN   is the number of bytes the whole seconds took."
 
 (defun %read-symlink (filename size-hint)
   "Return the target of the link FILENAME, or NIL and the errno."
-  ;; Raw C pointers and C buffers are boxed.
+  ;; The size of the file is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with size = (max 128 (+ 1 size-hint))
-        for buf = (make-array size :element-type '(unsigned-byte 8)
-                                   :initial-element 0)
-        do (sb-sys:with-pinned-objects (buf)
-             (clear-errno)
-             (let ((r (%readlink filename (sb-sys:vector-sap buf) size)))
-               (cond ((< r 0) (return (values nil (errno))))
-                     ((< r size) (return (values (byte-string buf 0 r) 0)))
-                     (t (setf size (* size 2))))))))
+  ;; The size the file claims is only a first guess, and not to be trusted.
+  (readlink-string filename :size (max 128 (min 65536 (+ 1 size-hint)))))
 
 
 ;;; Per-specifier formatters (stat & statfs) and escape interpreter
@@ -931,6 +993,8 @@ INT-LEN   is the number of bytes the whole seconds took."
   (multiple-value-bind (context err)
       (%get-file-context filename follow-links-p)
     (unless context
+      ;; What was printed before the failure comes first, as with GNU.
+      (out-flush)
       (diag-errno err "failed to get security context of ~a"
                   (quoteaf-arg filename)))
     (%emit-string prefix (or context "?"))
@@ -1033,7 +1097,7 @@ Returns the index of its last character and whether it failed."
            (type fixnum i))
   (let* ((len (length format))
          (end (%format-code-offset format i))
-         (prefix (subseq format i end))
+         (prefix (%directive-prefix format i end))
          (fch (if (< end len) (char format end) #\Nul)))
     (cond
       ((or (char= fch #\Nul) (char= fch #\%))

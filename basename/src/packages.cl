@@ -21,11 +21,11 @@
   (:use #:cl #:basename.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:write-names
-   #:with-cli-args)
+   #:with-cli-args
+   #:print-version-info)
   (:import-from #:basename.api
    #:cstr
    #:cstring

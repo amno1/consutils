@@ -21,7 +21,6 @@
   (:use #:cl #:uname.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:*invocation-name*
    #:program-basename
@@ -29,7 +28,8 @@
    #:quote-arg
    #:usage-failure
    #:with-cli-args
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info)
   (:import-from #:uname.api
    #:cstr
    #:cstring

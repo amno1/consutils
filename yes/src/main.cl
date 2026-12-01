@@ -26,11 +26,9 @@
 
 (define-main ("yes")
   (multiple-value-bind (operands terminal)
-      (parse-cli-args (rest sb-ext:*posix-argv*))
+      (parse-standard-args (rest sb-ext:*posix-argv*))
     (declare (type list operands))
-    (case terminal
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (t        (run operands)))))
+    (with-help-and-version terminal
+      (run operands))))
 
 ;;; main.cl ends here

@@ -21,12 +21,12 @@
   (:use #:cl #:logname.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:usage-failure
    #:*usage-prefix*
-   #:parse-standard-args)
+   #:parse-standard-args
+   #:print-version-info)
   (:import-from #:logname.api
    #:cstr
    #:cstring

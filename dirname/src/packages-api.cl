@@ -25,7 +25,10 @@
    #:with-cstrings
    #:needs-shell-quote-p
    #:shell-quote
-   #:path-separator-p)
+   #:path-separator-p
+   #:dir-name
+   #:dir-len
+   #:last-component-start)
   (:export
    #:dirname
    #:dir-len

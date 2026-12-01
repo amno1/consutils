@@ -29,7 +29,10 @@
    #:*program-name*
    #:diag
    #:diag-errno
-   #:lookup-pwnam)
+   #:lookup-pwnam
+   #:+lc-time+
+   #:+lc-all+
+   #:+exit-failure+)
   (:import-from #:consutils.utmp
    #:utmp-entry
    #:utmp-entry-ut-type

@@ -24,7 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +int-max+ 2147483647)
 
 (defun %syntax-error (control &rest args)
   (apply #'diag control args)

@@ -212,12 +212,10 @@ Returns (VALUES FILES ERR-P N-TOKENS PIPE-P)."
 (defun %read-file-list (config)
   "Take CONFIG's file names from its --files0-from source."
   (when (cli-config-files config)
-    (format *error-output* "wc: extra operand '~a'~%~
-                            file operands cannot be combined with ~
-                            --files0-from~%~
-                            Try 'wc --help' for more information.~%"
-            (first (cli-config-files config)))
-    (sb-ext:exit :code 1 :abort t))
+    (usage-fail "wc" "wc" 1
+                "extra operand '~a'~%~
+                 file operands cannot be combined with --files0-from"
+                (first (cli-config-files config))))
   (multiple-value-bind (files err-p n-tokens pipe-p)
       (read-files0-from-spec (cli-config-files0-from-file config))
     (setf (cli-config-files config) files
@@ -266,13 +264,8 @@ Values for options taking arguments can be given as --option=VALUE or --option ~
                   VALUE.
 ~%~?" *help-header* '("wc")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "wc (CL consutils) ~a~%~a
-Original coreutils version written by Paul Rubin and David MacKenzie.
-"
-          *version* *copyright-header*))
+  (print-version-info "wc" "Paul Rubin and David MacKenzie" stream))
 
 (defun print-help-and-quit (format-string &rest args)
   (terpri *error-output*)

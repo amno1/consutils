@@ -125,21 +125,14 @@ Mandatory arguments to long options are mandatory for short options too.
   (write-string *help-from-h* stream)
   (format stream "~%~?" *help-header* '("du")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "du (CL consutils) ~a~%~a
-Original coreutils version written by Torbjorn Granlund, David MacKenzie,
-Paul Eggert, and Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "du"
+                      "Torbjorn Granlund, David MacKenzie,
+Paul Eggert, and Jim Meyering"
+                      stream))
 
 (defun error-usage (control &rest args)
-  (let ((err *error-output*))
-    (format err "~a: " *program-name*)
-    (apply #'format err control args)
-    (format err "~%Try '~a --help' for more information.~%" *invocation-name*)
-    (finish-output err)
-    (sb-ext:exit :code 1 :abort t)))
+  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
 
 (defun %format-valid-args (specs)
   "Return the list of valid arguments of SPECS, synonyms on one line."
@@ -152,16 +145,6 @@ Paul Eggert, and Jim Meyering.
     (with-output-to-string (out)
       (loop for group in (nreverse groups)
             do (format out "~%  - ~{'~a'~^, ~}" (nreverse (cdr group)))))))
-
-(defun %matching-specs (value specs)
-  "Return the entries of SPECS whose names begin with VALUE."
-  (declare (type cstring value)
-           (type list specs))
-  (remove-if-not (lambda (e)
-                   (let ((name (the cstring (car e))))
-                     (and (<= (length value) (length name))
-                          (string= value name :end2 (length value)))))
-                 specs))
 
 (defun %argmatch-fail (kind value option specs usage-p)
   "Exit, saying that VALUE is a KIND argument for OPTION."
@@ -176,16 +159,11 @@ Paul Eggert, and Jim Meyering.
   "Return what VALUE, which may be abbreviated, stands for in SPECS.
 
 OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
-  (with-cstrings (value)
-    (let ((exact (find-if (lambda (e) (string= value (the cstring (car e))))
-                          (the list specs)))
-          (matches (%matching-specs value specs)))
-      (cond (exact (cdr exact))
-            ((null matches)
-             (%argmatch-fail "invalid" value option specs usage-p))
-            ((cdr matches)
-             (%argmatch-fail "ambiguous" value option specs usage-p))
-            (t (cdr (first matches)))))))
+  (multiple-value-bind (meaning problem) (argmatch value specs)
+    (if problem
+        (%argmatch-fail (if (eq problem :invalid) "invalid" "ambiguous")
+                        value option specs usage-p)
+        meaning)))
 
 (defun %read-exclude-file (path config)
   (handler-case
@@ -336,13 +314,10 @@ Returns false if the value is bad but parsing should go on."
 
 (defun %reject-operands (operands)
   "Exit because OPERANDS were given along with --files0-from."
-  (format *error-output*
-          "~a: extra operand ~a~%~
-           file operands cannot be combined with --files0-from~%~
-           Try '~a --help' for more information.~%"
-          *program-name* (quote-arg (first operands)) *invocation-name*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code 1 :abort t))
+  (usage-fail *program-name* *invocation-name* 1
+              "extra operand ~a~%~
+               file operands cannot be combined with --files0-from"
+              (quote-arg (first operands))))
 
 (defun %scan-options (args config)
   "Apply the options in ARGS to CONFIG; return the operands and success."
@@ -377,10 +352,7 @@ Returns false if the value is bad but parsing should go on."
     (%default-block-size config)
     (multiple-value-bind (operands ok) (%scan-options args config)
       (unless ok
-        (format *error-output* "Try '~a --help' for more information.~%"
-                *invocation-name*)
-        (finish-output *error-output*)
-        (sb-ext:exit :code 1 :abort t))
+        (try-help-and-exit 1))
       (%check-summarize config)
       (%apply-inodes config)
       (%set-time-format config)

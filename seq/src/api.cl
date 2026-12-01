@@ -497,7 +497,7 @@ vector."
                 (when (and (zerop p1) (plusp prec)) (incf fw))
                 (max fw lw))))
            (c-fmt (or format-str (unless fixed-p "%g")))
-           (dp (if *locale-ok* (c-decimal-point) "."))
+           (dp (if *locale-ok* (decimal-point) "."))
            (out-buf (make-string-output-stream))
            (sep-bytes (string-bytes separator)))
       (declare (ignore sep-bytes))

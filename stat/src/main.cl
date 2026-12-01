@@ -28,9 +28,7 @@
   (%setlocale +lc-all+ "")
   (%tzset)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (stat-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:stat    (run config)))))
+    (with-help-and-version (stat-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

@@ -19,7 +19,6 @@
 (defpackage #:stdbuf.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:byte-string
    #:cstring
    #:errno
    #:cstr
@@ -31,7 +30,6 @@
    #:quote-arg
    #:with-c-argv
    #:%getenv
-   #:%readlink
    #:%execvp
    #:%write
    #:write-all
@@ -39,7 +37,13 @@
    #:string-bytes
    #:write-string-fd
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:dir-name
+   #:readlink-string
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:+ulong-max+)
   (:export
    #:parse-size
    #:dir-name

@@ -21,17 +21,22 @@
   (:use #:cl #:timeout.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
+   #:*invocation-name*
+   #:*usage-exit-code*
+   #:usage-failure
+   #:system-octets
+   #:write-all
    #:with-cli-args
-   #:quote-arg)
+   #:quote-arg
+   #:print-version-info
+   #:try-help-and-exit)
   (:import-from #:timeout.api
    #:cstr
    #:cstring
    #:with-cstrings
    #:%setlocale
    #:+lc-all+
-   #:*invocation-name*
    #:*program-name*
    #:diag
    #:diag-errno

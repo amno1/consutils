@@ -26,7 +26,8 @@
    #:needs-shell-quote-p
    #:quote-auto
    #:%geteuid
-   #:clear-errno)
+   #:clear-errno
+   #:%getpwuid)
   (:export
    #:current-user-name
    #:effective-uid

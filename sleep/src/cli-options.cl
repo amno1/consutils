@@ -48,19 +48,12 @@ With multiple arguments, pause for the sum of their values.
          output version information and exit
 ~%~?" *invocation-name* *invocation-name* *help-header* '("sleep")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "sleep (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering and Paul Eggert.
-" *version* *copyright-header*))
+  (print-version-info "sleep" "Jim Meyering and Paul Eggert" stream))
 
 (defun operand-failure (control &rest args)
-  (apply #'diag control args)
-  (format *error-output* "Try '~a --help' for more information.~%"
-          *invocation-name*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code +exit-failure+ :abort t))
+  (apply #'usage-fail *program-name* *invocation-name* +exit-failure+ control
+         args))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a SLEEP-CONFIG. Exits 1 on invalid usage."

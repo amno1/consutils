@@ -25,7 +25,8 @@
    #:with-cstrings
    #:strerror
    #:*program-name*
-   #:diag)
+   #:diag
+   #:+exit-failure+)
   (:export
    #:+exit-failure+
    #:classify-args))

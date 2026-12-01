@@ -42,7 +42,10 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:decimal-point
+   #:+lc-all+
+   #:+exit-failure+)
   (:export
    #:seq-operand
    #:make-seq-operand

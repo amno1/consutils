@@ -26,9 +26,7 @@
 
 (define-main ("arch")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (arch-config-action config)
-      (:help    (print-help)    0)
-      (:version (print-version) 0)
-      (:arch    (run config)))))
+    (with-help-and-version (arch-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

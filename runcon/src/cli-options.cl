@@ -71,19 +71,11 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* *invocation-name* *help-header* '("runcon")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "runcon (CL consutils) ~a~%~a
-Original coreutils version written by Russell Coker.
-" *version* *copyright-header*))
+  (print-version-info "runcon" "Russell Coker" stream))
 
 (defun operand-failure (msg)
-  (diag "~a" msg)
-  (format *error-output* "Try '~a --help' for more information.~%"
-          *invocation-name*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code +exit-canceled+ :abort t))
+  (usage-fail *program-name* *invocation-name* +exit-canceled+ "~a" msg))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a RUNCON-CONFIG. Exits 125 on error."

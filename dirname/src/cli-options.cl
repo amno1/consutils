@@ -59,12 +59,8 @@
           *program-name* *program-name* *program-name*
           *help-header* '("dirname")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "dirname (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie and Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "dirname" "David MacKenzie and Jim Meyering" stream))
 
 (defun print-help-and-quit (format-string &rest args)
   (apply #'usage-fail *program-name* *program-name* 1 format-string args))

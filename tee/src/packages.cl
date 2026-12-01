@@ -21,16 +21,17 @@
   (:use #:cl #:tee.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:*copyright-header*
    #:define-main
    #:usage-fail
    #:usage-failure
-   #:with-cli-args)
+   #:quote-arg
+   #:*invocation-name*
+   #:with-cli-args
+   #:print-version-info)
   (:import-from #:tee.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:+buffer-size+
    #:diag

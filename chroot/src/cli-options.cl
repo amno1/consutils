@@ -64,19 +64,12 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* *help-header* '("chroot")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "chroot (CL consutils) ~a~%~a
-Original coreutils version written by Roland McGrath.
-" *version* *copyright-header*))
+  (print-version-info "chroot" "Roland McGrath" stream))
 
 (defun missing-operand ()
-  (let ((err *error-output*))
-    (format err "~a: missing operand~%" *program-name*)
-    (format err "Try '~a --help' for more information.~%" *invocation-name*)
-    (finish-output err)
-    (sb-ext:exit :code +exit-canceled+ :abort t)))
+  (usage-fail *program-name* *invocation-name* +exit-canceled+
+              "missing operand"))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]).  Options stop at NEWROOT. Exits 125 on error."

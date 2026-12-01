@@ -42,12 +42,8 @@ the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *invocation-name* *invocation-name* *help-header* '("false")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "false (CL consutils) ~a~%~a
-Original coreutils version written by Jim Meyering.
-" *version* *copyright-header*))
+  (print-version-info "false" "Jim Meyering" stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a FALSE-CONFIG."

@@ -38,12 +38,8 @@ Call the unlink function to remove the specified FILE.
       --version  output version information and exit
 ~%~?" *invocation-name* *help-header* '("unlink")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "unlink (CL consutils) ~a~%~a
-Original coreutils version written by Michael Stone.
-" *version* *copyright-header*))
+  (print-version-info "unlink" "Michael Stone" stream))
 
 ;;; Option parser
 

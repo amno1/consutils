@@ -41,16 +41,7 @@
                   ~8@T--version  output version information and exit
 ~%~?" *help-header* '("yes")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "yes (CL consutils) ~a~%~a
-Original coreutils version written by David MacKenzie.
-" *version* *copyright-header*))
-
-(defun parse-cli-args (args)
-  "Parse ARGS (the list after argv[0]).  Returns (VALUES OPERANDS TERMINAL),
-where TERMINAL is :HELP, :VERSION or NIL."
-  (parse-standard-args args))
+  (print-version-info "yes" "David MacKenzie" stream))
 
 ;;; cli-options.cl ends here

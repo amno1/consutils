@@ -79,14 +79,11 @@ Exit status is 0 if EXPRESSION is neither null nor 0, 1 if EXPRESSION is null
 or 0, 2 if EXPRESSION is syntactically invalid, and 3 if an error occurred.
 ~%~?" *invocation-name* *invocation-name* *help-header* '("expr")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "expr (CL consutils) ~a~%~a
-Original coreutils version written by Mike Parker, James Youngman, and
-Paul Eggert.
-"
-          *version* *copyright-header*))
+  (print-version-info "expr"
+                      "Mike Parker, James Youngman, and
+Paul Eggert"
+                      stream))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into an EXPR-CONFIG.
@@ -108,10 +105,8 @@ Exits 2 on missing operand."
   (when (and args (string= (cstr (first args)) "--"))
     (setf args (rest args)))
   (when (null args)
-    (diag "missing operand")
-    (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                               *invocation-name*))
-    (sb-ext:exit :code +exit-invalid+ :abort t))
+    (usage-fail *program-name* *invocation-name* +exit-invalid+
+                "missing operand"))
   (make-expr-config :action :eval :tokens args))
 
 ;;; cli-options.cl ends here

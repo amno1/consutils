@@ -37,27 +37,7 @@
 (defun match-output-error (string)
   "The policy that STRING (a MODE or an abbreviation of one) selects.
    Returns (VALUES POLICY NIL) or (VALUES NIL :INVALID/:AMBIGUOUS)."
-  (with-cstrings (string)
-    (let ((exact (find-if (lambda (e)
-                            (string= string (the cstring (car e))))
-                          (the list *output-errors*))))
-      (if exact
-          (values (cdr exact) nil)
-          (let ((candidates (remove-if-not
-                             (lambda (entry)
-                               (let ((full (the cstring (car entry))))
-                                 (and (<= (length string) (length full))
-                                      (string= string full
-                                               :end2 (length string)))))
-                             *output-errors*)))
-            (cond ((null candidates) (values nil :invalid))
-                  ((cdr candidates)
-                   (if (every (lambda (c)
-                                (eq (cdr c) (cdr (first candidates))))
-                              candidates)
-                       (values (cdr (first candidates)) nil)
-                       (values nil :ambiguous)))
-                  (t (values (cdr (first candidates)) nil))))))))
+  (argmatch string *output-errors*))
 
 (defun reportable-error-p (errno policy)
   (declare (type errno errno))

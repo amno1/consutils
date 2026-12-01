@@ -24,11 +24,8 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +exit-failure+ 1)
 
 (defconstant +unix-to-universal+ 2208988800)
-(defconstant +lc-time+ 2)
-(defconstant +lc-all+ 6)
 
 (defvar *invocation-name* "pinky"
   "argv[0] as typed, which getopt-style diagnostics and usage use.")

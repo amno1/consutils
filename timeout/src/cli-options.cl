@@ -89,27 +89,11 @@ Exit status:
   -    the exit status of COMMAND otherwise
 ~%~?" *invocation-name* *help-header* '("timeout")))
 
-(defparameter *version* "0.1.0")
-
 (defun print-version (&optional (stream *standard-output*))
-  (format stream "timeout (CL consutils) ~a~%~a
-Original coreutils version written by Padraig Brady.
-"
-          *version* *copyright-header*))
+  (print-version-info "timeout" "Padraig Brady" stream))
 
 (defun %try-help ()
-  (write-string-fd 2 (format nil "Try '~a --help' for more information.~%"
-                             *invocation-name*))
-  (sb-ext:exit :code +exit-canceled+ :abort t))
-
-(defun getopt-failure (control &rest args)
-  (let ((msg (with-output-to-string (out)
-               (write-string *invocation-name* out)
-               (write-string ": " out)
-               (apply #'format out control args)
-               (write-char #\Newline out))))
-    (write-string-fd 2 msg))
-  (%try-help))
+  (try-help-and-exit +exit-canceled+))
 
 (defun %parse-duration-or-fail (str)
   (let ((d (parse-duration str)))
@@ -122,11 +106,13 @@ Original coreutils version written by Padraig Brady.
   (declare (type list args))
   "Parse ARGS (without argv[0]) into
  TIMEOUT-CONFIG matching getopt_long(..., \"+fk:ps:v\")."
-  (let* ((config (make-timeout-config))
+  (let* ((*usage-exit-code* +exit-canceled+)
+         (config (make-timeout-config))
          (rest-args
            (with-cli-args (args :long *long-options*
                                 :short "+fk:ps:v"
-                                :fail #'getopt-failure
+                                :fail #'usage-failure
+                                :diag-long-arg-p t
                                 :value value)
              ((#\f :foreground)
               (setf (timeout-config-foreground-p config) t))

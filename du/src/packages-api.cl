@@ -23,7 +23,7 @@
    #:system-octets
    #:system-string
    #:name-external-format
-   #:%default-quoting-style
+   #:default-quoting-style
    #:cstring
    #:errno
    #:cstr
@@ -51,7 +51,11 @@
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit)
+   #:maybe-exit
+   #:argmatch
+   #:u64
+   #:s64
+   #:+lc-all+)
   (:export
    #:quote-string
    #:*quoting-styles*
