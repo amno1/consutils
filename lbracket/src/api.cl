@@ -32,89 +32,29 @@
 
 ;;; Stat helpers & file predicates
 
-(deftype stat-buf () `(simple-array (unsigned-byte 8)
-                                    (,+sizeof-stat+)))
-
-(declaim (inline %stat-buf %call-stat
-                 %st-dev %st-ino %st-mode %st-uid %st-gid %st-size
-                 %st-asec %st-ansec %st-msec %st-mnsec
-                 %timespec-cmp %get-mtime %same-file-p
-                 %file-type-p %mode-bit-p %access-ok-p
-                 %same-owner-p %same-group-p %modified-since-read-p
-                 %nonempty-file-p %valid-unary-char-p)
-         (ftype (function () (values stat-buf)) %stat-buf)
-         (ftype (function (cstring stat-buf &optional boolean) (values boolean))
-                %call-stat)
-         (ftype (function (stat-buf) (values (unsigned-byte 64))) %st-dev
-                %st-ino)
-         (ftype (function (stat-buf) (values (unsigned-byte 32))) %st-mode
-                %st-uid %st-gid)
-         (ftype (function (stat-buf) (values (signed-byte 64)))
-                %st-size %st-asec %st-ansec %st-msec %st-mnsec)
-         (ftype (function (cstring stat-buf)
-                          (values (signed-byte 64) (signed-byte 64) boolean))
+(declaim (inline %valid-unary-char-p %timespec-cmp %file-type-p %mode-bit-p)
+         (ftype (function ((signed-byte 64) (signed-byte 64)
+                           (signed-byte 64) (signed-byte 64))
+                          (values (integer -1 1) &optional))
+                %timespec-cmp)
+         (ftype (function (cstring)
+                          (values (signed-byte 64) (signed-byte 64)
+                                  &optional))
                 %get-mtime)
-         (ftype (function (cstring stat-buf (unsigned-byte 32) &optional
-                                   boolean) (values boolean))
+         (ftype (function (cstring cstring) (values boolean &optional))
+                %same-file-p)
+         (ftype (function (cstring (unsigned-byte 32) &optional boolean)
+                          (values boolean &optional))
                 %file-type-p)
-         (ftype
-          (function (cstring stat-buf (unsigned-byte 32)) (values boolean))
-          %mode-bit-p)
-         (ftype (function (cstring (signed-byte 32)) (values boolean))
-                %access-ok-p))
-
-(defun %stat-buf ()
-  (make-array +sizeof-stat+ :element-type '(unsigned-byte 8)
-              :initial-element 0))
-
-(defun %call-stat (path buf &optional (follow-p t))
-  (declare (type cstring path)
-           (type stat-buf buf))
-  (sb-sys:with-pinned-objects (buf)
-    (clear-errno)
-    (let ((sap (sb-sys:vector-sap buf)))
-      (= (if follow-p (%stat path sap) (%lstat path sap)) 0))))
-
-(defun %st-mode (b)
-  (declare (type stat-buf b))
-  (sb-sys:with-pinned-objects (b) (sb-sys:sap-ref-32 (sb-sys:vector-sap b) 24)))
-(defun %st-uid (b)
-  (declare (type stat-buf b))
-  (sb-sys:with-pinned-objects (b) (sb-sys:sap-ref-32 (sb-sys:vector-sap b) 28)))
-(defun %st-gid (b)
-  (declare (type stat-buf b))
-  (sb-sys:with-pinned-objects (b) (sb-sys:sap-ref-32 (sb-sys:vector-sap b) 32)))
-
-;; 64-bit stat(2) fields exceed fixnum width when compiled out-of-line.
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defun %st-dev (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:sap-ref-64 (sb-sys:vector-sap b) 0)))
-  (defun %st-ino (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:sap-ref-64 (sb-sys:vector-sap b) 8)))
-  (defun %st-size (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap b) 48)))
-  (defun %st-asec (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap b) 72)))
-  (defun %st-ansec (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap b) 80)))
-  (defun %st-msec (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap b) 88)))
-  (defun %st-mnsec (b)
-    (declare (type stat-buf b))
-    (sb-sys:with-pinned-objects (b)
-      (sb-sys:signed-sap-ref-64 (sb-sys:vector-sap b) 96))))
+         (ftype (function (cstring (unsigned-byte 32))
+                          (values boolean &optional))
+                %mode-bit-p)
+         (ftype (function (cstring (signed-byte 32))
+                          (values boolean &optional))
+                %access-ok-p)
+         (ftype (function (cstring) (values boolean &optional))
+                %exists-p %same-owner-p %same-group-p
+                %modified-since-read-p %nonempty-file-p))
 
 (defun %timespec-cmp (s1 n1 s2 n2)
   (declare (type (signed-byte 64) s1 n1 s2 n2))
@@ -124,61 +64,94 @@
         ((> n1 n2) 1)
         (t 0)))
 
-(defun %get-mtime (path buf)
-  (if (%call-stat path buf)
-      (values (%st-msec buf) (%st-mnsec buf) t)
-      (values (- (ash 1 63)) -1 nil)))
+(defun %get-mtime (path)
+  "Return when PATH was last changed, or a time before any if it is not there."
+  (declare (type cstring path))
+  ;; The seconds are a signed word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (seconds nanoseconds)
+      (with-file-status (status path)
+        (values (st-mtime-sec status) (st-mtime-nsec status)))
+    (if seconds
+        (values seconds nanoseconds)
+        (values (- (ash 1 63)) -1))))
 
-(defun %same-file-p (p1 p2 b1 b2)
-  (and (%call-stat p1 b1)
-       (%call-stat p2 b2)
-       (= (%st-ino b1) (%st-ino b2))
-       (= (%st-dev b1) (%st-dev b2))))
+(defun %same-file-p (p1 p2)
+  (declare (type cstring p1 p2))
+  ;; Device and inode numbers are unsigned words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (with-file-status (first-status p1)
+         (with-file-status (second-status p2)
+           (and (= (st-ino first-status) (st-ino second-status))
+                (= (st-dev first-status) (st-dev second-status)))))
+       t))
 
-(defun %file-type-p (path buf ftype &optional (follow-p t))
-  (declare (type (unsigned-byte 32) ftype))
-  (and (%call-stat path buf follow-p)
-       (= (logand (%st-mode buf) +s-ifmt+) ftype)))
+(defun %exists-p (path)
+  (declare (type cstring path))
+  (with-file-status (status path)
+    t))
 
-(defun %mode-bit-p (path buf bit)
-  (declare (type (unsigned-byte 32) bit))
-  (and (%call-stat path buf)
-       (plusp (logand (%st-mode buf) bit))))
+(defun %file-type-p (path type &optional (follow-p t))
+  (declare (type cstring path)
+           (type (unsigned-byte 32) type))
+  (and (with-file-status (status path follow-p)
+         (= (logand (st-mode status) +s-ifmt+) type))
+       t))
+
+(defun %mode-bit-p (path bit)
+  (declare (type cstring path)
+           (type (unsigned-byte 32) bit))
+  (and (with-file-status (status path)
+         (plusp (logand (st-mode status) bit)))
+       t))
 
 (defun %access-ok-p (path mode)
   (declare (type (signed-byte 32) mode))
   (clear-errno)
   (= (%euidaccess path mode) 0))
 
-(defun %same-owner-p (path buf)
-  (when (%call-stat path buf)
-    (clear-errno)
-    (let ((euid (%geteuid))
-          (err (errno)))
-      (and (not (and (= euid #xffffffff) (not (zerop err))))
-           (= euid (%st-uid buf))))))
+(defun %same-owner-p (path)
+  (declare (type cstring path))
+  (and (with-file-status (status path)
+         (clear-errno)
+         (let ((euid (%geteuid))
+               (err (errno)))
+           (and (not (and (= euid #xffffffff) (not (zerop err))))
+                (= euid (st-uid status)))))
+       t))
 
-(defun %same-group-p (path buf)
-  (when (%call-stat path buf)
-    (= (sb-posix:getegid) (%st-gid buf))))
+(defun %same-group-p (path)
+  (declare (type cstring path))
+  ;; sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (with-file-status (status path)
+         (= (sb-posix:getegid) (st-gid status)))
+       t))
 
-(defun %modified-since-read-p (path buf)
-  (when (%call-stat path buf)
-    (> (%timespec-cmp (%st-msec buf) (%st-mnsec buf)
-                      (%st-asec buf) (%st-ansec buf))
-       0)))
+(defun %modified-since-read-p (path)
+  (declare (type cstring path))
+  ;; Times are signed words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (with-file-status (status path)
+         (> (%timespec-cmp (st-mtime-sec status) (st-mtime-nsec status)
+                           (st-atime-sec status) (st-atime-nsec status))
+            0))
+       t))
 
-(defun %nonempty-file-p (path buf)
-  (and (%call-stat path buf)
-       (> (%st-size buf) 0)))
+(defun %nonempty-file-p (path)
+  (declare (type cstring path))
+  (and (with-file-status (status path)
+         (> (st-size status) 0))
+       t))
 
 (defun %valid-unary-char-p (c)
   (declare (type character c))
   (case c
-    ((#\e #\r #\w #\x #\N #\O #\G #\f #\d #\s #\S #\c #\b #\p #\L #\h #\u #\g
-          #\k #\t #\n #\z) t)))
+    ((#\e #\r #\w #\x #\N #\O #\G #\f #\d #\s #\S #\c #\b #\p #\L #\h
+          #\u #\g #\k #\t #\n #\z)
+     t)))
 
-
+
 ;;; Integer & operator parsing
 
 (defun %find-int (string)
@@ -224,12 +197,10 @@ integer."
 ;;; Recursive-descent POSIX test evaluator (mirroring test.c statefully)
 
 (defstruct (test-state (:copier nil)
-                       (:constructor %make-test-state (args argc b1 b2)))
+                       (:constructor %make-test-state (args argc)))
   (args #() :type simple-vector :read-only t)
   (argc 0 :type fixnum :read-only t)
-  (pos 0 :type fixnum)
-  (b1 (%stat-buf) :type stat-buf :read-only t)
-  (b2 (%stat-buf) :type stat-buf :read-only t))
+  (pos 0 :type fixnum))
 
 (declaim (inline %arg %beyond %advance %unary-advance %one-argument
                  %eval-int-cmp %eval-unary-flag %unary-operator
@@ -280,27 +251,27 @@ integer."
     (:lt (< l r))
     (:ne (/= l r))))
 
-(defun %eval-unary-flag (c path buf)
+(defun %eval-unary-flag (c path)
   (declare (type character c)
-           (type cstring path)
-           (type stat-buf buf))
-  (let ((amode (case c (#\r +r-ok+) (#\w +w-ok+) (#\x +x-ok+))))
+           (type cstring path))
+  (let ((amode (case c
+                 (#\r sb-posix:r-ok) (#\w sb-posix:w-ok) (#\x sb-posix:x-ok))))
     (when amode (return-from %eval-unary-flag (%access-ok-p path amode))))
   (let ((ftype (case c
                  (#\f +s-ifreg+) (#\d +s-ifdir+) (#\S +s-ifsock+)
                  (#\c +s-ifchr+) (#\b +s-ifblk+) (#\p +s-ififo+))))
-    (when ftype (return-from %eval-unary-flag (%file-type-p path buf ftype))))
+    (when ftype (return-from %eval-unary-flag (%file-type-p path ftype))))
   (let ((mbit (case c (#\u +s-isuid+) (#\g +s-isgid+) (#\k +s-isvtx+))))
-    (when mbit (return-from %eval-unary-flag (%mode-bit-p path buf mbit))))
+    (when mbit (return-from %eval-unary-flag (%mode-bit-p path mbit))))
   (case c
-    (#\e (%call-stat path buf))
-    ((#\L #\h) (%file-type-p path buf +s-iflnk+ nil))
-    (#\N (%modified-since-read-p path buf))
-    (#\O (%same-owner-p path buf))
-    (#\G (%same-group-p path buf))
-    (#\s (%nonempty-file-p path buf))
+    (#\e (%exists-p path))
+    ((#\L #\h) (%file-type-p path +s-iflnk+ nil))
+    (#\N (%modified-since-read-p path))
+    (#\O (%same-owner-p path))
+    (#\G (%same-group-p path))
+    (#\s (%nonempty-file-p path))
     (#\t (let ((fd (%find-int path)))
-           (and (<= 0 fd +int-max+) (not (zerop (%isatty fd))))))
+           (and (<= 0 fd +int-max+) (isatty-p fd))))
     (#\n (plusp (length path)))
     (#\z (zerop (length path)))))
 
@@ -310,7 +281,7 @@ integer."
     (unless (%valid-unary-char-p c)
       (%syntax-error "~a: unary operator expected" (quote-arg (%arg st pos))))
     (%unary-advance st)
-    (%eval-unary-flag c (%arg st (1- (test-state-pos st))) (test-state-b1 st))))
+    (%eval-unary-flag c (%arg st (1- (test-state-pos st))))))
 
 (defun %eval-binary-op (st l-is-l bop)
   (when l-is-l (%advance st nil))
@@ -330,18 +301,20 @@ integer."
         ((:nt :ot)
          (when (or l-is-l r-is-l)
            (%syntax-error "~a does not accept -l" (%arg st op)))
-         (multiple-value-bind (s1 n1) (%get-mtime left (test-state-b1 st))
-           (multiple-value-bind (s2 n2) (%get-mtime right (test-state-b2 st))
+         (multiple-value-bind (s1 n1) (%get-mtime left)
+           (multiple-value-bind (s2 n2) (%get-mtime right)
              (let ((cmp (%timespec-cmp s1 n1 s2 n2)))
                (if (eq bop :ot) (< cmp 0) (> cmp 0))))))
         (:ef
          (when (or l-is-l r-is-l)
            (%syntax-error "-ef does not accept -l"))
-         (%same-file-p left right (test-state-b1 st) (test-state-b2 st)))
+         (%same-file-p left right))
+        ;; Strings are compared with the word after the operator, which may
+        ;; be "-l" itself, as test.c does.
         ((:eq-str :ne-str)
-         (eq (string= left right) (eq bop :eq-str)))
+         (eq (string= left (%arg st (1+ op))) (eq bop :eq-str)))
         ((:gt-str :lt-str)
-         (let ((cmp (%strcoll left right)))
+         (let ((cmp (%strcoll left (%arg st (1+ op)))))
            (if (eq bop :lt-str) (< cmp 0) (> cmp 0))))))))
 
 (defun %two-arguments (st)
@@ -370,8 +343,7 @@ integer."
        (%advance st nil)
        (prog1 (%one-argument st)
          (%advance st nil)))
-      ((or (string= tok2 "-a") (string= tok2 "-o")
-           (string= tok2 ">") (string= tok2 "<"))
+      ((or (string= tok2 "-a") (string= tok2 "-o"))
        (%expr st))
       (t
        (%syntax-error "~a: binary operator expected" (quote-arg tok2))))))
@@ -409,16 +381,20 @@ integer."
       (when (>= pos argc)
         (%beyond st))
       (let* ((tok (%arg st pos))
+             (open-p (string= tok "("))
+             ;; The operator after "-l STRING", or after one word.
+             (after-length (and (not open-p)
+                                (<= 4 (- argc pos))
+                                (string= tok "-l")
+                                (%binop (%arg st (+ pos 2)))))
+             (next (and (not open-p)
+                        (not after-length)
+                        (<= 3 (- argc pos))
+                        (%binop (%arg st (1+ pos)))))
              (val (cond
-                    ((string= tok "(")
-                     (%eval-paren-expr st))
-                    ((and (<= 4 (- argc pos))
-                          (string= tok "-l")
-                          (%binop (%arg st (+ pos 2))))
-                     (%eval-binary-op st t (%binop (%arg st (+ pos 2)))))
-                    ((and (<= 3 (- argc pos))
-                          (%binop (%arg st (1+ pos))))
-                     (%eval-binary-op st nil (%binop (%arg st (1+ pos)))))
+                    (open-p (%eval-paren-expr st))
+                    (after-length (%eval-binary-op st t after-length))
+                    (next (%eval-binary-op st nil next))
                     ((and (= (length tok) 2)
                           (char= (char tok 0) #\-)
                           (char/= (char tok 1) #\a)
@@ -478,11 +454,16 @@ integer."
 (defun eval-test-args (args-vec)
   "Evaluate ARGS-VEC (without argv[0] and without trailing ']' in '[' mode).
 Returns T (exit 0) or NIL (exit 1); exits 2 on syntax errors."
-  (let* ((args (map 'simple-vector #'cstr args-vec))
+  ;; The arguments of a library caller may be of any kind of string.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((args (if (and (simple-vector-p args-vec)
+                        (every (lambda (a) (typep a 'cstring)) args-vec))
+                   args-vec
+                   (map 'simple-vector #'cstr args-vec)))
          (argc (length args)))
     (when (zerop argc)
       (return-from eval-test-args nil))
-    (let* ((st (%make-test-state args argc (%stat-buf) (%stat-buf)))
+    (let* ((st (%make-test-state args argc))
            (res (%posixtest st argc)))
       (when (/= (test-state-pos st) argc)
         (%syntax-error "extra argument ~a"

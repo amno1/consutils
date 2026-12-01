@@ -24,7 +24,7 @@
 (in-package :uname)
 
 (declaim (optimize (speed 3) (safety 1)))
-
+;; TODO: do we need this detect-mode? Isn't it the same as initialize-program-name?
 (defun detect-mode (argv0)
   (declare (type (or null string) argv0))
   (let ((base (if (and argv0 (plusp (length argv0)))

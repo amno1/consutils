@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "sb-bsd-sockets" "consutils-common" "consutils-utmp")
+  :depends-on ("sb-posix" "consutils-common" "consutils-utmp")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -34,7 +34,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:pinky/api "sb-posix" "sb-bsd-sockets" "consutils-common")
+  :depends-on (:pinky/api "sb-posix" "consutils-common")
   :build-operation program-op
   :build-pathname "../bin/pinky"
   :entry-point "pinky::main"

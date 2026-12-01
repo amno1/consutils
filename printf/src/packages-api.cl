@@ -34,12 +34,17 @@
    #:locale-numeric
    #:group-digits
    #:%setlocale
-   #:quote-name
+   #:quote-string
+   #:name-external-format
+   #:out-repeat
+   #:diag-errno
+   #:+int-max+
+   #:+long-max+
+   #:+ulong-max+
    #:quote-arg
    #:*program-name*
    #:diag
    #:*out-stream*
-   #:out-buffer
    #:*out*
    #:out-byte
    #:out-octets

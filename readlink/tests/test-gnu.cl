@@ -101,6 +101,8 @@
         (let ((targets '("regfile" "subdir" "link1" "link_sub" "link_abs" "link_chain"
                          "dangling" "dangling_sub" "loop" "loop_a" "nonexistent"
                          "space file" "link space" "regfile/" "subdir/" "dangling/"
+                         ;; Names under what is no directory, or in a loop
+                         "regfile/x" "regfile/x/y/.." "loop/x" "loop_a/x/y"
                          "nonexistent/" "subdir/../regfile" "./link1" "." ".." "/" "///"))
               (flags '(() ("-f") ("-e") ("-m") ("-n") ("-z") ("-v") ("-q") ("-s")
                        ("-fn") ("-fz") ("-fv") ("-en") ("-ez") ("-ev") ("-mn") ("-mz") ("-mv")
@@ -124,6 +126,10 @@
             (dolist (mf multi-flags)
               (check-rl (append mf ms) :cwd tmpdir
                         :label (format nil "multi ~s" ms)))))
+
+        (check-rl '("--bogus=1") :cwd tmpdir :label "unknown with value")
+        (check-rl '("-s" "-n" "link1" "link1") :cwd tmpdir
+                  :label "quiet -n warning")
 
         ;; Permuted options
         (check-rl '("link1" "-f") :cwd tmpdir :label "permuted -f")

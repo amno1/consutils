@@ -74,10 +74,6 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "seq" "Ulrich Drepper" stream))
 
-(defun operand-failure (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* +exit-failure+ control
-         args))
-
 (defun %negative-number-arg-p (arg)
   (with-cstrings (arg)
     (and (>= (length arg) 2)
@@ -86,14 +82,15 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
            (or (char= c1 #\.) (c-isdigit-p c1))))))
 
 (defun parse-cli-args (args)
-  (declare (type list args))
   "Parse ARGS (without argv[0]) into a SEQ-CONFIG. Exits 1 on invalid usage."
+  (declare (type list args))
   (let* ((config (make-seq-config))
          (operands
            (with-cli-args (args :long *long-options*
                                 :short "+f:s:w"
                                 :prefix *invocation-name*
                                 :exit-code +exit-failure+
+                                :diag-long-arg-p t
                                 :before-arg (lambda (arg)
                                               (when (%negative-number-arg-p arg)
                                                 :stop))
@@ -107,15 +104,16 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
                        (return-from parse-cli-args config)))))
     (let ((n (length operands)))
       (when (< n 1)
-        (operand-failure "missing operand"))
+        (program-usage-failure "missing operand"))
       (when (> n 3)
-        (operand-failure "extra operand ~a" (quote-arg (fourth operands)))))
+        (program-usage-failure "extra operand ~a"
+                               (quote-arg (fourth operands)))))
     (when (seq-config-format-str config)
       (setf (seq-config-format-str config)
             (validate-format (seq-config-format-str config))))
     (when (and (seq-config-format-str config)
                (seq-config-equal-width-p config))
-      (operand-failure
+      (program-usage-failure
        "format string may not be specified when printing equal width strings"))
     (setf (seq-config-operands config) operands)
     config))

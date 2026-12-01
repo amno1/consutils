@@ -24,29 +24,43 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defun %print-niceness ()
+  "Print the current niceness; return the exit status."
+  ;; The values are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (n err) (get-niceness)
+    (cond
+      (err (diag-errno err "cannot get niceness") +exit-canceled+)
+      (t (setf (fill-pointer *out*) 0)
+         (out-octets (string-bytes (write-to-string n :base 10 :radix nil)))
+         (out-byte 10)
+         (let ((werr (flush-output-buffer)))
+           (cond (werr (diag-errno werr "write error") +exit-canceled+)
+                 (t 0)))))))
+
+(defun %adjust (adjustment)
+  "Change the niceness by ADJUSTMENT; return false if nice cannot go on."
+  ;; The adjustment is an integer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (err reading-p) (adjust-niceness adjustment)
+    (cond
+      ((null err) t)
+      (reading-p (diag-errno err "cannot get niceness") nil)
+      ;; A process without the privilege runs the command all the same.
+      (t (not (or (diag-errno err "cannot set niceness")
+                  (not (or (= err sb-posix:eacces)
+                           (= err sb-posix:eperm)))))))))
+
 (defun run (config)
   "Print current niceness or adjust niceness and exec COMMAND."
   (let ((cmd (nice-config-command config)))
-    (when (null cmd)
-      (multiple-value-bind (n err) (get-niceness)
-        (when err
-          (diag-errno err "cannot get niceness")
-          (return-from run +exit-canceled+))
-        (let ((werr (write-string-fd 1 (format nil "~d~%" n))))
-          (when werr
-            (diag-errno werr "write error")
-            (return-from run +exit-canceled+)))
-        (return-from run 0)))
-    (let ((nerr (adjust-niceness (nice-config-adjustment config))))
-      (when nerr
-        (let ((werr (diag-errno nerr "cannot set niceness")))
-          (when (or werr (not (or (= nerr sb-posix:eacces)
-                                  (= nerr sb-posix:eperm))))
-            (return-from run +exit-canceled+)))))
-    (let ((err (exec-command cmd)))
-      (diag-errno err "~a" (quote-arg (first cmd)))
-      (if (= err sb-posix:enoent)
-          +exit-enoent+
-          +exit-cannot-invoke+))))
+    (cond
+      ((null cmd) (%print-niceness))
+      ((not (%adjust (nice-config-adjustment config))) +exit-canceled+)
+      (t (let ((err (exec-command cmd)))
+           (diag-errno err "~a" (quote-arg (first cmd)))
+           (if (= err sb-posix:enoent)
+               +exit-enoent+
+               +exit-cannot-invoke+))))))
 
 ;;; driver.cl ends here

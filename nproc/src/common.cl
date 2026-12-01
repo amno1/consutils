@@ -16,7 +16,7 @@
 
 ;;; Commentary:
 
-;;; The libc calls nproc needs, output and diagnostics.
+;;; The sysconf name of the installed processors.
 
 ;;; Code:
 
@@ -24,22 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "nproc"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(declaim (inline %sched-getaffinity))
-(sb-alien:define-alien-routine ("sched_getaffinity" %sched-getaffinity)
-    sb-alien:int
-  (pid sb-alien:int)
-  (size sb-alien:unsigned-long)
-  (mask sb-sys:system-area-pointer))
-
-(declaim (inline %sched-getscheduler))
-(sb-alien:define-alien-routine ("sched_getscheduler" %sched-getscheduler)
-    sb-alien:int
-  (pid sb-alien:int))
-
 (defconstant +sc-nprocessors-conf+ 83)
-(defconstant +sc-nprocessors-onln+ 84)
 
 ;;; common.cl ends here

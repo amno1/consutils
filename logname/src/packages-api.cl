@@ -24,7 +24,7 @@
    #:cstr
    #:with-cstrings
    #:strerror
-   #:%write
+   #:%getlogin
    #:write-all
    #:*program-name*
    #:diag)

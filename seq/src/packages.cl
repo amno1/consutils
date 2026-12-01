@@ -23,9 +23,10 @@
    #:*help-header*
    #:define-main
    #:with-cli-args
+   #:*invocation-name*
+   #:program-usage-failure
    #:quote-arg
    #:print-version-info
-   #:usage-fail
    #:with-help-and-version)
   (:import-from #:seq.api
    #:cstr
@@ -33,13 +34,11 @@
    #:with-cstrings
    #:c-isdigit-p
    #:%setlocale
-   #:*invocation-name*
    #:*locale-ok*
    #:*program-name*
    #:+exit-failure+
    #:+lc-all+
-   #:diag
-   #:write-string-fd)
+   #:diag)
   (:export
    #:seq-operand
    #:make-seq-operand

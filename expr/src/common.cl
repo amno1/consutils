@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (setlocale, strcoll, mbrtowc, glibc BRE regex, write),
-;;; exit codes, raw octet I/O helpers, diagnostics, and quoting for expr.
+;;; Exit statuses, multibyte and regular expression bindings of expr.
 
 ;;; Code:
 
@@ -50,11 +49,6 @@
     (n sb-alien:unsigned-long)
     (ps sb-sys:system-area-pointer)))
 
-(declaim (inline %strcoll))
-(sb-alien:define-alien-routine ("strcoll" %strcoll) sb-alien:int
-  (s1 sb-sys:system-area-pointer)
-  (s2 sb-sys:system-area-pointer))
-
 (sb-alien:define-alien-variable ("re_syntax_options" %re-syntax-options)
     sb-alien:unsigned-long)
 
@@ -79,18 +73,16 @@
   (buffer sb-sys:system-area-pointer))
 
 (defmacro with-c-bytes ((sap-var len-var string) &body body)
-  "Pin a NUL-terminated copy of byte-string STRING and bind SAP-VAR
-and LEN-VAR."
+  "Pin a NUL-terminated copy of the bytes of STRING and bind SAP-VAR to it and
+LEN-VAR to their count."
   (let ((vec (gensym "VEC"))
-        (s (gensym "STR"))
-        (n (gensym "LEN"))
-        (i (gensym "I")))
-    `(let* ((,s ,string)
-            (,n (length ,s))
+        (octets (gensym "OCTETS"))
+        (n (gensym "LEN")))
+    `(let* ((,octets (system-octets ,string))
+            (,n (length ,octets))
             (,vec (make-array (1+ ,n) :element-type '(unsigned-byte 8)
                                       :initial-element 0)))
-       (dotimes (,i ,n)
-         (setf (aref ,vec ,i) (ldb (byte 8 0) (char-code (char ,s ,i)))))
+       (replace ,vec ,octets)
        (sb-sys:with-pinned-objects (,vec)
          (let ((,sap-var (sb-sys:vector-sap ,vec))
                (,len-var ,n))

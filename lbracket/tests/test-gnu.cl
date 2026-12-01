@@ -152,6 +152,10 @@
                   '("-l" "abc" "-eq" "2")
                   '("-l" "abc" "=" "abc")
                   '("-l" "abc" "=" "3")
+                  ;; A string operator compares with the word after it
+                  '("abc" "=" "-l" "abc")
+                  '("x" "!=" "-l" "x")
+                  '("a" "<" "-l" "b")
                   '("5" "-gt" "5")
                   '("5" "-gt" "4")
                   '("4" "-gt" "5")

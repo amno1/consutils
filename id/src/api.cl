@@ -38,19 +38,13 @@
                           boolean (or null errno)))
         lookup-user-spec))
 
-(declaim (inline user-name group-name %pwnam-spec %pwuid-spec))
+(declaim (inline user-name %pwnam-spec %pwuid-spec))
 
 (defun user-name (uid)
   "Return (VALUES NAME ERRNO) for UID."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (pw err) (lookup-pwuid uid)
     (values (and pw (sb-posix:passwd-name pw)) err)))
-
-(defun group-name (gid)
-  "Return (VALUES NAME ERRNO) for GID."
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (gr err) (lookup-grgid gid)
-    (values (and gr (sb-posix:group-name gr)) err)))
 
 (defun %decimal-uid (string)
   "STRING as a decimal user number (xstrtoul base 10), or NIL."

@@ -33,8 +33,6 @@
 (defconstant +nl-date-fmt+ #x2006c)
 
 (defconstant +sizeof-timespec+ 16)
-(defconstant +sizeof-tm+ 56)
-(defconstant +sizeof-stat+ 144)
 
 (declaim (inline %clock-gettime))
 (sb-alien:define-alien-routine ("clock_gettime" %clock-gettime) sb-alien:int

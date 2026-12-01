@@ -22,10 +22,14 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:system-octets
-   #:default-quoting-style
+   #:listing-quoting-style
    #:define-main
    #:byte-string
    #:usage-fail
+   #:*invocation-name*
+   #:*usage-exit-code*
+   #:argmatch-message
+   #:quote-arg
    #:usage-failure
    #:with-cli-args
    #:print-version-info)
@@ -33,8 +37,6 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:%isatty
-   #:*invocation-name*
    #:*program-name*
    #:+exit-failure+
    #:+exit-trouble+

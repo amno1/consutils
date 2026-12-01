@@ -32,6 +32,13 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
+(defun same-inode-p (st1 st2)
+  "Return T iff ST1 and ST2 refer to the same device+inode."
+  ;; Device and inode numbers are boxed words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (= (sb-posix:stat-dev st1) (sb-posix:stat-dev st2))
+       (= (sb-posix:stat-ino st1) (sb-posix:stat-ino st2))))
+
 ;;; Logical validation
 
 (defun valid-logical-path-p (path)
@@ -68,92 +75,113 @@
 
 ;;; Robust walk (fallback when getcwd(2) fails)
 
-(defun %safe-dirent-ino (entry)
-  "Return the inode from ENTRY, or 0 if the platform doesn't populate d_ino."
-  (handler-case
-      (the (integer 0 #.most-positive-fixnum) (sb-posix:dirent-ino entry))
-    (error () 0)))
+;; Open a directory only to come back to it.
+(defconstant +o-path+ #+linux #x200000 #-linux 0)
+
+(defun %parent-path (height)
+  "Return the name of the directory HEIGHT levels up: \"..\", \"../..\", ..."
+  (declare (type (integer 1 100000) height))
+  (with-output-to-string (out)
+    (write-string ".." out)
+    (loop repeat (1- height)
+          do (write-string "/.." out))))
+
+(defmacro %or-fail ((control &rest args) &body body)
+  "Run BODY; if a system call fails there, signal an error saying CONTROL,
+formatted with ARGS, and the system's reason."
+  `(handler-case (progn ,@body)
+     (sb-posix:syscall-error (e)
+       (error "~a: ~a" (format nil ,control ,@args)
+              (strerror (sb-posix:syscall-errno e))))))
+
+(defun %matching-name (entry dot-sb use-lstat)
+  "Return the name of ENTRY if it is the directory of status DOT-SB.
+
+USE-LSTAT says that the inode numbers of the entries cannot be trusted, as
+the parent is on another device."
+  ;; SB-POSIX returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((name (cstr (sb-posix:dirent-name entry)))
+        (inode (sb-posix:dirent-ino entry)))
+    (unless (or (string= name ".") (string= name ".."))
+      (if (or use-lstat (zerop inode))
+          (let ((status (handler-case (sb-posix:lstat name)
+                          (sb-posix:syscall-error () nil))))
+            (and status
+                 (= (sb-posix:stat-ino status) (sb-posix:stat-ino dot-sb))
+                 (or (not use-lstat)
+                     (= (sb-posix:stat-dev status)
+                        (sb-posix:stat-dev dot-sb)))
+                 name))
+          (and (= inode (sb-posix:stat-ino dot-sb))
+               name)))))
+
+(defun %search-directory (dir dot-sb use-lstat)
+  "Return the name in DIR of the directory of status DOT-SB, or NIL."
+  ;; The directory and its entries are alien pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; READDIR signals a failure and returns a null pointer at the end.
+  (loop for entry = (sb-posix:readdir dir)
+        until (sb-alien:null-alien entry)
+        thereis (%matching-name entry dot-sb use-lstat)))
 
 (defun find-dir-entry (dot-sb height)
-  "Find the basename of the current directory within its parent and chdir
-   to the parent. DOT-SB is the stat of the current directory; HEIGHT is
-   the level above the original cwd (1 = immediate parent) used only for
-   diagnostics.
+  "Find the name of the current directory within its parent, and change to the
+parent. DOT-SB is the status of the current directory; HEIGHT is the level
+above where the walk began, for diagnostics.
 
-   Returns (VALUES BASENAME PARENT-STAT).
-
-   Mirrors pwd.c's find_dir_entry, including the cross-device `lstat`
-   fallback: when the child and parent live on different devices, `d_ino`
-   can't be trusted and every entry is stat'd and its `st_dev` verified."
-  ;; SB-POSIX:READDIR and friends take the DIR pointer as a boxed object.
+Returns (VALUES NAME PARENT-STATUS)."
+  ;; SB-POSIX returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((parent-path (make-parent-path height))
-         (dir (handler-case (sb-posix:opendir "..")
-                (error (e)
-                  (error "cannot open directory ~s: ~a" parent-path e)))))
+  (let ((dir (%or-fail ("cannot open directory ~a"
+                        (quote-arg (%parent-path height)))
+               (sb-posix:opendir ".."))))
     (unwind-protect
          (progn
-           (handler-case (sb-posix:chdir "..")
-             (error (e)
-               (error "failed to chdir to ~s: ~a" parent-path e)))
-           (let* ((parent-sb (handler-case (sb-posix:stat ".")
-                               (error (e)
-                                 (error "failed to stat ~s: ~a" parent-path
-                                        e))))
-                  (use-lstat (not (= (st-dev parent-sb)
-                                     (st-dev dot-sb))))
-                  (found nil))
-             (loop for entry = (sb-posix:readdir dir)
-                   while entry
-                   do (let ((name (cstr (sb-posix:dirent-name entry))))
-                        (unless (or (string= name ".")
-                                    (string= name ".."))
-                          (let* ((raw-ino (%safe-dirent-ino entry))
-                                 (need-lstat (or (zerop raw-ino) use-lstat))
-                                 (ent-sb (when need-lstat
-                                           (handler-case (sb-posix:lstat name)
-                                             (error () nil))))
-                                 (ino (cond (ent-sb           (st-ino ent-sb))
-                                            ((plusp raw-ino)  raw-ino)
-                                            (t                nil))))
-                            (when (and ino
-                                       (= ino (st-ino dot-sb))
-                                       (or (not use-lstat)
-                                           (and ent-sb
-                                                (= (st-dev ent-sb)
-                                                   (st-dev dot-sb)))))
-                              (setf found t)
-                              (return-from find-dir-entry
-                                (values name parent-sb)))))))
-             (unless found
-               (error "couldn't find directory entry in ~s with matching i-node"
-                      parent-path)))))
-      (handler-case (sb-posix:closedir dir) (error () nil))))
+           (%or-fail ("failed to chdir to ~a"
+                      (quote-arg (%parent-path height)))
+             (sb-posix:chdir ".."))
+           (let* ((parent (%or-fail ("failed to stat ~a"
+                                     (quote-arg (%parent-path height)))
+                            (sb-posix:stat ".")))
+                  (name (%or-fail ("reading directory ~a"
+                                   (quote-arg (%parent-path height)))
+                          (%search-directory
+                           dir dot-sb
+                           (/= (sb-posix:stat-dev parent)
+                               (sb-posix:stat-dev dot-sb))))))
+             (unless name
+               (error "couldn't find directory entry in ~a with matching ~
+                       i-node" (quote-arg (%parent-path height))))
+             (values name parent)))
+      (sb-posix:closedir dir))))
+
+(defun %walk-to-root ()
+  "Return the name of the current directory, leaving it at \"/\"."
+  ;; SB-POSIX returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((dot-sb (%or-fail ("failed to stat ~a" (quoteaf-arg "."))
+                  (sb-posix:stat ".")))
+        (root (%or-fail ("failed to get attributes of ~a" (quoteaf-arg "/"))
+                (sb-posix:stat "/")))
+        (names nil))
+    (loop for height of-type fixnum from 1
+          until (same-inode-p dot-sb root)
+          do (multiple-value-bind (name parent) (find-dir-entry dot-sb height)
+               (push name names)
+               (setf dot-sb parent)))
+    (if names
+        (format nil "~{/~a~}" names)
+        "/")))
 
 (defun robust-getcwd ()
   "Return the absolute path of \".\" by walking up to \"/\" matching inodes.
-   Chdir's to \"/\" as a side effect (mirrors pwd.c's main). Use only as a
-   fallback when getcwd(2) has failed."
-  (let ((names nil)
-        (dot-sb (handler-case (sb-posix:stat ".")
-                  (error (e)
-                    (error "failed to stat \".\": ~a" e))))
-        (root (handler-case (root-stat)
-                (error (e)
-                  (error "failed to get attributes of \"/\": ~a" e))))
-        (height 1))
-    (declare (type fixnum height))
-    (loop
-      (when (same-inode-p dot-sb root)
-        (return))
-      (multiple-value-bind (name parent-sb) (find-dir-entry dot-sb height)
-        (push name names)
-        (setf dot-sb parent-sb))
-      (incf height))
-    (if (null names)
-        "/"
-        (with-output-to-string (out)
-          (dolist (n names) (write-char #\/ out) (write-string n out))))))
+The working directory is the same afterwards. Use only when getcwd(2) fails."
+  (let ((origin (sb-posix:open "." +o-path+)))
+    (unwind-protect (%walk-to-root)
+      (sb-posix:fchdir origin)
+      (sb-posix:close origin))))
+
 
 
 ;;; Physical

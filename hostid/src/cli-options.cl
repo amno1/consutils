@@ -16,22 +16,13 @@
 
 ;;; Commentary:
 
-;;; Option parsing for hostid: only --help and --version are accepted;
-;;; any operand or other option exits with status 1.
+;;; The usage and version texts of hostid.
 
 ;;; Code:
 
 (in-package :hostid)
 
 (declaim (optimize (speed 3) (safety 1)))
-
-(defstruct (hostid-config (:copier nil))
-  (action :hostid :type (member :hostid :help :version)))
-
-(declaim (type list *long-options*))
-(defparameter *long-options*
-  '(("help" :help)
-    ("version" :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]
@@ -45,22 +36,5 @@ Print the numeric identifier (in hexadecimal) for the current host.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "hostid" "Jim Meyering" stream))
-
-(defun extra-operand (arg)
-  (usage-fail *program-name* *invocation-name* 1 "extra operand ~a"
-              (quote-arg arg)))
-
-(defun parse-cli-args (args)
-  "Parse ARGS (without argv[0])."
-  (let* ((config (make-hostid-config))
-         (operands
-           (with-cli-args (args :long *long-options* :prefix *invocation-name*)
-             (:help (setf (hostid-config-action config) :help)
-                    (return-from parse-cli-args config))
-             (:version (setf (hostid-config-action config) :version)
-                       (return-from parse-cli-args config)))))
-    (when operands
-      (extra-operand (first operands)))
-    config))
 
 ;;; cli-options.cl ends here

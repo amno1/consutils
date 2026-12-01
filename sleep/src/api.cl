@@ -25,46 +25,41 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (declaim (ftype (function (double-float) (values (or null errno) &optional))
-                xnanosleep))
+                xnanosleep)
+         (ftype (function () (values &optional)) %pause-while-interrupted))
+
+(defun %pause-while-interrupted ()
+  "Wait for signals for as long as pause(2) is merely interrupted."
+  (loop
+    ;; pause(2) only ever returns by failing.
+    (handler-case (sb-posix:pause)
+      (sb-posix:syscall-error (e)
+        (unless (= (the (signed-byte 32) (sb-posix:syscall-errno e))
+                   sb-posix:eintr)
+          (return (values)))))))
 
 (defun xnanosleep (seconds)
-  "Sleep for SECONDS (double-float >= 0), resuming across EINTR.
+  "Sleep for SECONDS, resuming across EINTR.
 Returns NIL on success or errno on clock failure."
+  ;; The SAP is boxed to pass it to the out-of-line binding.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-int:with-float-traps-masked (:overflow :underflow
                                    :invalid :divide-by-zero :inexact)
-    (when (<= 9223372036854775808.0d0 seconds)
-      (loop
-        ;; pause(2) only ever returns by failing.
-        (handler-case (sb-posix:pause)
-          (sb-posix:syscall-error (e)
-            (unless (= (the (signed-byte 32) (sb-posix:syscall-errno e))
-                       sb-posix:eintr)
-              (return))))))
-    (let* ((clamped (min seconds (float +time-t-max+ 0.0d0)))
-           (sec (truncate (the (double-float 0d0 9.3d18) clamped)))
-           (frac (- clamped (float sec 0.0d0)))
-           (ns (max 0 (ceiling (the (double-float -1d0 1d10)
-                                    (* frac 1000000000.0d0))))))
-      (declare (type (double-float 0d0 9.3d18) clamped)
-               (type (signed-byte 64) sec)
-               (type (integer 0 1000000001) ns))
-      (when (>= ns 1000000000)
-        (setf ns 0)
-        (if (< sec +time-t-max+)
-            (incf sec)
-            (setf ns 999999999)))
-      (let ((ts (make-array 16 :element-type '(unsigned-byte 8)
-                               :initial-element 0)))
-        (sb-sys:with-pinned-objects (ts)
-          (let ((sap (sb-sys:vector-sap ts)))
-            (setf (sb-sys:signed-sap-ref-64 sap 0) sec
-                  (sb-sys:signed-sap-ref-64 sap 8) ns)
-            (loop
-              (clear-errno)
-              (when (zerop (%nanosleep sap sap))
-                (return-from xnanosleep nil))
-              (let ((err (errno)))
-                (unless (or (= err sb-posix:eintr) (zerop err))
-                  (return-from xnanosleep err))))))))))
+    ;; More than a timespec holds.  Should pause fail, sleep as long as one
+    ;; can, as gnulib does.
+    (when (<= (float +time-t-max+ 0.0d0) seconds)
+      (%pause-while-interrupted)))
+  (multiple-value-bind (sec nsec) (dtotimespec seconds)
+    (sb-alien:with-alien ((ts (array sb-alien:long 2)))
+      (setf (sb-alien:deref ts 0) sec
+            (sb-alien:deref ts 1) nsec)
+      (let ((sap (sb-alien:alien-sap ts)))
+        (loop
+          (clear-errno)
+          (when (zerop (%nanosleep sap sap))
+            (return nil))
+          (let ((err (errno)))
+            (unless (or (= err sb-posix:eintr) (zerop err))
+              (return err))))))))
 
 ;;; api.cl ends here

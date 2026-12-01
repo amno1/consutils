@@ -25,7 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("logname")
-  (parse-cli-args (rest sb-ext:*posix-argv*))
-  (run))
+  (with-help-and-version (parse-cli-args (rest sb-ext:*posix-argv*))
+    (run)))
 
 ;;; main.cl ends here

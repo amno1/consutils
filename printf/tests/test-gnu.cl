@@ -101,6 +101,14 @@
           (list (concatenate 'string "%q" nl) "a b" "it's"
                 (concatenate 'string "x" tab "y") "" "~a" "#b")
           (list (concatenate 'string "%q|%q" nl) "a")
+          ;; Character constants in %a, bytes that are not UTF-8, and fields
+          ;; too long for C's printf
+          '("%a %A" "'A" "\"A")
+          (list "%q" (coerce (list #\a (code-char 255) (code-char 1) #\b)
+                             'string))
+          '("%99999999999d" "1")
+          '("%.2147483648f" "1")
+          '("%.99999999999s" "x")
           (list (concatenate 'string "%d" nl)
                 "9223372036854775807" "9223372036854775808"
                 "-9223372036854775808" "-9223372036854775809")

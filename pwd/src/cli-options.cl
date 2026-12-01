@@ -28,15 +28,11 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (pwd-config (:copier nil))
+  (action :run :type (member :run :help :version))
   ;; Default: -P unless POSIXLY_CORRECT is set, in which case -L.
   (logical (not (null (sb-ext:posix-getenv "POSIXLY_CORRECT")))
            :type boolean)
   (extra-args nil :type list))
-
-(defvar *program-name* "pwd")
-
-(defun %invalid-option (fmt &rest args)
-  (apply #'usage-fail *program-name* *program-name* 1 fmt args))
 
 (defparameter *long-options*
   '(("logical" #\L)
@@ -52,16 +48,13 @@ options."
           (with-cli-args (argv :long *long-options*
                                :short "LP"
                                :diag-long-arg-p t
-                               :fail #'%invalid-option
+                               :fail #'usage-failure
                                :key key)
             (#\L (setf (pwd-config-logical config) t))
             (#\P (setf (pwd-config-logical config) nil))
-            (:help
-             (print-help)
-             (sb-ext:exit :code 0 :abort t))
-            (:version
-             (print-version)
-             (sb-ext:exit :code 0 :abort t))))
+            ((:help :version)
+             (setf (pwd-config-action config) key)
+             (return-from parse-cli-args config))))
     config))
 
 ;;; cli-options.cl ends here

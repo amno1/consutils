@@ -27,6 +27,10 @@
    #:strerror
    #:quote-arg
    #:%sysconf
+   #:%sched-getaffinity
+   #:%sched-getscheduler
+   #:online-processors
+   #:parse-mount-line
    #:%write
    #:write-all
    #:*program-name*

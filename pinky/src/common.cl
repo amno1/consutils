@@ -16,7 +16,7 @@
 
 ;;; Commentary:
 
-;;; Constants, diagnostics, quoting, and time-epoch helpers for pinky.
+;;; What pinky is asked to do.
 
 ;;; Code:
 
@@ -24,11 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
-(defconstant +unix-to-universal+ 2208988800)
-
-(defvar *invocation-name* "pinky"
-  "argv[0] as typed, which getopt-style diagnostics and usage use.")
 
 (defstruct (pinky-config (:copier nil))
   (action :run :type (member :run :help :version))

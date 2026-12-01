@@ -23,6 +23,7 @@
 (defpackage #:basenc.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:error-text
    #:cstring
    #:errno
    #:cstr

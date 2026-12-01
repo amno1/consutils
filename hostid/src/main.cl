@@ -25,8 +25,12 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("hostid")
-  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (with-help-and-version (hostid-config-action config)
-      (run config))))
+  (multiple-value-bind (operands terminal)
+      (parse-standard-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version terminal
+      (when operands
+        (program-usage-failure "extra operand ~a"
+                               (quote-arg (first operands))))
+      (run))))
 
 ;;; main.cl ends here

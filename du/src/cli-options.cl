@@ -32,11 +32,6 @@
     ("ctime" . :ctime)
     ("status" . :ctime)))
 
-(defparameter *time-style-args*
-  '(("full-iso" . "%Y-%m-%d %H:%M:%S.%N %z")
-    ("long-iso" . "%Y-%m-%d %H:%M")
-    ("iso"      . "%Y-%m-%d")))
-
 (declaim (type list *long-options*))
 (defparameter *long-options*
   '(("all" nil #\a)
@@ -131,10 +126,7 @@ Mandatory arguments to long options are mandatory for short options too.
 Paul Eggert, and Jim Meyering"
                       stream))
 
-(defun error-usage (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
-
-(defun %format-valid-args (specs)
+(defun %valid-names (specs)
   "Return the list of valid arguments of SPECS, synonyms on one line."
   (let ((groups nil))
     (loop for (name . value) in specs
@@ -142,16 +134,13 @@ Paul Eggert, and Jim Meyering"
           do (if group
                  (push name (cdr group))
                  (push (list value name) groups)))
-    (with-output-to-string (out)
-      (loop for group in (nreverse groups)
-            do (format out "~%  - ~{'~a'~^, ~}" (nreverse (cdr group)))))))
+    (loop for group in (nreverse groups)
+          collect (nreverse (cdr group)))))
 
-(defun %argmatch-fail (kind value option specs usage-p)
-  "Exit, saying that VALUE is a KIND argument for OPTION."
-  (let ((message (format nil "~a argument ~a for '~a'~%Valid arguments are:~a"
-                         kind (quote-arg value) option
-                         (%format-valid-args specs))))
-    (cond (usage-p (error-usage "~a" message))
+(defun %argmatch-fail (problem value option specs usage-p)
+  "Exit, saying that VALUE is no argument for OPTION, one of SPECS."
+  (let ((message (argmatch-message problem value option (%valid-names specs))))
+    (cond (usage-p (program-usage-failure "~a" message))
           (t (diag "~a" message)
              (sb-ext:exit :code 1 :abort t)))))
 
@@ -161,26 +150,60 @@ Paul Eggert, and Jim Meyering"
 OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
   (multiple-value-bind (meaning problem) (argmatch value specs)
     (if problem
-        (%argmatch-fail (if (eq problem :invalid) "invalid" "ambiguous")
-                        value option specs usage-p)
+        (%argmatch-fail problem value option specs usage-p)
         meaning)))
 
-(defun %read-exclude-file (path config)
-  (handler-case
-      (with-open-file (in path :direction :input
-                               :external-format (name-external-format))
-        (loop for line = (read-line in nil nil)
-              while line
-              do (when (plusp (length (the string line)))
-                   (push (cstr line) (du-config-excludes config))))
-        t)
-    (error ()
-      (diag-errno sb-posix:enoent "~a" (quotef-arg path))
-      nil)))
+(defun %exclude-lines (text config)
+  "Add to CONFIG the patterns that the lines of TEXT hold."
+  (declare (type string text))
+  ;; The lines are of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with len = (length text)
+        with start = 0
+        while (< start len)
+        for end = (or (position #\Newline text :start start) len)
+        for last = (position-if-not (lambda (c)
+                                      (or (char= c #\Space)
+                                          (<= 9 (char-code c) 13)))
+                                    text :start start :end end :from-end t)
+        do (when last
+             (push (cstr (subseq text start (1+ last)))
+                   (du-config-excludes config)))
+           (setf start (1+ end))))
 
-(defun %die-bad-value (opt-name value)
-  "Exit, saying that VALUE is not valid for the option OPT-NAME."
-  (diag "invalid ~a argument ~a" opt-name (quote-arg value))
+(defun %read-file (path)
+  "Return the bytes of the file PATH, or of standard input if it is \"-\",
+and NIL, or NIL and the errno."
+  (declare (type string path))
+  ;; The descriptor and the errno are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (string= path "-")
+      (read-all-fd 0)
+      (handler-case (let ((fd (sb-posix:open path sb-posix:o-rdonly)))
+                      (unwind-protect (read-all-fd fd)
+                        (sb-posix:close fd)))
+        (sb-posix:syscall-error (e)
+          (values nil (sb-posix:syscall-errno e))))))
+
+(defun %read-exclude-file (path config)
+  "Add to CONFIG the patterns in the file PATH; return false if it cannot be
+read."
+  (declare (type string path))
+  ;; The bytes are of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (octets err) (%read-file path)
+    (cond (err (diag-errno err "~a" (quotef-arg path))
+               nil)
+          (t (%exclude-lines (system-string octets (length octets)) config)
+             t))))
+
+(defun %die-bad-value (problem opt-name value)
+  "Exit, saying what PROBLEM the VALUE of the option OPT-NAME has."
+  (diag (case problem
+          (:suffix "invalid suffix in ~a argument ~a")
+          (:overflow "~a argument ~a too large")
+          (t "invalid ~a argument ~a"))
+        opt-name (quote-arg value))
   (sb-ext:exit :code 1 :abort t))
 
 (declaim (inline %set-units))
@@ -191,15 +214,19 @@ OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
 
 (defun %set-block-size (config value opt-name)
   "Apply -B VALUE, given as OPT-NAME, to CONFIG."
-  (multiple-value-bind (block-size human-opts) (parse-block-size value)
+  ;; Block sizes are arbitrary-precision integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (block-size human-opts problem) (parse-block-size value)
     (unless block-size
-      (%die-bad-value opt-name value))
+      (%die-bad-value problem opt-name value))
     (%set-units config block-size human-opts)))
 
 (defun %set-threshold (config value opt-name)
   "Apply --threshold VALUE, given as OPT-NAME, to CONFIG."
-  (let ((threshold (parse-threshold value)))
-    (cond ((null threshold) (%die-bad-value opt-name value))
+  ;; Thresholds are arbitrary-precision integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (threshold problem) (parse-threshold value)
+    (cond ((null threshold) (%die-bad-value problem opt-name value))
           ((eq threshold :neg-zero)
            (diag "invalid --threshold argument '-0'")
            (sb-ext:exit :code 1 :abort t))
@@ -208,9 +235,9 @@ OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
 (defun %set-max-depth (config value)
   "Apply --max-depth VALUE to CONFIG; return false if it is no number."
   (declare (type string value))
-  (let ((depth (and (plusp (length value))
-                    (every #'digit-char-p value)
-                    (parse-integer value))))
+  ;; Depths are arbitrary-precision integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((depth (parse-depth value)))
     (if depth
         (setf (du-config-max-depth config) depth
               (du-config-max-depth-specified config) t)
@@ -242,8 +269,8 @@ OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
   (case key
     (#\b (setf (du-config-apparent-size config) t)
          (%set-units config 1 nil))
-    (#\h (%set-units config 1 '(:autoscale t :si t :base-1024 t)))
-    (:si (%set-units config 1 '(:autoscale t :si t :base-1024 nil)))
+    (#\h (%set-units config 1 *human-options*))
+    (:si (%set-units config 1 *si-options*))
     (#\k (%set-units config 1024 nil))
     (#\m (%set-units config (* 1024 1024) nil))
     (#\B (%set-block-size config value opt-name))
@@ -268,25 +295,22 @@ Returns false if the value is bad but parsing should go on."
        t)))
 
 (defun %check-summarize (config)
-  "Reject what --summarize cannot go with, and apply it to CONFIG."
+  "Reject what --summarize cannot go with."
   (when (and (du-config-all config) (du-config-summarize config))
-    (error-usage "cannot both summarize and show all entries"))
+    (program-usage-failure "cannot both summarize and show all entries"))
   (when (and (du-config-summarize config)
              (du-config-max-depth-specified config))
     (if (zerop (du-config-max-depth config))
         (diag "warning: summarizing is the same as using --max-depth=0")
-        (error-usage "warning: summarizing conflicts with --max-depth=~d"
-                     (du-config-max-depth config))))
-  (when (du-config-summarize config)
-    (setf (du-config-max-depth config) 0)))
+        (program-usage-failure
+         "warning: summarizing conflicts with --max-depth=~d"
+         (du-config-max-depth config)))))
 
-(defun %apply-inodes (config)
-  "Count inodes rather than sizes if CONFIG says --inodes."
-  (when (du-config-inodes config)
-    (when (du-config-apparent-size config)
-      (diag "warning: options --apparent-size and -b are ineffective ~
-             with --inodes"))
-    (setf (du-config-block-size config) 1)))
+(defun %check-inodes (config)
+  "Warn of what --inodes in CONFIG makes pointless."
+  (when (and (du-config-inodes config) (du-config-apparent-size config))
+    (diag "warning: options --apparent-size and -b are ineffective ~
+           with --inodes")))
 
 (defun %environment-time-style ()
   "Return the time style that TIME_STYLE asks for."
@@ -302,22 +326,32 @@ Returns false if the value is bad but parsing should go on."
                  do (setf env (subseq env 6)))
            env))))
 
+(defun %bad-time-style (style problem)
+  "Exit, saying that STYLE is no time style, as PROBLEM says."
+  (program-usage-failure
+   "~a argument ~a for 'time style'~%~
+    Valid arguments are:~%~
+    ~{  - ~a~%~}  ~
+    - +FORMAT (e.g., +%H:%M) for a 'date'-style format"
+   (if (eq problem :ambiguous) "ambiguous" "invalid")
+   (quote-arg style)
+   (mapcar #'car *time-style-args*)))
+
 (defun %set-time-format (config)
   "Work out the format of the times CONFIG asks to be shown."
   (when (du-config-show-time config)
-    (let* ((given (du-config-time-style config))
-           (style (cstr (or given (%environment-time-style)))))
-      (setf (du-config-time-format config)
-            (if (and (plusp (length style)) (char= (char style 0) #\+))
-                (subseq style 1)
-                (%argmatch style "time style" *time-style-args*))))))
+    (let ((style (cstr (or (du-config-time-style config)
+                           (%environment-time-style)))))
+      (multiple-value-bind (format problem) (time-style-format style)
+        (when problem
+          (%bad-time-style style problem))
+        (setf (du-config-time-format config) (cstr format))))))
 
 (defun %reject-operands (operands)
   "Exit because OPERANDS were given along with --files0-from."
-  (usage-fail *program-name* *invocation-name* 1
-              "extra operand ~a~%~
-               file operands cannot be combined with --files0-from"
-              (quote-arg (first operands))))
+  (program-usage-failure "extra operand ~a~%~
+                          file operands cannot be combined with --files0-from"
+                         (quote-arg (first operands))))
 
 (defun %scan-options (args config)
   "Apply the options in ARGS to CONFIG; return the operands and success."
@@ -326,6 +360,7 @@ Returns false if the value is bad but parsing should go on."
            (with-cli-args (args :long *long-options*
                                 :short "0aAB:bcDd:hHklLmPSst:X:x"
                                 :fail #'usage-failure
+                                :diag-long-arg-p t
                                 :key key
                                 :value value
                                 :opt-name raw)
@@ -342,9 +377,12 @@ Returns false if the value is bad but parsing should go on."
 
 (defun %default-block-size (config)
   "Give CONFIG the block size that the environment asks for."
-  (multiple-value-bind (block-size human-opts) (parse-block-size nil)
-    (when block-size
-      (%set-units config block-size human-opts))))
+  ;; Block sizes are arbitrary-precision integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (block-size human-opts problem fallback)
+      (parse-block-size nil)
+    (declare (ignore problem))
+    (%set-units config (or block-size fallback) human-opts)))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) for du. Exits 1 on usage errors."
@@ -354,7 +392,8 @@ Returns false if the value is bad but parsing should go on."
       (unless ok
         (try-help-and-exit 1))
       (%check-summarize config)
-      (%apply-inodes config)
+      (%check-inodes config)
+      (finish-du-config config)
       (%set-time-format config)
       (when (and (du-config-files0-from config) operands)
         (%reject-operands operands))

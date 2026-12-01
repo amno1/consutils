@@ -67,7 +67,8 @@ Kaveh Ghazi"
           (with-cli-args (args :long *long-options*
                                :short "lbfwiqhps"
                                :prefix *invocation-name*
-                               :exit-code +exit-failure+)
+                               :exit-code +exit-failure+
+                               :diag-long-arg-p t)
             (#\s (setf (pinky-config-short-format-p config) t))
             (#\l (setf (pinky-config-short-format-p config) nil))
             (#\f (setf (pinky-config-include-heading-p config) nil))
@@ -87,8 +88,7 @@ Kaveh Ghazi"
                       (return-from parse-cli-args config))))
     (when (and (not (pinky-config-short-format-p config))
                (null (pinky-config-users config)))
-      (usage-fail *program-name* *invocation-name* +exit-failure+
-                  "no username specified; at least one must be specified when ~
-                   using -l"))
+      (program-usage-failure
+       "no username specified; at least one must be specified when using -l"))
     config))
 ;;; cli-options.cl ends here

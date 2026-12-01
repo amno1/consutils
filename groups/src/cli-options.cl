@@ -16,23 +16,13 @@
 
 ;;; Commentary:
 
-;;; getopt_long with the empty optstring "": only --help and --version are
-;;; accepted (with unique-prefix abbreviation), `--' ends options, arguments
-;;; permute unless POSIXLY_CORRECT.  Usage errors exit 1.
+;;; The usage and version texts of groups.
 
 ;;; Code:
 
 (in-package :groups)
 
 (declaim (optimize (speed 3) (safety 1)))
-
-(defstruct (groups-config (:copier nil))
-  (operands nil :type list))
-
-(declaim (type list *long-options*))
-(defparameter *long-options*
-  '(("help" :help)
-    ("version" :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]... [USERNAME]...
@@ -46,16 +36,5 @@ the current process (which may differ if the groups database has changed).
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "groups" "David MacKenzie and James Youngman" stream))
-
-(defun parse-cli-args (args)
-  "Parse ARGS (the command line without the program name).  Acts on --help
-   and --version; exits with status 1 on usage errors."
-  (let ((config (make-groups-config)))
-    (setf (groups-config-operands config)
-          (with-cli-args (args :long *long-options* :prefix *invocation-name*)
-            (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
-            (:version (print-version) (finish-output)
-                      (sb-ext:exit :code 0 :abort t))))
-    config))
 
 ;;; cli-options.cl ends here

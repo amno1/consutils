@@ -25,19 +25,17 @@
    #:with-cstrings
    #:strerror
    #:clear-errno
-   #:quote-arg
    #:quoteaf-arg
    #:quotef-arg
-   #:%lstat
-   #:%setlocale
-   #:%write
-   #:write-all
+   #:with-file-status
+   #:%pathconf
+   #:%mbrlen
+   #:system-octets
+   #:quote-string
+   #:quote-arg
    #:*program-name*
-   #:string-bytes
-   #:write-string-fd
    #:diag
    #:diag-errno
-   #:+lc-all+
    #:+exit-failure+)
   (:export
    #:validate-file-name))

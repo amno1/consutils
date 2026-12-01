@@ -16,7 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings, exit statuses, diagnostics, and quote/quoteaf for nohup.
+;;; The fcntl command nohup needs.
 
 ;;; Code:
 
@@ -25,17 +25,9 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
-(defconstant +f-dupfd-cloexec+ 1030)
-(defconstant +sighup+ 1)
-(defconstant +sig-ign+ 1)
-
-(defvar *invocation-name* "nohup"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(declaim (inline %signal))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("signal" %signal) sb-sys:system-area-pointer
-    (signum sb-alien:int)
-    (handler sb-alien:unsigned-long)))
+(defconstant +f-dupfd-cloexec+
+  #+linux 1030
+  #+darwin 67
+  #+freebsd 17)
 
 ;;; common.cl ends here

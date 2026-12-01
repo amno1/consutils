@@ -25,12 +25,11 @@
    #:with-cstrings
    #:strerror
    #:clear-errno
-   #:with-c-argv
    #:%isatty
    #:%open
    #:%dup2
    #:%close
-   #:%execvp
+   #:%signal
    #:%write
    #:write-all
    #:*program-name*

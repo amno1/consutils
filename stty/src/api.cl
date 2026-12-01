@@ -182,9 +182,13 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
   *control-info*)
 
 
+(defvar *device-fd* 0
+  "The descriptor whose window size is shown and set.")
+(declaim (type (signed-byte 32) *device-fd*))
+
 (defun set-window-size (rows cols device-name)
   (declare (type (or null (unsigned-byte 32)) rows cols))
-  (let ((err (change-window-size 0 rows cols)))
+  (let ((err (change-window-size *device-fd* rows cols)))
     (when err
       (diag-errno err "~a" (quotef device-name))
       (maybe-exit +exit-failure+))))
@@ -650,7 +654,7 @@ Returns T on success, NIL on invalid format."
       (setf *current-col* 0))))
 
 (defun %display-window-size (fancy device-name)
-  (multiple-value-bind (rows cols err) (get-window-size 0)
+  (multiple-value-bind (rows cols err) (get-window-size *device-fd*)
     (if err
         (progn
           (unless (= err +einval+)

@@ -19,22 +19,13 @@
 (defpackage #:sleep.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:clear-errno
-   #:quote-arg
-   #:%setlocale
-   #:*program-name*
-   #:diag
-   #:diag-errno
-   #:+lc-all+
-   #:+exit-failure+)
+   #:clear-errno)
   (:import-from #:consutils.duration
    #:parse-duration
-   #:dtimespec-bound)
+   #:dtimespec-bound
+   #:dtotimespec
+   #:+time-t-max+)
   (:export
    #:parse-duration
    #:dtimespec-bound

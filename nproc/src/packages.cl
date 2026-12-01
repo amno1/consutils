@@ -26,18 +26,24 @@
    #:with-cli-args
    #:quote-arg
    #:print-version-info
-   #:try-help-and-exit)
+   #:*invocation-name*
+   #:program-usage-failure
+   #:with-help-and-version
+   #:c-isdigit-p
+   #:diag-errno
+   #:string-bytes
+   #:*out*
+   #:out-byte
+   #:out-octets
+   #:flush-output-buffer)
   (:import-from #:nproc.api
    #:cstr
    #:clamp-ulong
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:+ulong-max+
-   #:diag
-   #:strerror
-   #:write-all)
+   #:diag)
   (:export
    #:num-processors
    #:affinity-count
@@ -45,6 +51,7 @@
    #:parse-omp-threads
    #:parse-cli-args
    #:nproc-config
+   #:nproc-config-action
    #:make-nproc-config
    #:print-help
    #:print-version

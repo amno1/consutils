@@ -97,8 +97,18 @@
                    ("1" "1" "nan")
                    ("1" "NaN")
                    ("0" "-1" "-NaN")
-                   ("abc")))
+                   ("abc")
+                   ("--bogus=1")
+                   ("nan(a.b)")
+                   ("nan(ab_1)")))
       (check-seq opt :label "cli"))
+
+    ;; A separator as the last byte of a full buffer, and a step that
+    ;; lengthens the number by more than one digit's carry
+    (dolist (case '(("-s" "x" "1000" "9191")
+                    ("-s" "x" "1" "200" "100000")
+                    ("0e-100" "1" "2")))
+      (check-seq case :label "buffer"))
 
     ;; 2. Ported seq.pl core tests
     (let ((p81 (make-string 81 :initial-element #\9))

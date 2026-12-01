@@ -26,13 +26,17 @@
 
 (defun run (config &key (out-fd 1))
   "Print the number of processing units; returns the exit status."
-  ;; The count is any unsigned long, so it is boxed for FORMAT.
+  ;; The count is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (num-processors (nproc-config-mode config)))
-         (ignore (nproc-config-ignore config))
-         (n (if (< ignore n) (- n ignore) 1))
-         (e (write-all out-fd (format nil "~d~%" n))))
-    (cond (e (diag "write error: ~a" (strerror e)) 1)
-          (t 0))))
+         (ignore (nproc-config-ignore config)))
+    (setf (fill-pointer *out*) 0)
+    (out-octets (string-bytes (write-to-string
+                               (if (< ignore n) (- n ignore) 1)
+                               :base 10 :radix nil)))
+    (out-byte 10)
+    (let ((e (flush-output-buffer out-fd)))
+      (cond (e (diag-errno e "write error") 1)
+            (t 0)))))
 
 ;;; driver.cl ends here

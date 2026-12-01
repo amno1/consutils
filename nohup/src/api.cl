@@ -87,9 +87,9 @@ Returns (values fd chosen-path err1 err2 in-home-path)."
 (defun exec-command (argv-list)
   "Ignore SIGHUP and execvp COMMAND with ARGV-LIST. Only returns on failure
 (errno)."
-  (with-c-argv (aptrs argv-list)
-    (%signal +sighup+ +sig-ign+)
-    (%execvp (first argv-list) aptrs)
-    (errno)))
+  ;; The handler is a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%signal sb-posix:sighup (sb-sys:int-sap 1))  ; SIG_IGN
+  (consutils.common:exec-command argv-list))
 
 ;;; api.cl ends here

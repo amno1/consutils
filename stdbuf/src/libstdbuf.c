@@ -68,6 +68,6 @@ static void __attribute__ ((constructor))
 stdbuf_init (void)
 {
   apply_mode (stderr, "stderr", "_STDBUF_E");
-  apply_mode (stdin, "stdin", "_STDBUF_I");
+  apply_mode (stdin,  "stdin",  "_STDBUF_I");
   apply_mode (stdout, "stdout", "_STDBUF_O");
 }

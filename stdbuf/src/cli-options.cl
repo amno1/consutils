@@ -79,46 +79,31 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "stdbuf" "Padraig Brady" stream))
 
+(declaim (inline usage-error))
 (defun usage-error (control &rest args)
   "Report a usage error of stdbuf's own and exit."
   (apply #'usage-fail *program-name* *invocation-name* +exit-canceled+ control
          args))
 
-(defun %strip-leading-spaces (str)
-  (with-cstrings (str)
-    (let ((i 0)
-          (len (length str)))
-      (loop while (and (< i len) (c-isspace-p (char str i)))
-            do (incf i))
-      (if (zerop i) str (subseq str i)))))
-
 (defun %apply-stream-option (config short-char raw-arg)
-  (let ((optarg (%strip-leading-spaces raw-arg)))
-    (when (and (char= short-char #\i)
-               (plusp (length optarg))
-               (char= (char optarg 0) #\L))
-      (usage-error "line buffering standard input is meaningless"))
-    (let ((mode
-            (if (string= optarg "L")
-                :L
-                (multiple-value-bind (sz err) (parse-size optarg)
-                  (when err
-                    (ecase err
-                      (:invalid
-                       (diag "invalid -~c argument ~a"
-                             short-char (quote-arg optarg)))
-                      (:invalid-suffix
-                       (diag "invalid suffix in -~c argument ~a"
-                             short-char (quote-arg optarg)))
-                      (:overflow
-                       (diag "-~c argument ~a too large"
-                             short-char (quote-arg optarg))))
-                    (sb-ext:exit :code +exit-canceled+ :abort t))
-                  sz))))
-      (ecase short-char
-        (#\i (setf (stdbuf-config-input-mode config) mode))
-        (#\o (setf (stdbuf-config-output-mode config) mode))
-        (#\e (setf (stdbuf-config-error-mode config) mode))))))
+  (let ((stream (ecase short-char (#\i :input) (#\o :output) (#\e :error))))
+    (multiple-value-bind (mode problem text) (parse-mode stream raw-arg)
+      (when problem
+        (case problem
+          (:line-buffered-input
+           (usage-error "line buffering standard input is meaningless"))
+          (:invalid
+           (diag "invalid -~c argument ~a" short-char (quote-arg text)))
+          (:invalid-suffix
+           (diag "invalid suffix in -~c argument ~a"
+                 short-char (quote-arg text)))
+          (:overflow
+           (diag "-~c argument ~a too large" short-char (quote-arg text))))
+        (sb-ext:exit :code +exit-canceled+ :abort t))
+      (ecase stream
+        (:input (setf (stdbuf-config-input-mode config) mode))
+        (:output (setf (stdbuf-config-output-mode config) mode))
+        (:error (setf (stdbuf-config-error-mode config) mode))))))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a STDBUF-CONFIG. Exits 125 on option/mode

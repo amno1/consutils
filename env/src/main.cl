@@ -24,6 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+;; TODO: do we have to specify :error-code here?
 (define-main ("env" :error-code +exit-canceled+)
   (run (parse-cli-args (rest sb-ext:*posix-argv*))))
 

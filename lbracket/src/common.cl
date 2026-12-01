@@ -16,9 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (stat, lstat, euidaccess, isatty, geteuid, getegid,
-;;; strcoll, setlocale, write, __errno_location), diagnostics, and quoting
-;;; helpers.
+;;; Exit statuses and the file mode bits test asks about.
 
 ;;; Code:
 
@@ -30,33 +28,8 @@
 (defconstant +exit-false+ 1)
 (defconstant +exit-failure+ 2)
 
-(defconstant +sizeof-stat+ 144)
-
-(defconstant +r-ok+ 4)
-(defconstant +w-ok+ 2)
-(defconstant +x-ok+ 1)
-
-(defconstant +s-ifmt+  #xf000)
-(defconstant +s-ififo+ #x1000)
-(defconstant +s-ifchr+ #x2000)
-(defconstant +s-ifdir+ #x4000)
-(defconstant +s-ifblk+ #x6000)
-(defconstant +s-ifreg+ #x8000)
-(defconstant +s-iflnk+ #xa000)
-(defconstant +s-ifsock+ #xc000)
-
 (defconstant +s-isuid+ #o4000)
 (defconstant +s-isgid+ #o2000)
 (defconstant +s-isvtx+ #o1000)
-
-(declaim (inline %euidaccess))
-(sb-alien:define-alien-routine ("euidaccess" %euidaccess) sb-alien:int
-  (pathname sb-alien:c-string)
-  (mode sb-alien:int))
-
-(declaim (inline %strcoll))
-(sb-alien:define-alien-routine ("strcoll" %strcoll) sb-alien:int
-  (s1 sb-alien:c-string)
-  (s2 sb-alien:c-string))
 
 ;;; common.cl ends here

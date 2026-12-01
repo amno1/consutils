@@ -25,105 +25,121 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *ok* t)
-
-(declaim (inline %flush-or-fail %primary-gid-for-uid))
-
-(defun %flush-or-fail ()
-  (let ((e (flush-output-buffer)))
-    (if e
-        (progn (diag-errno e "write error") nil)
-        t)))
-
-(defun %primary-gid-for-uid (ruid)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (pw err) (lookup-pwuid ruid)
-    (when err
-      (diag-errno err "cannot get user entry for UID ~d" ruid))
-    (if pw
-        (values (the (unsigned-byte 32) (sb-posix:passwd-gid pw)) t)
-        (values nil nil))))
-
 (defun print-group (gid)
+  "Print the name of the group GID; return true if it has one."
   (declare (type (unsigned-byte 32) gid))
+  ;; The name is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (name err) (group-name gid)
     (unless name
-      (diag-errno err "cannot find name for group ID ~d" gid)
-      (setf *ok* nil))
+      (diag-errno err "cannot find name for group ID ~d" gid))
     (out (or name (princ-to-string gid)))
     (and name t)))
 
-(defun %groups-error (username &optional err)
+(defun %print-groups (gids spaced-p)
+  "Print the groups GIDS, blanks between them and before the first if
+SPACED-P; return true if all have names."
+  (declare (type list gids))
+  (let ((ok t))
+    (dolist (gid gids ok)
+      (when spaced-p
+        (out-byte 32))
+      (setf spaced-p t)
+      (unless (print-group gid)
+        (setf ok nil)))))
+
+(defun %groups-error (username err)
   (if username
       (diag-errno err "failed to get groups for user ~a" (quote-arg username))
-      (diag-errno err "failed to get groups for the current process"))
-  (setf *ok* nil))
+      (diag-errno err "failed to get groups for the current process")))
 
-(defun %emit-extra-groups (groups rgid egid)
-  (let ((ok t))
-    (dolist (g groups ok)
-      (declare (type (unsigned-byte 32) g))
-      (when (and (/= g rgid) (/= g egid))
-        (out-byte 32)
-        (unless (print-group g) (setf ok nil))))))
+(defun %lookup-primary (username ruid egid)
+  "Return the group to look up the groups of USERNAME with, and whether all
+went well.
+
+As group-list.c, that of the passwd entry of RUID, which another user of the
+same ID may come first for, and EGID without a USERNAME."
+  ;; sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (null username)
+      (values egid t)
+      (multiple-value-bind (pw err) (lookup-pwuid ruid)
+        (when err
+          (diag-errno err "cannot get user entry for UID ~d" ruid))
+        (if pw
+            (values (sb-posix:passwd-gid pw) t)
+            (values egid nil)))))
 
 (defun print-group-list (username ruid rgid egid)
+  "Print the groups of USERNAME, or of this process; return true if all went
+well."
   (declare (type (or null cstring) username)
            (type (unsigned-byte 32) ruid rgid egid))
-  (let ((ok t)
-        (pw-gid nil))
-    (when username
-      (multiple-value-bind (gid found-p) (%primary-gid-for-uid ruid)
-        (setf pw-gid gid)
-        (unless found-p (setf ok nil))))
-    (unless (print-group rgid) (setf ok nil))
-    (when (/= egid rgid)
-      (out-byte 32)
-      (unless (print-group egid) (setf ok nil)))
-    (multiple-value-bind (groups err)
-        (if username
-            (user-groups username (or pw-gid egid))
-            (process-groups egid))
-      (when (eq groups :error)
-        (%groups-error username err)
-        (return-from print-group-list nil))
-      (unless (%emit-extra-groups groups rgid egid)
-        (setf ok nil)))
-    ok))
+  ;; Group ids are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (primary found) (%lookup-primary username ruid egid)
+    ;; The real and effective groups are printed before the others are asked
+    ;; for, so that they show even when that fails.
+    (let* ((first-two (order-group-ids rgid egid nil))
+           (named (%print-groups first-two nil)))
+      (multiple-value-bind (gids err) (group-ids username rgid egid primary)
+        (if (eq gids :error)
+            (progn (%groups-error username err)
+                   nil)
+            (let ((rest-named
+                    (%print-groups (nthcdr (length first-two) gids) t)))
+              (and found named rest-named)))))))
+
+(defun %end-line ()
+  "End the line and write it; return false if that fails."
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (out-byte 10)
+  (let ((err (flush-output-buffer)))
+    (when err
+      (diag-errno err "write error"))
+    (not err)))
 
 (defun %run-user (username)
+  "Print the line of USERNAME.
+
+Returns true if all went well, and false if the output cannot be written."
+  ;; The user name is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (uid gid err) (lookup-user username)
-    (unless uid
-      (if err
-          (diag-errno err "~a" (quote-arg username))
-          (diag "~a: no such user" (quote-arg username)))
-      (setf *ok* nil)
-      (return-from %run-user t))
-    (out username)
-    (out " : ")
-    (unless (print-group-list (cstr username) uid gid gid)
-      (setf *ok* nil))
-    (out-byte 10)
-    (%flush-or-fail)))
+    (cond
+      ((null uid)
+       (if err
+           (diag-errno err "~a" (quote-arg username))
+           (diag "~a: no such user" (quote-arg username)))
+       (values nil t))
+      (t (out username)
+         (out " : ")
+         (let ((ok (print-group-list (cstr username) uid gid gid)))
+           (values ok (%end-line)))))))
 
 (defun %run-current ()
-  (let ((ruid (the (unsigned-byte 32) (sb-posix:getuid)))
-        (egid (the (unsigned-byte 32) (sb-posix:getegid)))
-        (rgid (the (unsigned-byte 32) (sb-posix:getgid))))
-    (unless (print-group-list nil ruid rgid egid)
-      (setf *ok* nil))
-    (out-byte 10)
-    (%flush-or-fail)))
+  "Print the line of this process; the values are as for %RUN-USER."
+  ;; sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((ok (print-group-list nil (sb-posix:getuid) (sb-posix:getgid)
+                              (sb-posix:getegid))))
+    (values ok (%end-line))))
 
-(defun run (config)
-  "Execute groups on CONFIG; returns the exit status (0 on success, 1 on
-failure)."
-  (setf *ok* t (fill-pointer *out*) 0)
-  (let ((operands (groups-config-operands config)))
-    (if operands
-        (dolist (username operands)
-          (unless (%run-user username) (return-from run 1)))
-        (unless (%run-current) (return-from run 1))))
-  (if *ok* 0 1))
+(defun run (operands)
+  "Print the groups of the users OPERANDS name, or of this process; returns
+the exit status."
+  (declare (type list operands))
+  ;; The operands are strings of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (setf (fill-pointer *out*) 0)
+  (let ((status 0))
+    (dolist (username (or operands (list nil)) status)
+      (multiple-value-bind (ok written)
+          (if username (%run-user username) (%run-current))
+        (unless ok
+          (setf status 1))
+        (unless written
+          (return 1))))))
 
 ;;; driver.cl ends here

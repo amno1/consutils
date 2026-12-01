@@ -24,19 +24,18 @@
    #:define-main
    #:with-cli-args
    #:print-version-info
-   #:usage-fail
+   #:*invocation-name*
+   #:program-usage-failure
+   #:%setlocale
+   #:+lc-all+
    #:with-help-and-version)
   (:import-from #:pathchk.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:%setlocale
-   #:*invocation-name*
    #:*program-name*
    #:+exit-failure+
-   #:+lc-all+
-   #:diag
-   #:write-string-fd)
+   #:diag)
   (:export
    #:validate-file-name
    #:pathchk-config

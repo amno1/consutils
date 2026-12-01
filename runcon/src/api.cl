@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Dynamic libselinux binding via dlopen/dlsym (with gnulib ENOTSUP /
-;;; non-SELinux fallbacks) and execv/execvp wrapper for runcon.
+;;; The current security context, and building and installing a new one.
 
 ;;; Code:
 
@@ -25,52 +24,15 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *selinux-handle* nil)
-
-(defun %ensure-libselinux ()
-  ;; dlsym'ed SELinux entry points and their out-parameters are raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (unless *selinux-handle*
-    (let ((h (%dlopen "libselinux.so.1" +rtld-lazy+)))
-      (setf *selinux-handle*
-            (if (sb-sys:sap= h (sb-sys:int-sap 0)) :unavailable h))))
-  (if (eq *selinux-handle* :unavailable)
-      nil
-      *selinux-handle*))
-
-(defun %selinux-sym (name)
-  ;; dlsym'ed SELinux entry points and their out-parameters are raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((h (%ensure-libselinux)))
-    (when h
-      (let ((s (%dlsym h name)))
-        (unless (sb-sys:sap= s (sb-sys:int-sap 0))
-          s)))))
-
-(defun selinux-enabled-p ()
-  "Return T iff libselinux is available and is_selinux_enabled() == 1."
-  (let ((fn (%selinux-sym "is_selinux_enabled")))
-    (when fn
-      (= 1 (sb-alien:alien-funcall
-            (sb-alien:sap-alien fn (function sb-alien:int)))))))
-
-(defun %freecon (ptr)
-  (let ((fn (%selinux-sym "freecon")))
-    (when (and fn (not (sb-sys:sap= ptr (sb-sys:int-sap 0))))
-      (sb-alien:alien-funcall
-       (sb-alien:sap-alien fn
-                           (function sb-alien:void sb-sys:system-area-pointer))
-       ptr))))
-
 (defun get-current-context ()
   "Return (values context-string nil) on success or (values nil errno) on
 failure."
   ;; dlsym'ed SELinux entry points and their out-parameters are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "getcon")))
+  (let ((fn (selinux-function "getcon")))
     (unless fn
       (return-from get-current-context (values nil +enotsup+)))
-    (sb-alien:with-alien ((con sb-sys:system-area-pointer (sb-sys:int-sap 0)))
+    (sb-alien:with-alien ((con sb-sys:system-area-pointer (null-sap)))
       (clear-errno)
       (let ((r (sb-alien:alien-funcall
                 (sb-alien:sap-alien
@@ -80,78 +42,60 @@ failure."
         (if (< r 0)
             (values nil (if (zerop err) +enotsup+ err))
             (prog1 (values (sap-byte-string con) nil)
-              (%freecon con)))))))
+              (free-context con)))))))
 
 ;;; Building the new context.  dlsym'ed SELinux entry points and their
 ;;; out-parameters are raw pointers.
 
-(declaim (inline %null-pointer-p))
-(defun %null-pointer-p (pointer)
-  "Return true if POINTER is the C null pointer."
-  (declare (type sb-sys:system-area-pointer pointer))
-  (sb-sys:sap= pointer (sb-sys:int-sap 0)))
-
-(declaim (inline %cancel))
-(defun %cancel ()
-  "Exit with the status runcon uses for its own failures."
-  (maybe-exit +exit-canceled+))
-
 (defun %require-selinux ()
-  "Exit unless SELinux is there with every function that is always needed."
+  "Exit unless SELinux is there."
   (unless (selinux-enabled-p)
-    (diag "~a may be used only on a SELinux kernel" *program-name*)
-    (%cancel))
-  (unless (and (%selinux-sym "context_new")
-               (%selinux-sym "context_str")
-               (%selinux-sym "security_check_context")
-               (%selinux-sym "setexeccon"))
     (diag "~a may be used only on a SELinux kernel" *program-name*)
     (%cancel)))
 
-(defun %get-file-context (path out)
-  "Store the context of the file PATH in OUT, or exit."
+(defun %file-context-or-exit (path)
+  "Return the context of the file PATH, or exit."
   (declare (type string path))
-  ;; Raw C pointers are boxed.
+  ;; The context is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "getfilecon")))
-    (clear-errno)
-    (when (= -1 (sb-alien:alien-funcall
-                 (sb-alien:sap-alien
-                  fn (function sb-alien:int sb-alien:c-string
-                               (* sb-sys:system-area-pointer)))
-                 path out))
-      (diag-errno (errno) "failed to get security context of ~a"
+  (multiple-value-bind (context err) (file-context path t)
+    (unless context
+      (diag-errno err "failed to get security context of ~a"
                   (quoteaf-arg path))
-      (%cancel))))
+      (%cancel))
+    context))
 
 (defun %process-class ()
   "Return the SELinux security class of processes."
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "string_to_security_class")))
-    (sb-alien:alien-funcall
-     (sb-alien:sap-alien
-      fn (function sb-alien:unsigned-short sb-alien:c-string))
-     "process")))
+  (clear-errno)
+  (let ((class (sb-alien:alien-funcall
+                (sb-alien:sap-alien
+                 (%function "string_to_security_class")
+                 (function sb-alien:unsigned-short sb-alien:c-string))
+                "process")))
+    (when (zerop class)
+      (diag-errno (errno) "failed to compute a new context")
+      (%cancel))
+    class))
 
 (defun %compute-create (base file-context out)
   "Store in OUT the context BASE gets on running a FILE-CONTEXT file."
-  (declare (type string base)
-           (type sb-sys:system-area-pointer file-context))
+  (declare (type string base file-context))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "security_compute_create")))
+  (let ((fn (%function "security_compute_create"))
+        (class (%process-class)))
     (clear-errno)
-    (let ((class (%process-class)))
-      (when (/= 0 (sb-alien:alien-funcall
-                   (sb-alien:sap-alien
-                    fn (function sb-alien:int sb-alien:c-string
-                                 sb-sys:system-area-pointer
-                                 sb-alien:unsigned-short
-                                 (* sb-sys:system-area-pointer)))
-                   base file-context class out))
-        (diag-errno (errno) "failed to compute a new context")
-        (%cancel)))))
+    (when (/= 0 (sb-alien:alien-funcall
+                 (sb-alien:sap-alien
+                  fn (function sb-alien:int sb-alien:c-string
+                               sb-alien:c-string sb-alien:unsigned-short
+                               (* sb-sys:system-area-pointer)))
+                 base file-context class out))
+      (diag-errno (errno) "failed to compute a new context")
+      (%cancel))))
 
 (defun %transition-context (base path)
   "Return the context BASE moves to when it runs the file PATH."
@@ -159,16 +103,14 @@ failure."
            (type string path))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:with-alien
-      ((file-context sb-sys:system-area-pointer (sb-sys:int-sap 0))
-       (new-context sb-sys:system-area-pointer (sb-sys:int-sap 0)))
-    (unwind-protect
-         (progn
-           (%get-file-context path (sb-alien:addr file-context))
-           (%compute-create base file-context (sb-alien:addr new-context))
-           (sap-byte-string new-context))
-      (%freecon file-context)
-      (%freecon new-context))))
+  (let ((file (%file-context-or-exit path)))
+    (sb-alien:with-alien
+        ((new-context sb-sys:system-area-pointer (null-sap)))
+      (unwind-protect
+           (progn
+             (%compute-create base file (sb-alien:addr new-context))
+             (sap-byte-string new-context))
+        (free-context new-context)))))
 
 (defun %base-context (explicit-context compute-trans-p cmd-path)
   "Return the context the changes start from.
@@ -188,13 +130,13 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
   (declare (type string string))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "context_new")))
+  (let ((fn (%function "context_new")))
     (clear-errno)
     (let ((context (sb-alien:alien-funcall
                     (sb-alien:sap-alien
                      fn (function sb-sys:system-area-pointer sb-alien:c-string))
                     string)))
-      (when (%null-pointer-p context)
+      (when (sb-sys:sap= context (null-sap))
         (diag-errno (errno) "failed to create security context: ~a"
                     (quote-arg string))
         (%cancel))
@@ -208,7 +150,7 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when value
-    (let ((fn (%selinux-sym function-name)))
+    (let ((fn (%function function-name)))
       (clear-errno)
       (when (/= 0 (sb-alien:alien-funcall
                    (sb-alien:sap-alien
@@ -219,23 +161,27 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
         (%cancel)))))
 
 (defun %context-string (context)
-  "Return CONTEXT written out as a string."
+  "Return CONTEXT written out as a string, or exit."
   (declare (type sb-sys:system-area-pointer context))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:alien-funcall
-   (sb-alien:sap-alien
-    (%selinux-sym "context_str")
-    (function (sb-alien:c-string :external-format :latin-1)
-              sb-sys:system-area-pointer))
-   context))
+  (let ((fn (%function "context_str")))
+    (clear-errno)
+    (or (sb-alien:alien-funcall
+         (sb-alien:sap-alien
+          fn (function (sb-alien:c-string :external-format :latin-1)
+                       sb-sys:system-area-pointer))
+         context)
+        (progn
+          (diag-errno (errno) "failed to get context string")
+          (%cancel)))))
 
 (defun %call-with-string (function-name string)
   "Pass STRING to the SELinux function FUNCTION-NAME; return result and errno."
   (declare (type simple-string function-name))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym function-name)))
+  (let ((fn (%function function-name)))
     (clear-errno)
     (let ((result (sb-alien:alien-funcall
                    (sb-alien:sap-alien
@@ -263,8 +209,8 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
   (declare (type sb-sys:system-area-pointer context))
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "context_free")))
-    (when (and fn (not (%null-pointer-p context)))
+  (let ((fn (selinux-function "context_free")))
+    (when (and fn (not (sb-sys:sap= context (null-sap))))
       (sb-alien:alien-funcall
        (sb-alien:sap-alien
         fn (function sb-alien:void sb-sys:system-area-pointer))
@@ -280,7 +226,7 @@ EXPLICIT-CONTEXT is a whole context to use instead of the current one."
   ;; Raw C pointers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%require-selinux)
-  (let ((context (sb-sys:int-sap 0)))
+  (let ((context (null-sap)))
     (unwind-protect
          (progn
            (setf context (%new-context
@@ -292,14 +238,5 @@ EXPLICIT-CONTEXT is a whole context to use instead of the current one."
            (%set-part context "context_role_set" role "role")
            (%install-context (%context-string context)))
       (%free-context-object context))))
-
-(defun exec-command (argv-list &optional use-execv-p)
-  "Execute COMMAND with ARGV-LIST via execv (if USE-EXECV-P) or execvp. Returns
-errno on failure."
-  (with-c-argv (aptrs argv-list)
-    (if use-execv-p
-        (%execv (first argv-list) aptrs)
-        (%execvp (first argv-list) aptrs))
-    (errno)))
 
 ;;; api.cl ends here

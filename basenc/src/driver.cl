@@ -609,7 +609,7 @@ errno if the file cannot be opened."
              (ignore-errors (finish-output error-stream))
              (setf status 1))
            (error (e)
-             (format error-stream "~a: ~a~%" *program-name* e)
+             (format error-stream "~a: ~a~%" *program-name* (error-text e))
              (ignore-errors (finish-output error-stream))
              (setf status 1)))
       (when (/= fd 0) (ignore-errors (sb-posix:close fd))))

@@ -32,8 +32,7 @@ If FILE is not specified, use ~a.  ~a as FILE is common.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "uptime"
-                      "Joseph Arceneaux, David MacKenzie, and
-Kaveh Ghazi"
+                      "Joseph Arceneaux, David MacKenzie, and Kaveh Ghazi"
                       stream))
 
 ;;; cli-options.cl ends here

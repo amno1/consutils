@@ -20,9 +20,16 @@
   (:nicknames #:env)
   (:use #:cl #:env.api)
   (:import-from #:consutils.common
+   #:%sigemptyset
+   #:%sigaddset
+   #:clear-errno
+   #:errno
+   #:argmatch-message
    #:*help-header*
    #:system-octets
-   #:default-quoting-style
+   #:listing-quoting-style
+   #:stop-finalizer-thread
+   #:*invocation-name*
    #:define-main
    #:usage-fail
    #:with-cli-args
@@ -36,8 +43,6 @@
    #:cstring
    #:with-cstrings
    #:c-isspace-p
-   #:%isatty
-   #:*invocation-name*
    #:*program-name*
    #:+signum-bound+
    #:diag

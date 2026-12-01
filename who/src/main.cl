@@ -20,9 +20,9 @@
   "Do what the OPERANDS ask for; return the exit status."
   (declare (type list operands))
   (case (length operands)
-    ((0) (who config +utmp-file+ t) 0)
-    ((1) (who config (first operands) nil) 0)
-    ((2) ;; "who am i" / "who mom likes" -- imply -m, use default file.
+    (0 (who config +utmp-file+ t) 0)
+    (1 (who config (first operands) nil) 0)
+    (2 ;; "who am i" / "who mom likes" -- imply -m, use default file.
          (setf (who-config-my-line-only config) t)
          (who config +utmp-file+ t)
          0)

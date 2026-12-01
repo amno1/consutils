@@ -81,8 +81,7 @@ or 0, 2 if EXPRESSION is syntactically invalid, and 3 if an error occurred.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "expr"
-                      "Mike Parker, James Youngman, and
-Paul Eggert"
+                      "Mike Parker, James Youngman, and Paul Eggert"
                       stream))
 
 (defun parse-cli-args (args)

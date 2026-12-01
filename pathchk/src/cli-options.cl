@@ -63,7 +63,8 @@ Jim Meyering"
          (names (with-cli-args (args :long *long-options*
                                      :short "+pP"
                                      :prefix *invocation-name*
-                                     :exit-code +exit-failure+)
+                                     :exit-code +exit-failure+
+                                     :diag-long-arg-p t)
                   (#\p (setf (pathchk-config-basic-portability-p config) t))
                   (#\P (setf (pathchk-config-extra-portability-p config) t))
                   (:portability
@@ -76,8 +77,7 @@ Jim Meyering"
                    (setf (pathchk-config-action config) :version)
                    (return-from parse-cli-args config)))))
     (when (null names)
-      (usage-fail *program-name* *invocation-name* +exit-failure+
-                  "missing operand"))
+      (program-usage-failure "missing operand"))
     (setf (pathchk-config-names config) names)
     config))
 ;;; cli-options.cl ends here

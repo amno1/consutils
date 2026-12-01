@@ -13,4 +13,5 @@ installed here is from procps.
 
 ## About
 
-Uses the shared utmp parser in `common/src/utmp.cl`. New pieces: `getloadavg` alien wrapper, uptime arithmetic, and the specific output format.
+Uses the shared utmp parser in `common/src/utmp.cl`. New pieces: `getloadavg`
+alien wrapper, uptime arithmetic, and the specific output format.

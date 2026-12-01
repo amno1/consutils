@@ -27,6 +27,7 @@
                 :components ((src "packages-api")
                              (src "common")
                              (src "api")
+                             (src "dirs")
                              (src "driver")))))
 
 (defsystem :du

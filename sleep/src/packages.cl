@@ -21,33 +21,24 @@
   (:use #:cl #:sleep.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:quote-arg
-   #:print-version-info
-   #:usage-fail
-   #:write-try-help
-   #:with-help-and-version)
-  (:import-from #:sleep.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:dtimespec-bound
-   #:%setlocale
    #:*invocation-name*
-   #:*program-name*
-   #:+exit-failure+
-   #:+lc-all+
+   #:define-main
    #:diag
-   #:diag-errno)
+   #:diag-errno
+   #:parse-standard-args
+   #:program-usage-failure
+   #:print-version-info
+   #:quote-arg
+   #:write-try-help
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:+exit-failure+)
+  (:import-from #:sleep.api
+   #:dtimespec-bound)
   (:export
    #:parse-duration
    #:xnanosleep
-   #:sleep-config
-   #:make-sleep-config
-   #:sleep-config-action
-   #:sleep-config-operands
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:run

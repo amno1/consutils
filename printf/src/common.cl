@@ -26,20 +26,26 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "printf")
 (defvar *exit-status* 0
   "The status to exit with when no error ends the program early.")
 (defvar *posixly-correct* nil)
+(defvar *point* nil
+  "NIL, or a list of the locale's decimal point once it has been asked for.")
 
 
 (declaim (ftype (function (octets &key (:start fixnum) (:end (or null fixnum)))
                           (values simple-string &optional))
                 from-octets))
 (defun from-octets (octets &key (start 0) end)
-  (sb-ext:octets-to-string octets :external-format :utf-8 :start start
-                           :end end))
+  "Return the bytes of OCTETS from START to END as a diagnostic shows them."
+  ;; The external format is looked up each time.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-ext:octets-to-string
+   octets :start start :end end
+          :external-format (list (name-external-format)
+                                 :replacement #\?)))
 
-
+
 ;;; Diagnostics and exit
 
 (declaim (ftype (function (string &rest t) nil) die))

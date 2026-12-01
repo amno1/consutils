@@ -143,19 +143,14 @@ for details about the options it supports.
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "stat" "Michael Meskes" stream))
 
-(defun %cached-mode-failure (kind str)
-  "Exit, saying that STR is a KIND argument for --cached."
-  (program-usage-failure "~a argument ~a for '--cached'~%~
-                    Valid arguments are:~{~%  - '~a'~}"
-                   kind (quote-arg str) (mapcar #'car *cached-modes*)))
-
 (defun %parse-cached-mode (str)
   "Return the caching mode that the --cached argument STR names."
   (multiple-value-bind (mode problem) (argmatch str *cached-modes*)
-    (case problem
-      (:invalid (%cached-mode-failure "invalid" str))
-      (:ambiguous (%cached-mode-failure "ambiguous" str))
-      (t mode))))
+    (when problem
+      (program-usage-failure
+       "~a" (argmatch-message problem str "--cached"
+                              (mapcar #'car *cached-modes*))))
+    mode))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a STAT-CONFIG. Exits 1 on invalid usage."

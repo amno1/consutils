@@ -16,7 +16,7 @@
 
 ;;; Commentary:
 
-;;; Signal translation (operand2sig / sig2str), dtotimespec, timer setup, and
+;;; Signal translation (operand2sig / sig2str), timer setup, and
 ;;; fork/sigwaitinfo/waitpid process supervision for timeout.
 
 ;;; Code:
@@ -25,8 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +time-t-max+ 9223372036854775807)
-(defconstant +time-t-min+ -9223372036854775808)
 (defconstant +uint-max+ #xffffffff)
 
 (deftype byte-buffer () '(simple-array (unsigned-byte 8) (*)))
@@ -36,158 +34,17 @@
   (declare (type (integer 0 4096) size))
   (make-array size :element-type '(unsigned-byte 8) :initial-element 0))
 
-;;; Linux x86_64 signals from gnulib sig2str.c & coreutils term-sig.h
-
-(defparameter *signal-table*
-  '((1 . "HUP")   (2 . "INT")    (3 . "QUIT")  (4 . "ILL")     (5 . "TRAP")
-    (6 . "ABRT")  (8 . "FPE")    (9 . "KILL")  (11 . "SEGV")   (7 . "BUS")
-    (13 . "PIPE") (14 . "ALRM")  (15 . "TERM") (10 . "USR1")   (12 . "USR2")
-    (17 . "CHLD") (23 . "URG")   (19 . "STOP") (20 . "TSTP")   (18 . "CONT")
-    (21 . "TTIN") (22 . "TTOU")  (31 . "SYS")  (29 . "POLL")   (26 . "VTALRM")
-    (27 . "PROF") (24 . "XCPU")  (25 . "XFSZ") (6 . "IOT")     (17 . "CLD")
-    (30 . "PWR")  (28 . "WINCH") (29 . "IO")   (16 . "STKFLT") (0 . "EXIT")))
-
 (defparameter *term-sigs*
   '(14 2 3 1 15 13 10 12 4 5 6 7 8 11 24 25 31 26 27 29 30 16))
-
-(defun %numeric-sig (operand)
-  "Signal number written in digits, as a number or a wait status, or -1."
-  (declare (type cstring operand))
-  ;; Signal numbers are parsed from arbitrary-length digit strings.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (val end) (parse-integer operand :junk-allowed t)
-    (if (and val
-             (= end (length operand))
-             (typep val '(integer 0 #x7fffffffffffffff)))
-        (logand val (if (>= val #xff) #xff #x7f))
-        -1)))
-
-(defun %ascii-upcase (string)
-  "STRING with the letters a to z in upper case."
-  (declare (type cstring string))
-  ;; The result is built by the generic MAP.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (map 'string (lambda (c)
-                 (if (char<= #\a c #\z)
-                     (code-char (- (char-code c) 32))
-                     c))
-       string))
-
-(defun %listed-sig (name)
-  "Number of the signal NAME in the table or written in digits, or NIL."
-  ;; Names and numbers are of unknown length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((car (rassoc name *signal-table* :test #'string=)))
-        ((and (plusp (length name))
-              (every #'c-isdigit-p name))
-         (let ((v (parse-integer name)))
-           (and (<= v +signum-bound+) v)))))
-
-(defun %rt-offset-sig (name base low high)
-  "BASE plus the signed offset after the five letters of NAME, if the offset
-is within LOW and HIGH."
-  ;; Offsets are parsed from arbitrary-length digit strings.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((len (length name)))
-    (cond ((= len 5) base)
-          ((and (find (char name 5) "+-")
-                (>= len 7)
-                (loop for i from 6 below len
-                      always (c-isdigit-p (char name i))))
-           (let ((offset (parse-integer name :start 5)))
-             (and (<= low offset high)
-                  (+ base offset)))))))
-
-(defun %realtime-sig (name)
-  "Number of the real-time signal NAME, such as RTMIN+2, or NIL."
-  ;; The signal numbers are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((rtmin (%sigrtmin))
-        (rtmax (%sigrtmax)))
-    (flet ((prefix-p (prefix)
-             (and (>= (length name) 5)
-                  (string= name prefix :end1 5))))
-      (cond ((and (> rtmin 0) (prefix-p "RTMIN"))
-             (%rt-offset-sig name rtmin 0 (- rtmax rtmin)))
-            ((and (> rtmax 0) (prefix-p "RTMAX"))
-             (%rt-offset-sig name rtmax (- rtmin rtmax) 0))))))
-
-(defun %named-sig (operand)
-  "Signal number of the name OPERAND, with or without SIG, or -1."
-  (declare (type cstring operand))
-  ;; The signal number is returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((name (%ascii-upcase operand)))
-    (or (%listed-sig name)
-        (%realtime-sig name)
-        (and (>= (length name) 3)
-             (string= name "SIG" :end1 3)
-             (let ((short (subseq name 3)))
-               (or (%listed-sig short)
-                   (%realtime-sig short))))
-        -1)))
 
 (defun operand-to-sig (operand)
   "Signal number [0..64] meant by OPERAND, or NIL after a diagnostic."
   ;; The signal number is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (operand)
-    (let ((sig (if (and (plusp (length operand))
-                        (c-isdigit-p (char operand 0)))
-                   (%numeric-sig operand)
-                   (%named-sig operand))))
-      (if (<= 0 sig +signum-bound+)
-          sig
-          (progn
-            (diag "~a: invalid signal" (quote-arg operand))
-            nil)))))
-
-(defun sig-to-str (sig)
-  "Convert SIG to display name matching timeout.c
- (0 -> \"0\", named, or RTMIN+N/RTMAX-N)."
-  ;; Signal names come from a table and from formatted numbers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (zerop sig)
-    (return-from sig-to-str "0"))
-  (let ((entry (assoc sig *signal-table*)))
-    (when entry
-      (return-from sig-to-str (cdr entry))))
-  (let ((rtmin (%sigrtmin))
-        (rtmax (%sigrtmax)))
-    (cond
-      ((and (<= rtmin sig) (<= sig rtmax))
-       (let* ((mid (+ rtmin (truncate (- rtmax rtmin) 2)))
-              (base (if (<= sig mid) rtmin rtmax))
-              (prefix (if (<= sig mid) "RTMIN" "RTMAX"))
-              (delta (- sig base)))
-         (if (zerop delta)
-             prefix
-             (format nil "~a~@d" prefix delta))))
-      (t (format nil "~d" sig)))))
-
-
-;;; Duration to timespec
-
-(defun dtotimespec (sec)
-  "Convert non-negative double SEC to (values tv_sec tv_nsec), rounding up."
-  ;; The seconds are returned as boxed words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-int:with-float-traps-masked (:overflow :underflow :invalid
-                                             :divide-by-zero :inexact)
-    (cond
-      ((not (< (float +time-t-min+ 0.0d0) sec))
-       (values +time-t-min+ 0))
-      ((not (< sec 9223372036854775808.0d0))
-       (values +time-t-max+ 999999999))
-      (t
-       (let* ((s (truncate sec))
-              (frac (* 1000000000.0d0 (- sec (float s 0.0d0))))
-              (ns (truncate frac)))
-         (when (< (float ns 0.0d0) frac)
-           (incf ns))
-         (incf s (floor ns 1000000000))
-         (setf ns (mod ns 1000000000))
-         (values s ns))))))
+  (or (signal-number operand)
+      (progn
+        (diag "~a: invalid signal" (quote-arg operand))
+        nil)))
 
 
 ;;; Signal setup & process monitoring
@@ -448,7 +305,7 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
 (declaim (inline %fork))
 (defun %fork ()
   "The pid from fork and 0, or -1 and the errno."
-  (handler-case (values (sb-posix:fork) 0)
+  (handler-case (values (fork-single-threaded) 0)
     (sb-posix:syscall-error (e)
       (values -1 (sb-posix:syscall-errno e)))))
 

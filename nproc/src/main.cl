@@ -25,6 +25,8 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("nproc")
-  (run (parse-cli-args (rest sb-ext:*posix-argv*))))
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (nproc-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

@@ -19,11 +19,3 @@ Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
 ```sh
 make
 sh tests/test-gnu.sh ../bin/stat
-```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc FFI for
-`statx`, `statfs`, `localtime_r`, `strftime`, `realpath`, `dlopen`,
-diagnostics, quoting), `printf.cl` (the printf subset the directives use, checked
-against libc by `tests/test-printf.lisp`), `api.cl` (human fstype/mode/time formatters, `QUOTING_STYLE`,
-epoch-second alignment, mount point discovery, directive/escape engine),
-`cli-options.cl`, `driver.cl`, `main.cl`.

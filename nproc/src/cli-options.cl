@@ -28,6 +28,7 @@
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (nproc-config (:copier nil))
+    (action :run)
     (mode :current-overridable)
     (ignore 0 :type (unsigned-byte 64))))
 
@@ -62,12 +63,14 @@ then they will determine the minimum and maximum returned value respectively.
 
 (defun %parse-ignore (string)
   "xnumtoumax(STRING, 10, 0, ULONG_MAX, ...) with XTOINT_MAX_QUIET: a
-   decimal number (leading white space and + allowed); too large is clamped."
+decimal number (leading white space and + allowed); too large is clamped."
   (with-cstrings (string)
     (let* ((n (length string))
            (i (or (position-if-not #'c-isspace-p string) n))
            (i (if (and (< i n) (char= (char string i) #\+)) (1+ i) i)))
-      (if (and (< i n) (every #'digit-char-p (subseq string i)))
+      (if (and (< i n)
+               (loop for j from i below n
+                     always (c-isdigit-p (char string j))))
           (clamp-ulong (parse-integer string :start i))
           (progn (diag "invalid number: ~a" (quote-arg string))
                  (sb-ext:exit :code 1 :abort t))))))
@@ -77,19 +80,16 @@ then they will determine the minimum and maximum returned value respectively.
   (let* ((config (make-nproc-config))
          (operands
            (with-cli-args (args :long *long-options* :prefix *invocation-name*
-                                :value value)
+                                :diag-long-arg-p t
+                                :value value :key key)
              (:all (setf (nproc-config-mode config) :all))
              (:ignore (setf (nproc-config-ignore config) (%parse-ignore value)))
-             (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
-             (:version (print-version) (finish-output)
-                       (sb-ext:exit :code 0 :abort t)))))
+             ((:help :version)
+              (setf (nproc-config-action config) key)
+              (return-from parse-cli-args config)))))
     (when operands
-      (diag "extra operand ~a" (quote-arg (first operands)))
-      (usage-failure-quiet))
+      (program-usage-failure "extra operand ~a"
+                             (quote-arg (first operands))))
     config))
-
-(defun usage-failure-quiet ()
-  "The try-help line after a diagnostic already printed; exit 1."
-  (try-help-and-exit 1))
 
 ;;; cli-options.cl ends here

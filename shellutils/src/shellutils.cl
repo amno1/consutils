@@ -28,12 +28,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline %c-signal))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("signal" %c-signal) sb-sys:system-area-pointer
-    (signum sb-alien:int)
-    (handler sb-sys:system-area-pointer)))
-
 
 ;;; Internal helpers
 
@@ -42,12 +36,29 @@
         ((listp x) x)
         (t (list x))))
 
-(defun %octets-string (octets)
-  "Return the bytes OCTETS, which may be adjustable, as a Latin-1 string."
-  ;; Public Lisp API: the vector is whatever was collected or passed in.
+(defun %operands (args)
+  "Return ARGS, or the list that is all of them."
+  (declare (type list args))
+  (if (and (= (length args) 1) (listp (first args)))
+      (first args)
+      args))
+
+(defun %quoting-style (program style matcher)
+  "Return the quoting style STYLE asks for, NIL for none.
+
+MATCHER looks up the name of a style for PROGRAM."
+  ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (consutils.common:byte-string
-   (coerce octets '(simple-array (unsigned-byte 8) (*)))))
+  (let ((found
+          (cond
+            ((null style) nil)
+            ((keywordp style) style)
+            (t (multiple-value-bind (found problem)
+                   (funcall matcher (string style))
+                 (when problem
+                   (error "~a: ~a" program problem))
+                 found)))))
+    (if (eq found :literal) nil found)))
 
 (defun %emit-text (text stream &optional newline)
   (when stream
@@ -56,12 +67,27 @@
       (write-char (if (eq newline :zero) #\Nul #\Newline) stream)))
   text)
 
+(defun %wait-status (pid)
+  "Wait for the child PID to end and return its exit status."
+  ;; Public Lisp API: sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((status
+          (loop
+            (handler-case (return (nth-value 1 (sb-posix:waitpid pid 0)))
+              (sb-posix:syscall-error (e)
+                (unless (= (sb-posix:syscall-errno e) sb-posix:eintr)
+                  (error e)))))))
+    (cond
+      ((sb-posix:wifexited status) (sb-posix:wexitstatus status))
+      ((sb-posix:wifsignaled status) (+ 128 (sb-posix:wtermsig status)))
+      (t 1))))
+
 (defun %fork-and-wait (child-thunk)
   "Run CHILD-THUNK in a forked child process and return its exit status."
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((pid (sb-posix:fork)))
+  (let ((pid (consutils.common:fork-single-threaded)))
     (cond
       ((zerop pid)
        (handler-case
@@ -71,55 +97,7 @@
          (error (e)
            (declare (ignore e))
            (sb-ext:exit :code 125 :abort t))))
-      (t
-       (multiple-value-bind (_pid status) (sb-posix:waitpid pid 0)
-         (declare (ignore _pid))
-         (cond
-           ((sb-posix:wifexited status) (sb-posix:wexitstatus status))
-           ((sb-posix:wifsignaled status) (+ 128 (sb-posix:wtermsig status)))
-           (t 1)))))))
-
-(defun %byte-input (fd)
-  "Return a stream that reads bytes from the descriptor FD."
-  (sb-sys:make-fd-stream fd :input t :element-type '(unsigned-byte 8)
-                            :auto-close nil))
-
-(defun %call-with-output-fd (stream fn)
-  "Invoke FN with a POSIX output file descriptor, copying into STREAM when
-STREAM is not backed by an fd (such as a string output stream)."
-  ;; Public Lisp API: accepts arbitrary Lisp stream targets.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond
-    ((null stream)
-     (funcall fn 1))
-    ((and (typep stream 'sb-sys:fd-stream)
-          (ignore-errors (sb-sys:fd-stream-fd stream)))
-     (finish-output stream)
-     (funcall fn (sb-sys:fd-stream-fd stream)))
-    (t
-     (multiple-value-bind (rfd wfd) (sb-posix:pipe)
-       (let* ((char-p (subtypep (stream-element-type stream) 'character))
-              (reader (sb-thread:make-thread
-                       (lambda ()
-                         (let ((in (%byte-input rfd))
-                               (buf (make-array
-                                     65536 :element-type '(unsigned-byte 8))))
-                           (loop for n = (read-sequence buf in)
-                                 while (plusp n)
-                                 do (if char-p
-                                        (dotimes (i n)
-                                          (write-char (code-char (aref buf i))
-                                                      stream))
-                                        (write-sequence buf stream :end n)))))
-                       :name "shellutils-pipe-reader")))
-         (unwind-protect
-              (prog1 (funcall fn wfd)
-                (sb-posix:close wfd)
-                (setf wfd -1))
-           (when (>= wfd 0)
-             (ignore-errors (sb-posix:close wfd)))
-           (ignore-errors (sb-thread:join-thread reader))
-           (ignore-errors (sb-posix:close rfd))))))))
+      (t (%wait-status pid)))))
 
 
 ;;; Utilities (A-Z + [)
@@ -129,7 +107,7 @@ STREAM is not backed by an fd (such as a string output stream)."
 If STREAM is non-nil, write the result followed by a newline to STREAM."
   (multiple-value-bind (machine err) (arch.api:machine-architecture)
     (when err
-      (error "arch: uname failed (~a)" (sb-int:strerror err)))
+      (error "arch: uname failed (~a)" (strerror err)))
     (%emit-text machine stream t)))
 
 (defun basename (names &key suffix multiple zero quote stream)
@@ -173,7 +151,8 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :base2msbf base2msbf :base2lsbf base2lsbf
                         :z85 z85 :base58 base58
                         :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))))
+                        :wrap wrap :out-fd fd :error-stream error-stream))
+   (list infile)))
 
 (defun base64 (infile &key decode ignore-garbage (wrap 76)
                            (stream *standard-output*)
@@ -184,7 +163,8 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
    (lambda (fd)
      (basenc.api:base64 (or infile "-")
                         :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))))
+                        :wrap wrap :out-fd fd :error-stream error-stream))
+   (list infile)))
 
 (defun base32 (infile &key decode ignore-garbage (wrap 76)
                            (stream *standard-output*)
@@ -195,7 +175,8 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
    (lambda (fd)
      (basenc.api:base32 (or infile "-")
                         :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))))
+                        :wrap wrap :out-fd fd :error-stream error-stream))
+   (list infile)))
 
 (defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
                        show-ends ends show-nonprinting vmode show-tabs tabs
@@ -218,7 +199,8 @@ zero-copy/streaming/parallel SIMD path. Returns exit status (0 or 1)."
                   :implementation implementation
                   :threads threads
                   :chunk-size chunk-size
-                  :out-fd fd))))
+                  :out-fd fd))
+   (%ensure-list files)))
 
 ;; The ids a chrooted command is to run with.
 (defstruct (chroot-ids (:copier nil))
@@ -391,7 +373,7 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
         (reference
          (multiple-value-bind (s ns err) (date.api:file-mtime reference)
            (when err
-             (error "date: ~a: ~a" reference (sb-int:strerror err)))
+             (error "date: ~a: ~a" reference (strerror err)))
            (emit-ts s ns)))
         (resolution
          (multiple-value-bind (s ns) (date.api:time-resolution)
@@ -404,7 +386,7 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
              (when set
                (let ((err (date.api:set-system-time s ns)))
                  (when err
-                   (error "date: cannot set date: ~a" (sb-int:strerror err)))))
+                   (error "date: cannot set date: ~a" (strerror err)))))
              (emit-ts s ns))))
         (t
          (multiple-value-bind (s ns) (date.api:current-time)
@@ -429,24 +411,23 @@ list. If STREAM is non-nil, writes formatted output to STREAM."
   "Return the block size BLOCK-SIZE asks for and the options for it."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond
-    ((integerp block-size) (values block-size human-options))
-    (t (multiple-value-bind (size options err)
-           (du.api:parse-block-size (princ-to-string block-size))
-         (when err
-           (error "du: invalid block size ~s" block-size))
-         (values size (or options human-options))))))
+  (if (integerp block-size)
+      (values block-size human-options)
+      (multiple-value-bind (size options)
+          (du.api:parse-block-size (princ-to-string block-size))
+        (unless size
+          (error "du: invalid block size ~s" block-size))
+        (values size (or options human-options)))))
 
 (defun %du-sizes (bytes human-readable si block-size)
   "Return the block size and human-readable options for DU."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((options (cond (bytes nil)
-                       (human-readable '(:autoscale t :si t :base-1024 t))
-                       (si '(:autoscale t :si t :base-1024 nil)))))
-    (cond ((or bytes human-readable si) (values 1 options))
-          (block-size (%du-block-size block-size options))
-          (t (values 1024 options)))))
+  (cond (bytes (values 1 nil))
+        (human-readable (values 1 du.api:*human-options*))
+        (si (values 1 du.api:*si-options*))
+        (block-size (%du-block-size block-size nil))
+        (t (values 1024 nil))))
 
 (defun %du-threshold (threshold)
   "Return THRESHOLD as a number."
@@ -454,9 +435,8 @@ list. If STREAM is non-nil, writes formatted output to STREAM."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((null threshold) 0)
         ((integerp threshold) threshold)
-        (t (multiple-value-bind (value err)
-               (du.api:parse-threshold (princ-to-string threshold))
-             (when err
+        (t (let ((value (du.api:parse-threshold (princ-to-string threshold))))
+             (unless (integerp value)
                (error "du: invalid threshold ~s" threshold))
              value))))
 
@@ -464,13 +444,10 @@ list. If STREAM is non-nil, writes formatted output to STREAM."
   "Return the time format the time style STYLE stands for."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((null style) "%Y-%m-%d %H:%M")
-        ((string= style "full-iso") "%Y-%m-%d %H:%M:%S.%N %z")
-        ((string= style "long-iso") "%Y-%m-%d %H:%M")
-        ((string= style "iso") "%Y-%m-%d")
-        ((zerop (length style)) "%Y-%m-%d %H:%M")
-        ((char= (char style 0) #\+) (subseq style 1))
-        (t style)))
+  (if (member style '(nil "") :test #'equal)
+      (du.api:time-style-format "long-iso")
+      ;; What is no time style is taken to be a format.
+      (or (du.api:time-style-format style) style)))
 
 (defun du (&key (files '(".")) all apparent-size block-size bytes count-links
                 dereference dereference-args exclude files0-from human-readable
@@ -486,14 +463,15 @@ Returns the exit status (0 on success, 1 on failure)."
     (multiple-value-bind (size human-options)
         (%du-sizes bytes human-readable si block-size)
       (du.api:run
-       (du.api:make-du-config
+       (du.api:finish-du-config
+        (du.api:make-du-config
         :null-terminate (not (null null))
         :all (not (null all))
         :apparent-size (not (null (or apparent-size bytes)))
         :block-size size
         :human-opts human-options
         :total (not (null total))
-        :max-depth (if summarize 0 max-depth)
+        :max-depth max-depth
         :max-depth-specified (not (null (or summarize max-depth)))
         :summarize (not (null summarize))
         :symlink-mode (cond (dereference :logical)
@@ -510,32 +488,35 @@ Returns the exit status (0 on success, 1 on failure)."
         :time-format (%du-time-format time-style)
         :excludes (%ensure-list exclude)
         :files0-from files0-from
-        :files (%ensure-list files))))))
+        :files (%ensure-list files)))))))
+
+(defun %echo-escapes (text)
+  "Return TEXT with its escapes interpreted, and true if \\c ended it."
+  ;; Public Lisp API: the string is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((format (%text-format text))
+         (out (make-array 64 :element-type '(unsigned-byte 8)
+                             :adjustable t :fill-pointer 0))
+         (stop (echo.api:interpret-escapes (%encode text format) out)))
+    (values (%decode (coerce out '(simple-array (unsigned-byte 8) (*)))
+                     format)
+            stop)))
 
 (defun echo (args &key no-newline escapes (stream *standard-output*))
   "Output ARGS separated by spaces and followed by a newline unless NO-NEWLINE
 is true. If ESCAPES is true, backslash escapes (and \\c truncation) are
 interpreted. Writes to STREAM if non-nil and returns the emitted string."
-  (let* ((list (mapcar #'princ-to-string (%ensure-list args)))
-         (joined (with-output-to-string (s)
-                   (loop for (item . more) on list
-                         do (write-string item s)
-                            (when more (write-char #\Space s)))))
-         (stop nil)
-         (result
-           (if escapes
-               (let ((out (make-array 64 :element-type '(unsigned-byte 8)
-                                         :adjustable t :fill-pointer 0)))
-                 (setf stop
-                       (echo.api:interpret-escapes (consutils.common:string-bytes joined) out))
-                 (%octets-string out))
-               joined))
-         (final (if (or no-newline stop)
-                    result
-                    (concatenate 'string result (string #\Newline)))))
-    (when stream
-      (write-string final stream))
-    final))
+  ;; Public Lisp API: arguments are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((joined (format nil "~{~a~^ ~}" (%ensure-list args))))
+    (multiple-value-bind (result stop)
+        (if escapes (%echo-escapes joined) (values joined nil))
+      (let ((final (if (or no-newline stop)
+                       result
+                       (concatenate 'string result (string #\Newline)))))
+        (when stream
+          (write-string final stream))
+        final))))
 
 (defun %env-start (ignore-environment env0-from base)
   "Return the environment ENV starts from."
@@ -546,27 +527,16 @@ interpreted. Writes to STREAM if non-nil and returns the emitted string."
      (env.api:read-env0-file env0-from))
     (ignore-environment nil)
     (env0-from
-     (let ((current (copy-list base)))
-       (dolist (e (env.api:read-env0-file env0-from) current)
-         (setf current (if (find #\= e)
-                           (env.api:env-vector-set current e)
-                           (append current (list e)))))))
+     (let ((current (copy-list base))
+           ;; Entries without `=' not yet appended, last first.
+           (bare nil))
+       (dolist (e (env.api:read-env0-file env0-from))
+         (if (find #\= e)
+             (setf current (env.api:env-vector-set
+                            (nconc current (nreverse (shiftf bare nil))) e))
+             (push e bare)))
+       (nconc current (nreverse bare))))
     (t (copy-list base))))
-
-(defun %env-listing-style (quoting-style)
-  "Return the quoting style QUOTING-STYLE asks for, NIL for none."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((style
-          (cond
-            ((null quoting-style) nil)
-            ((keywordp quoting-style) quoting-style)
-            (t (multiple-value-bind (found problem)
-                   (env.api:match-quoting-style (string quoting-style))
-                 (when problem
-                   (error "env: ~a" problem))
-                 found)))))
-    (if (eq style :literal) nil style)))
 
 (defun %env-print (environment style null stream)
   "Write ENVIRONMENT to STREAM, if any, quoted in STYLE."
@@ -576,7 +546,9 @@ interpreted. Writes to STREAM if non-nil and returns the emitted string."
     (let ((end (if null #\Nul #\Newline)))
       (dolist (entry environment)
         (write-string (if style
-                          (env.api:format-entry (consutils.common:string-bytes entry) style)
+                          (%quoted-text
+                           entry (lambda (octets)
+                                   (env.api:format-entry octets style)))
                           entry)
                       stream)
         (write-char end stream)))))
@@ -586,27 +558,41 @@ interpreted. Writes to STREAM if non-nil and returns the emitted string."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (dolist (s (%ensure-list signals))
-    (setf (aref table (env.api:parse-signal-spec (princ-to-string s)))
+    (setf (aref table (or (env.api:parse-signal-spec (princ-to-string s))
+                          (error "env: ~a: invalid signal" s)))
           value)))
 
-(defun %env-exec (program argv environment chdir default ignore block)
-  "In the child: set up signals and directory, then execute PROGRAM."
+(defun %env-exec (program argv environment chdir signals list-p)
+  "In the child: set up signals and directory, then execute PROGRAM.
+
+SIGNALS is NIL, or a list of the signal modes and the signals to block."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (not (or default ignore block))
-      (progn
-        (when chdir (sb-posix:chdir chdir))
-        (env.api:exec-with-env program argv environment nil))
-      (let ((modes (make-array 65 :initial-element nil))
-            (blocked (make-array 65 :initial-element nil))
-            (unblocked (make-array 65 :initial-element nil)))
-        (%env-mark modes default :default)
-        (%env-mark modes ignore :ignore)
-        (%env-mark blocked block t)
-        (when chdir (sb-posix:chdir chdir))
-        (env.api:apply-signal-mask blocked unblocked)
-        (env.api:exec-with-env program argv environment
-                               (env.api:reset-signal-handlers modes)))))
+  (when chdir
+    (sb-posix:chdir chdir))
+  ;; The signals changed here may be ones SBCL collects garbage with.
+  (sb-sys:without-gcing
+   (let ((deferred nil))
+    (when signals
+      (destructuring-bind (modes blocked) signals
+        (setf deferred (env.api:reset-signal-handlers modes))
+        (env.api:apply-signal-mask blocked)))
+    ;; Listed once set up, as env does.
+    (when list-p
+      (env.api:list-signal-handling))
+    (env.api:exec-with-env program argv environment deferred))))
+
+(defun %env-signals (default ignore block)
+  "Return what %ENV-EXEC is to do about signals, or NIL."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (or default ignore block)
+    (let ((modes (make-array 65 :initial-element nil))
+          (blocked (make-array 65 :initial-element nil)))
+      (%env-mark modes default :default)
+      (%env-mark modes ignore :ignore)
+      (%env-mark blocked block t)
+      (list modes blocked))))
 
 (defun env (&key command ignore-environment unset set chdir null argv0
                  quoting-style default-signal ignore-signal block-signal
@@ -632,30 +618,32 @@ child exit status (when COMMAND is provided)."
           (setf environment (env.api:env-vector-unset environment name))))
       (dolist (assignment (%ensure-list set))
         (setf environment (env.api:env-vector-set environment assignment)))
-      (when list-signal-handling
-        (env.api:list-signal-handling))
       (cond
         ((null command)
-         (%env-print environment (%env-listing-style quoting-style) null
+         (when list-signal-handling
+           (env.api:list-signal-handling))
+         (%env-print environment (%quoting-style
+                                  "env" quoting-style
+                                  #'env.api:match-quoting-style) null
                      stream)
          environment)
         (t
-         (%fork-and-wait
-          (lambda ()
-            (%env-exec (first command)
-                       (if argv0 (cons argv0 (rest command)) command)
-                       environment chdir default-signal ignore-signal
-                       block-signal))))))))
+         ;; Parsed here, so that a bad signal is the caller's error.
+         (let ((signals (%env-signals default-signal ignore-signal
+                                      block-signal)))
+           (%fork-and-wait
+            (lambda ()
+              (%env-exec (first command)
+                         (if argv0 (cons argv0 (rest command)) command)
+                         environment chdir signals
+                         list-signal-handling)))))))))
 
 (defun expr (&rest tokens)
   "Evaluate an expression given as TOKENS (atoms are coerced to strings; a
 single list argument is also accepted). Returns an integer or string."
   (let* ((consutils.common:*program-name* "expr")
          (expr.api:*exit-on-error* nil)
-         (flat (if (and (= (length tokens) 1) (listp (first tokens)))
-                   (first tokens)
-                   tokens))
-         (strs (mapcar #'princ-to-string flat))
+         (strs (mapcar #'princ-to-string (%operands tokens)))
          (val (expr.api:evaluate-expr strs)))
     (ecase (expr.api:expr-value-type val)
       (:int (expr.api:expr-value-int val))
@@ -665,12 +653,25 @@ single list argument is also accepted). Returns an integer or string."
   (loop for (p . e) in factor-alist
         nconc (make-list e :initial-element p)))
 
+(defun %words (line)
+  "Return the parts of LINE that blanks separate."
+  (declare (type string line))
+  ;; The positions are of a string of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (flet ((blank-p (c) (member c '(#\Space #\Tab #\Return))))
+    (loop for start = (position-if-not #'blank-p line)
+            then (and end (position-if-not #'blank-p line :start end))
+          for end = (and start (position-if #'blank-p line :start start))
+          while start
+          collect (subseq line start end))))
+
 (defun factor (numbers &key exponents debug (stream *standard-output*))
   "Factorize integer(s) NUMBERS into prime factors.
 If NUMBERS is a single integer or string, returns the flat list of prime
 factors (or an alist ((prime . exponent) ...) when EXPONENTS is true). If
 NUMBERS is a list, returns a list of factorizations. If NUMBERS is NIL, reads
-lines from *STANDARD-INPUT*. Writes formatted lines to STREAM when non-nil."
+numbers separated by blanks or newlines from *STANDARD-INPUT*. Writes
+formatted lines to STREAM when non-nil."
   (declare (ignore debug))
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
@@ -685,8 +686,10 @@ lines from *STANDARD-INPUT*. Writes formatted lines to STREAM when non-nil."
                                (error
                                 "factor: ~d is not a valid positive integer" x)
                                x)
-                           (factor.api:parse-positive-integer
-                            (princ-to-string x))))
+                           (or (factor.api:parse-positive-integer
+                                (princ-to-string x))
+                               (error "factor: ~s is not a valid positive ~
+                                       integer" x))))
                     (fs (factor.api:factorize n)))
                (when stream
                  (factor.api:lbuf-write-line
@@ -697,14 +700,9 @@ lines from *STANDARD-INPUT*. Writes formatted lines to STREAM when non-nil."
         (single-p (factor-one numbers))
         (numbers (mapcar #'factor-one numbers))
         (t
-         (let ((res nil))
-           (loop for line = (read-line *standard-input* nil nil)
-                 while line
-                 do (let ((trimmed
-                           (string-trim '(#\Space #\Tab #\Return) line)))
-                      (when (plusp (length trimmed))
-                        (push (factor-one trimmed) res))))
-           (nreverse res)))))))
+         (loop for line = (read-line *standard-input* nil nil)
+               while line
+               nconc (mapcar #'factor-one (%words line))))))))
 
 (defun false (&rest args)
   "Do nothing, unsuccessfully; always returns NIL."
@@ -717,34 +715,19 @@ specified USERS (string or list of strings)."
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (labels ((names-for-gids (gids)
-             (mapcar
-              (lambda (g) (or (groups.api:group-name g) (princ-to-string g)))
-              gids))
-           (for-user (username)
-             (let* ((rgid nil) (egid nil) (pw-gid nil) (ruid nil))
-               (cond
-                 (username
-                  (multiple-value-bind (uid gid)
-                      (groups.api:lookup-user username)
-                    (unless uid (error "groups: ~s: no such user" username))
-                    (setf ruid uid rgid gid egid gid)
-                    (let ((pw (consutils.common:lookup-pwuid ruid)))
-                      (when pw (setf pw-gid (sb-posix:passwd-gid pw))))))
-                 (t
-                  (setf rgid (sb-posix:getgid) egid (sb-posix:getegid))))
-               (let ((extra (if username
-                                (groups.api:user-groups username
-                                                        (or pw-gid egid))
-                                (groups.api:process-groups egid))))
-                 (when (eq extra :error)
-                   (error "groups: failed to get groups"))
-                 (let ((gids (list rgid)))
-                   (when (/= egid rgid) (push egid gids))
-                   (dolist (g extra)
-                     (when (and (/= g rgid) (/= g egid))
-                       (push g gids)))
-                   (names-for-gids (nreverse gids)))))))
+  (flet ((for-user (username)
+           (multiple-value-bind (rgid egid)
+               (if username
+                   (multiple-value-bind (uid gid)
+                       (groups.api:lookup-user username)
+                     (unless uid
+                       (error "groups: ~s: no such user" username))
+                     (values gid gid))
+                   (values (sb-posix:getgid) (sb-posix:getegid)))
+             (let ((gids (groups.api:group-ids username rgid egid)))
+               (when (eq gids :error)
+                 (error "groups: failed to get groups"))
+               (mapcar #'groups.api:group-label gids)))))
     (cond
       ((null users)
        (let ((gs (for-user nil)))
@@ -771,33 +754,27 @@ specified USERS (string or list of strings)."
 ;; Public Lisp API: ids, names and streams are whatever callers and the system
 ;; give, so the notes about generic arguments are muffled.
 (defun %id-numbers (username)
-  "Return the real and effective user and group IDs of USERNAME or of us."
+  "Return the real and effective user and group IDs of USERNAME or of us, and
+the name to look up the groups of."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if username
-      (multiple-value-bind (uid gid ok) (id.api:lookup-user-spec username)
-        (unless ok
+      (multiple-value-bind (uid gid name) (id.api:lookup-user-spec username)
+        (unless name
           (error "id: ~s: no such user" username))
-        (values uid uid gid gid))
+        (values uid uid gid gid name))
       (values (sb-posix:getuid) (sb-posix:geteuid)
-              (sb-posix:getgid) (sb-posix:getegid))))
+              (sb-posix:getgid) (sb-posix:getegid) nil)))
 
-(defun %id-gids (username ruid egid rgid)
-  "Return the group IDs of USERNAME, or of us, the real and effective first."
+(defun %id-gids (name egid rgid)
+  "Return the group IDs of the user NAME, or of us when NAME is NIL, the real
+and effective first."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((extra (if username
-                   (let ((pw (consutils.common:lookup-pwuid ruid)))
-                     (id.api:user-groups
-                      username (if pw (sb-posix:passwd-gid pw) egid)))
+  (let ((extra (if name
+                   (id.api:user-groups name rgid)
                    (id.api:process-groups egid))))
     (when (eq extra :error)
       (error "id: failed to get groups"))
-    (let ((gids (list rgid)))
-      (when (/= egid rgid)
-        (push egid gids))
-      (dolist (g extra)
-        (when (and (/= g rgid) (/= g egid))
-          (push g gids)))
-      (nreverse gids))))
+    (consutils.common:order-group-ids rgid egid extra)))
 
 (defun %id-group-or-number (gid)
   "Return the name of the group GID, or GID as a string if it has none."
@@ -852,10 +829,10 @@ NAMES is a list of the names of the real user and group."
 (defun %id-record (username stream end-byte)
   "Return, and print to STREAM, everything id tells about USERNAME or us."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (ruid euid rgid egid) (%id-numbers username)
+  (multiple-value-bind (ruid euid rgid egid name) (%id-numbers username)
     (let* ((user (id.api:user-name ruid))
            (group (id.api:group-name rgid))
-           (gids (%id-gids username ruid egid rgid)))
+           (gids (%id-gids name egid rgid)))
       (when stream
         (%id-print-record ruid euid rgid egid gids (list user group)
                           end-byte))
@@ -873,7 +850,7 @@ and ZERO are as for ID."
   (let ((end-byte (if zero 0 10)))
     (if (null choice)
         (%id-record username stream end-byte)
-        (multiple-value-bind (ruid euid rgid egid) (%id-numbers username)
+        (multiple-value-bind (ruid euid rgid egid login) (%id-numbers username)
           (case choice
             (:user
              (let ((uid (if real ruid euid)))
@@ -884,7 +861,7 @@ and ZERO are as for ID."
                (%id-emit-one (if name (%id-group-or-number gid) gid)
                              stream end-byte)))
             (t
-             (let ((gids (%id-gids username ruid egid rgid)))
+             (let ((gids (%id-gids login egid rgid)))
                (%id-emit-list (if name
                                   (mapcar #'%id-group-or-number gids)
                                   gids)
@@ -912,7 +889,10 @@ Supports TARGET (user string or list), -Z CONTEXT, -g GROUP, -G GROUPS,
 
 (defun link (file1 file2)
   "Create a hard link FILE2 pointing to FILE1. Returns T."
-  (link.api:link-file file1 file2)
+  (let ((errno (link.api:link-file file1 file2)))
+    (when errno
+      (error "link: cannot create link ~a to ~a: ~a"
+             file2 file1 (strerror errno))))
   t)
 
 (defun logname (&key stream)
@@ -929,20 +909,46 @@ forked child with niceness adjusted by ADJUSTMENT (default 10)."
     (when (null cmd-list)
       (multiple-value-bind (prio err) (nice.api:get-niceness)
         (when err
-          (error "nice: cannot get niceness: ~a" (sb-int:strerror err)))
+          (error "nice: cannot get niceness: ~a" (strerror err)))
         (return-from nice prio)))
     (let ((adj (cond ((null adjustment) 10)
                      ((integerp adjustment) adjustment)
-                     (t (multiple-value-bind (val err)
-                            (nice.api:parse-adjustment
+                     (t (or (nice.api:parse-adjustment
                              (princ-to-string adjustment))
-                          (when err (error "nice: ~a" err))
-                          val)))))
+                            (error "nice: invalid adjustment ~s"
+                                   adjustment))))))
       (%fork-and-wait
        (lambda ()
          (nice.api:adjust-niceness adj)
          (let ((rc (nice.api:exec-command cmd-list)))
            (sb-ext:exit :code rc :abort t)))))))
+
+(defun %fd-closed-p (fd)
+  "True when the descriptor FD is not open."
+  (declare (type (signed-byte 32) fd))
+  (handler-case (progn (sb-posix:fcntl fd sb-posix:f-getfd) nil)
+    (sb-posix:syscall-error () t)))
+
+(defun %nohup-redirect (home-dir)
+  "In the child: take standard input and outputs away from the terminal."
+  ;; Public Lisp API: the directory is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((out-tty (consutils.terminal:isatty-p 1))
+        (err-tty (consutils.terminal:isatty-p 2)))
+    (when (consutils.terminal:isatty-p 0)
+      (let ((in-fd (sb-posix:open "/dev/null" sb-posix:o-rdonly)))
+        (when (/= in-fd 0)
+          (sb-posix:dup2 in-fd 0)
+          (sb-posix:close in-fd))))
+    (cond
+      ;; Standard error with nowhere else to go needs the file too.
+      ((or out-tty (and err-tty (%fd-closed-p 1)))
+       (let ((out-fd (nohup.api:open-nohup-out out-tty home-dir)))
+         (when (minusp out-fd)
+           (sb-ext:exit :code 125 :abort t))
+         (when err-tty
+           (sb-posix:dup2 out-fd 2))))
+      (err-tty (sb-posix:dup2 1 2)))))
 
 (defun nohup (command &optional home-dir)
   "Run COMMAND in a forked child immune to SIGHUP, redirecting TTY stdout/stderr
@@ -955,22 +961,9 @@ to nohup.out and TTY stdin from /dev/null. Returns the child exit status."
       (error "nohup: missing operand"))
     (%fork-and-wait
      (lambda ()
-       (%c-signal sb-posix:sighup (sb-sys:int-sap 1))
-       (when (plusp (sb-unix:unix-isatty 0))
-         (let ((in-fd (sb-posix:open "/dev/null" sb-posix:o-rdonly)))
-           (when (/= in-fd 0)
-             (sb-posix:dup2 in-fd 0)
-             (sb-posix:close in-fd))))
-       (when (plusp (sb-unix:unix-isatty 1))
-         (let ((out-fd (nohup.api:open-nohup-out t home-dir)))
-           (unless out-fd (sb-ext:exit :code 125 :abort t))
-           (when (/= out-fd 1)
-             (sb-posix:dup2 out-fd 1)
-             (sb-posix:close out-fd))
-           (when (plusp (sb-unix:unix-isatty 2))
-             (sb-posix:dup2 1 2))))
-       (let ((rc (nohup.api:exec-command cmd-list)))
-         (sb-ext:exit :code rc :abort t))))))
+       (%nohup-redirect home-dir)
+       ;; EXEC-COMMAND ignores SIGHUP.
+       (sb-ext:exit :code (nohup.api:exec-command cmd-list) :abort t)))))
 
 (defun nproc (&key all (ignore 0) (environment #'sb-ext:posix-getenv) stream)
   "Return the number of installed (when ALL) or available processing units,
@@ -1027,20 +1020,15 @@ string (or NIL if unset). With a list of variables, returns an alist of
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((qs (cond
-              ((null quoting-style) nil)
-              ((keywordp quoting-style) quoting-style)
-              (t (multiple-value-bind (st prob)
-                     (printenv.api:match-quoting-style (string quoting-style))
-                   (when prob (error "printenv: ~a" prob))
-                   st))))
+  (let ((qs (%quoting-style "printenv" quoting-style
+                            #'printenv.api:match-quoting-style))
         (term (if null #\Nul #\Newline)))
-    (when (eq qs :literal) (setf qs nil))
     (flet ((emit-entry (str)
              (when stream
                (write-string (if qs
-                                 (printenv.api:format-entry (consutils.common:string-bytes str)
-                                                            qs)
+                                 (%quoted-text
+                                  str (lambda (octets)
+                                        (printenv.api:format-entry octets qs)))
                                  str)
                              stream)
                (write-char term stream))))
@@ -1059,15 +1047,40 @@ string (or NIL if unset). With a list of variables, returns an alist of
                do (dolist (v vals) (emit-entry v))
                collect (cons name (first vals))))))))
 
+(defun %printf-stream (arguments)
+  "Return the stream ARGUMENTS end by naming, and the arguments before it."
+  (declare (type list arguments))
+  ;; The arguments are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((n (length arguments)))
+    (if (and (>= n 2)
+             (eq (nth (- n 2) arguments) :stream)
+             (typep (car (last arguments)) '(or null stream)))
+        (values (car (last arguments)) (butlast arguments 2))
+        (values *standard-output* arguments))))
+
 (defun printf (format-string &rest arguments)
-  "Format and print ARGUMENTS according to C/POSIX printf FORMAT-STRING to
-*STANDARD-OUTPUT*. Returns the formatted string."
-  (let ((s (with-output-to-string (out)
-             (let ((printf.api:*out-stream* out))
-               (printf.api:run format-string
-                               (mapcar #'princ-to-string arguments))))))
-    (write-string s *standard-output*)
-    s))
+  "Format and print ARGUMENTS according to C/POSIX printf FORMAT-STRING.
+ARGUMENTS may end in :STREAM and a stream to write to in place of
+*STANDARD-OUTPUT*, or NIL to write nowhere. Returns the formatted string."
+  ;; Public Lisp API: arguments are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (stream arguments) (%printf-stream arguments)
+    (let* ((strings (mapcar #'princ-to-string arguments))
+           (format (apply #'%text-format format-string strings)))
+      (flet ((as-name (string)
+               ;; Where names are bytes, give wider text to printf as UTF-8.
+               (if (eq format (consutils.common:name-external-format))
+                   string
+                   (%decode (%encode string format) :latin-1))))
+        (let* ((bytes (with-output-to-string (out)
+                        (let ((printf.api:*out-stream* out))
+                          (printf.api:run (as-name format-string)
+                                          (mapcar #'as-name strings)))))
+               (text (%decode (consutils.common:string-bytes bytes) format)))
+          (when stream
+            (write-string text stream))
+          text)))))
 
 (defun pwd (&key logical physical stream)
   "Return the current working directory string. If LOGICAL is true (and
@@ -1089,29 +1102,25 @@ the resolved string (or list of strings, or signals an error on failure)."
                     (canonicalize-existing readlink.api:+can-existing+)
                     (canonicalize readlink.api:+can-all-but-last+)
                     (t nil)))
-        (qs (cond
-              ((null quoting-style) nil)
-              ((keywordp quoting-style) quoting-style)
-              (t (multiple-value-bind (st prob)
-                     (readlink.api:match-quoting-style (string quoting-style))
-                   (when prob (error "readlink: ~a" prob))
-                   st))))
+        (qs (%quoting-style "readlink" quoting-style
+                            #'readlink.api:match-quoting-style))
         (single-p (stringp files)))
-    (when (eq qs :literal) (setf qs nil))
     (labels ((resolve-one (file emit-term)
                (multiple-value-bind (val err)
                    (if mode
                        (readlink.api:canonicalize-path file mode)
                        (readlink.api:read-symlink file))
                  (when err
-                   (error "readlink: ~a: ~a" file (sb-int:strerror err)))
+                   (error "readlink: ~a: ~a" file (strerror err)))
                  (when stream
-                   (write-string (if qs
-                                     (readlink.api:quote-string
-                                      (consutils.common:string-bytes val) qs)
-                                     val)
-                                 stream)
-                   (when emit-term
+                   (write-string
+                  (if qs
+                      (%quoted-text
+                       val (lambda (octets)
+                             (readlink.api:quote-string octets qs)))
+                      val)
+                  stream)
+                 (when emit-term
                      (write-char (if zero #\Nul #\Newline) stream)))
                  val)))
       (if single-p
@@ -1128,7 +1137,7 @@ child process."
       (multiple-value-bind (ctx err) (runcon.api:get-current-context)
         (when err
           (error "runcon: failed to get current context: ~a"
-                 (sb-int:strerror err)))
+                 (strerror err)))
         (return-from runcon ctx)))
     (let ((cmd-list (%ensure-list command)))
       (unless cmd-list
@@ -1180,7 +1189,8 @@ LAST-OR-ARGS may be LAST (number or string) or a list (FIRST LAST) or
                 (seq.api:all-digits-p first-str)
                 (or (string-equal last-str "inf")
                     (seq.api:all-digits-p last-str))
-                (= (length separator) 1))
+                (= (length separator) 1)
+                (< (char-code (char separator 0)) 256))
            (seq.api:seq-fast first-str last-str 1
                              (char-code (char separator 0))))
           (t
@@ -1206,78 +1216,35 @@ like \"0.5s\", \"2m\", \"1h\"). Returns T."
             (incf total secs))))
     (let ((err (sleep.api:xnanosleep total)))
       (when err
-        (error "sleep: cannot read realtime clock: ~a" (sb-int:strerror err))))
+        (error "sleep: cannot read realtime clock: ~a" (strerror err))))
     t))
 
-(defun %stat-fs-format ()
-  "Return the default format for a file system."
-  (format nil
-          "  File: \"%n\"~%    ID: %-8i ~
-                                               Namelen: %-7l Type: %T~%Block ~
-                                               size: %-10s Fundamental block ~
-                                               size: %S~%Blocks: Total: %-10b ~
-                                               Free: %-10f Available: ~
-                                               %a~%Inodes: Total: %-10c Free: ~
-                                               %d"))
-
-(defun %stat-device-format ()
-  "Return the default format for a device file."
-  (format nil
-          "  File: %N~%  Size: %-10s~CBlocks: %-10b ~
-                                      IO Block: %-6o %F~%Device: ~
-                                      %Hd,%Ld~CInode: %-11i Links: %-5h Device ~
-                                      type: %Hr,%Lr~%Access: (%04a/%10.10A)  ~
-                                      Uid: (%5u/%8U)   Gid: (%5g/%8G)~%Access: ~
-                                      %x~%Modify: %y~%Change: %z~% Birth: %w"
-          #\Tab #\Tab))
-
-(defun %stat-file-format ()
-  "Return the default format for any other file."
-  (format nil
-          "  File: %N~%  Size: %-10s~CBlocks: %-10b ~
-                                      IO Block: %-6o %F~%Device: ~
-                                      %Hd,%Ld~CInode: %-11i Links: %h~%Access: ~
-                                      (%04a/%10.10A)  Uid: (%5u/%8U)   Gid: ~
-                                      (%5g/%8G)~%Access: %x~%Modify: ~
-                                      %y~%Change: %z~% Birth: %w"
-          #\Tab #\Tab))
-
-(defun %stat-one-fs (file format terse escapes-p delim dereference)
+(defun %stat-one-fs (file format escapes-p delim dereference)
   "Print the status of the file system of FILE; return true on success."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((info (stat.api:query-statfs file)))
     (and info
          (not (stat.api:print-formatted
-               (or format
-                   (if terse
-                       "%n %i %l %t %s %S %b %f %a %c %d"
-                       (%stat-fs-format)))
-               t escapes-p delim -1 file info dereference)))))
+               format t escapes-p delim -1 file info dereference)))))
 
-(defun %stat-format-for (info format terse)
-  "Return the format to print the file of status INFO with."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((type (logand (stat.api:statx-info-mode info) stat.api:+s-ifmt+)))
-    (cond (format format)
-          (terse "%n %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o")
-          ((or (= type stat.api:+s-ifblk+) (= type stat.api:+s-ifchr+))
-           (%stat-device-format))
-          (t (%stat-file-format)))))
+(defun %stat-one-file (file formats mask escapes-p delim dereference cached)
+  "Print the status of FILE; return true on success.
 
-(defun %stat-one-file (file format terse escapes-p delim dereference cached)
-  "Print the status of FILE; return true on success."
+FORMATS is a cons of the format for most files and the one for devices."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (info fd)
-      (stat.api:query-statx
-       file dereference (or cached :default)
-       (if format (stat.api:format-to-mask format) #x7ff))
+      (stat.api:query-statx file dereference (or cached :default) mask)
     (and info
-         (not (stat.api:print-formatted
-               (%stat-format-for info format terse)
-               nil escapes-p delim fd file info dereference)))))
+         (let ((type (logand (stat.api:statx-info-mode info)
+                             stat.api:+s-ifmt+)))
+           (not (stat.api:print-formatted
+                 (if (or (= type stat.api:+s-ifblk+)
+                         (= type stat.api:+s-ifchr+))
+                     (cdr formats)
+                     (car formats))
+                 nil escapes-p delim fd file info dereference))))))
 
 (defun stat (files &key dereference file-system format printf terse cached
                         (stream *standard-output*))
@@ -1288,131 +1255,260 @@ STREAM. Supports -L DEREFERENCE, -f FILE-SYSTEM, -c FORMAT, --printf PRINTF,
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((stat.api:*exit-on-error* nil)
         (stat.api:*out-stream* stream)
-        (escapes-p (not (null printf)))
         (chosen (or printf format))
-        (delim (if printf "" (string #\Newline)))
+        ;; The default formats end their own lines.
+        (delim (if (and format (not printf)) (string #\Newline) ""))
         (ok t))
-    (dolist (file (%ensure-list files))
-      (unless (if file-system
-                  (%stat-one-fs file chosen terse escapes-p delim dereference)
-                  (%stat-one-file file chosen terse escapes-p delim
-                                  dereference cached))
-        (setf ok nil)))
+    (stat.api:with-run-caches
+      (let* ((plain (or chosen
+                        (stat.api:default-format file-system terse nil)))
+             (formats (cons plain
+                            (or chosen
+                                (stat.api:default-format
+                                 file-system terse t))))
+             (mask (stat.api:format-to-mask plain)))
+        (dolist (file (%ensure-list files))
+          (unless (if file-system
+                      (%stat-one-fs file plain (not (null printf)) delim
+                                    dereference)
+                      (%stat-one-file file formats mask (not (null printf))
+                                      delim dereference cached))
+            (setf ok nil)))))
     (stat.api:out-flush)
     ok))
+
+(defun %stdbuf-mode (stream value)
+  "Return the mode VALUE asks of STREAM, or NIL when VALUE is NIL."
+  ;; Public Lisp API: the value is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when value
+    (multiple-value-bind (mode problem)
+        (stdbuf.api:parse-mode stream (princ-to-string value))
+      (when problem
+        (error "stdbuf: ~a for ~(~a~): ~s"
+               (case problem
+                 (:line-buffered-input "line buffering is meaningless")
+                 (:overflow "size too large")
+                 (t "invalid mode"))
+               stream value))
+      mode)))
+
+(defun %stdbuf-exec (modes lib-path cmd-list)
+  "In the child: ask for MODES through LIB-PATH, then execute CMD-LIST."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((consutils.common:*program-name* "stdbuf"))
+    (when (or (nth-value 1 (apply #'stdbuf.api:set-libstdbuf-options modes))
+              (stdbuf.api:set-ld-preload lib-path))
+      (sb-ext:exit :code consutils.common:+exit-canceled+ :abort t))
+    (let ((errno (stdbuf.api:exec-command cmd-list)))
+      (consutils.common:diag-errno errno "failed to run command ~a"
+                                   (consutils.common:quote-arg
+                                    (first cmd-list)))
+      (sb-ext:exit :code (if (= errno sb-posix:enoent)
+                             consutils.common:+exit-enoent+
+                             consutils.common:+exit-cannot-invoke+)
+                   :abort t))))
 
 (defun stdbuf (command &key input output error program-path)
   "Run COMMAND in a forked child with modified stdio buffering for
 stdin/stdout/stderr (`\"0\"', `\"L\"', or integer/size string). Returns the
 child exit status."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((cmd-list (%ensure-list command))
-         (in-mode (when input (stdbuf.api:parse-size (princ-to-string input))))
-         (out-mode
-          (when output (stdbuf.api:parse-size (princ-to-string output))))
-         (err-mode (when error (stdbuf.api:parse-size (princ-to-string error))))
+         (modes (list (%stdbuf-mode :input input)
+                      (%stdbuf-mode :output output)
+                      (%stdbuf-mode :error error)))
          (prog-path (or program-path (stdbuf.api:find-program-path "stdbuf")))
          (lib-path (stdbuf.api:locate-libstdbuf prog-path)))
     (unless cmd-list
       (error "stdbuf: missing command operand"))
+    (unless (some #'identity modes)
+      (error "stdbuf: you must specify a buffering mode option"))
     (unless lib-path
       (error "stdbuf: failed to find libstdbuf.so"))
     (%fork-and-wait
      (lambda ()
-       (stdbuf.api:set-libstdbuf-options in-mode out-mode err-mode)
-       (stdbuf.api:set-ld-preload lib-path)
-       (let ((rc (stdbuf.api:exec-command cmd-list)))
-         (sb-ext:exit :code rc :abort t))))))
+       (%stdbuf-exec modes lib-path cmd-list)))))
+
+(defun %stty-check (errno device)
+  "Signal an error about DEVICE if ERRNO is one."
+  ;; Public Lisp API: the device is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when errno
+    (error "stty: ~a: ~a" device (strerror errno))))
+
+(defun %stty-change (fd mode settings device)
+  "Apply SETTINGS to the terminal on FD, whose settings are MODE."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((need-set (stty.api:apply-settings nil device settings mode)))
+    (stty.api:out-flush)
+    (when need-set
+      (%stty-check (stty.api:write-termios fd stty.api:*tcsetattr-options*
+                                           mode)
+                   device)
+      (let ((taken (stty.api:make-termios-buf)))
+        (%stty-check (stty.api:read-termios fd taken) device)
+        (unless (stty.api:eq-mode mode taken)
+          (error "stty: ~a: unable to perform all requested operations"
+                 device))))))
 
 (defun stty (&key all save file settings (stream *standard-output*))
   "Display or change terminal line settings on standard input (or FILE).
 SETTINGS is a list of stty setting strings (e.g. '(\"sane\") or '(\"-echo\")).
 Returns T."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((stty.api:*program-name* "stty")
         (stty.api:*exit-on-error* nil)
         (stty.api:*out-stream* stream)
-        (dev (or file "standard input"))
+        (stty.api:*tcsetattr-options* stty.api:+tcsadrain+)
+        (stty.api:*device-fd* 0)
+        (device (or file "standard input"))
         (svec
          (coerce (mapcar #'princ-to-string (%ensure-list settings)) 'vector))
-        (fd 0)
         (opened-fd -1))
-    (setf stty.api:*tcsetattr-options* stty.api:+tcsadrain+)
     (when (and (plusp (length svec)) (not all) (not save))
-      (let ((check (stty.api:make-termios-buf)))
-        (stty.api:apply-settings t dev svec check)))
+      (stty.api:apply-settings t device svec (stty.api:make-termios-buf)))
     (unwind-protect
          (progn
            (when file
              (setf opened-fd (sb-posix:open file (logior sb-posix:o-rdonly
-                                                         sb-posix:o-nonblock)))
-             (setf fd opened-fd))
-           (let ((mode (stty.api:make-termios-buf)))
-             (let ((err (stty.api:read-termios fd mode)))
-               (when err (error "stty: ~a: ~a" dev (sb-int:strerror err))))
+                                                         sb-posix:o-nonblock))
+                   stty.api:*device-fd* opened-fd))
+           (let ((fd stty.api:*device-fd*)
+                 (mode (stty.api:make-termios-buf)))
+             (%stty-check (stty.api:read-termios fd mode) device)
              (cond
                ((or all save (zerop (length svec)))
                 (stty.api:display-settings
                  (cond (save :recoverable) (all :all) (t :changed))
-                 mode dev)
+                 mode device)
                 (stty.api:out-flush))
-               (t
-                (let ((need-set (stty.api:apply-settings nil dev svec mode)))
-                  (stty.api:out-flush)
-                  (when need-set
-                    (let ((err (stty.api:write-termios
-                                fd stty.api:*tcsetattr-options* mode)))
-                      (when err
-                        (error "stty: ~a: ~a" dev (sb-int:strerror err))))))))))
+               (t (%stty-change fd mode svec device)))))
       (when (>= opened-fd 0)
         (ignore-errors (sb-posix:close opened-fd))))
     t))
+
+(defun %tee-once (octets)
+  "Return a source giving the bytes OCTETS."
+  ;; The vector and its end are returned boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((rest octets))
+    (lambda ()
+      (when rest
+        (values (shiftf rest nil) (length octets))))))
+
+(defun %tee-source (input)
+  "Return a function giving the bytes of INPUT a piece at a time, as a vector
+and the end of what to use of it, and NIL when there are no more."
+  ;; Public Lisp API: the input is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (etypecase input
+    (null (%tee-fd-source 0))
+    (string (%tee-once (%encode input (%text-format input))))
+    (vector (%tee-once (coerce input '(simple-array (unsigned-byte 8) (*)))))
+    (stream
+     (if (subtypep (stream-element-type input) 'integer)
+         (let ((buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+           (lambda ()
+             (let ((n (read-sequence buffer input)))
+               (when (plusp n)
+                 (values buffer n)))))
+         (let ((text (make-string 16384)))
+           (lambda ()
+             (let ((n (read-sequence text input)))
+               (when (plusp n)
+                 (let* ((part (subseq text 0 n))
+                        (octets (%encode part (%text-format part))))
+                   (values octets (length octets)))))))))))
+
+(defun %tee-fd-source (fd)
+  "Return a source reading the descriptor FD."
+  ;; The descriptor is read into a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((buffer (make-array 65536 :element-type '(unsigned-byte 8))))
+    (lambda ()
+      (loop
+        (multiple-value-bind (n errno)
+            (sb-sys:with-pinned-objects (buffer)
+              (sb-unix:unix-read fd (sb-sys:vector-sap buffer) 65536))
+          (cond ((and n (plusp n)) (return (values buffer n)))
+                (n (return nil))
+                ((/= errno sb-posix:eintr)
+                 (error "tee: read error: ~a"
+                        (strerror errno)))))))))
+
+(defun %tee-open (paths append fail)
+  "Return streams for those of PATHS that open, calling FAIL on the others."
+  ;; Public Lisp API: the paths are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for path in paths
+        for out = (handler-case
+                      (open (if (stringp path)
+                                (sb-ext:parse-native-namestring path)
+                                path)
+                            :direction :output
+                            :element-type '(unsigned-byte 8)
+                            :if-exists (if append :append :supersede)
+                            :if-does-not-exist :create)
+                    (error (e) (funcall fail e) nil))
+        when out collect out))
+
+(defun %tee-copy (source fd files fail)
+  "Write what SOURCE gives to the descriptor FD and to the streams FILES."
+  ;; Public Lisp API: the streams are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop
+    (multiple-value-bind (octets end) (funcall source)
+      (unless octets
+        (return))
+      (when fd
+        (let ((errno (consutils.common:write-all fd octets 0 end)))
+          (when errno
+            (setf fd nil)
+            (funcall fail (strerror errno)))))
+      (dolist (file files)
+        (when (open-stream-p file)
+          (handler-case (progn (write-sequence octets file :end end)
+                               (finish-output file))
+            (error (e)
+              (close file :abort t)
+              (funcall fail e))))))))
 
 (defun tee (files &key input append ignore-interrupts output-error
                        (stream *standard-output*))
   "Copy INPUT (string, octet vector, stream, or fd 0 when NIL) to STREAM and
 each file in FILES. Supports -a APPEND, -i IGNORE-INTERRUPTS, and
---output-error. Returns T on success."
+--output-error, whose exit modes signal an error at the first failure. Returns
+T when everything was written."
   (declare (ignore ignore-interrupts))
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((file-list (%ensure-list files))
-         (if-exists (if append :append :supersede))
-         (ok t)
-         (octets
-           (cond
-             ((stringp input) (consutils.common:string-bytes input))
-             ((typep input '(simple-array (unsigned-byte 8) (*))) input)
-             ((streamp input)
-              (let ((buf (make-array 4096 :element-type '(unsigned-byte 8)
-                                          :adjustable t :fill-pointer 0)))
-                (loop for b = (read-byte input nil nil)
-                      while b do (vector-push-extend b buf))
-                buf))
-             ((null input)
-              (let ((fd-in (sb-sys:make-fd-stream
-                            0 :input t :element-type '(unsigned-byte 8)))
-                    (buf (make-array 4096 :element-type '(unsigned-byte 8)
-                                          :adjustable t :fill-pointer 0)))
-                (loop for b = (read-byte fd-in nil nil)
-                      while b do (vector-push-extend b buf))
-                buf)))))
+  (let ((ok t)
+        (mode nil)
+        (outputs nil))
     (when output-error
-      (multiple-value-bind (mode err)
-          (tee.api:match-output-error (string output-error))
-        (declare (ignore mode))
-        (when err (error "tee: ~a" err))))
-    (when stream
-      (if (subtypep (stream-element-type stream) 'character)
-          (write-string (%octets-string octets) stream)
-          (write-sequence octets stream)))
-    (dolist (path file-list)
-      (handler-case
-          (with-open-file (out path :direction :output
-                                    :if-exists if-exists
-                                    :if-does-not-exist :create
-                                    :element-type '(unsigned-byte 8))
-            (write-sequence octets out))
-        (error () (setf ok nil))))
+      (multiple-value-bind (found err)
+          (tee.api:match-output-error (string-downcase output-error))
+        (when err (error "tee: ~a" err))
+        (setf mode found)))
+    (flet ((fail (problem)
+             (setf ok nil)
+             (when (member mode '(:exit :exit-nopipe))
+               (error "tee: ~a" problem))))
+      (%call-with-output-fd
+       stream
+       (lambda (fd)
+         (unwind-protect
+              (progn
+                (setf outputs
+                      (%tee-open (%ensure-list files) append #'fail))
+                (%tee-copy (%tee-source input) fd outputs #'fail))
+           (mapc #'close outputs)))))
     ok))
 
 (defun test (&rest args)
@@ -1421,10 +1517,7 @@ each file in FILES. Supports -a APPEND, -i IGNORE-INTERRUPTS, and
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((lbracket.api:*exit-on-error* nil)
-         (flat (if (and (= (length args) 1) (listp (first args)))
-                   (first args)
-                   args))
-         (vec (map 'vector #'princ-to-string flat)))
+         (vec (map 'vector #'princ-to-string (%operands args))))
     (lbracket.api:eval-test-args vec)))
 
 (defun [ (&rest args)
@@ -1433,10 +1526,7 @@ each file in FILES. Supports -a APPEND, -i IGNORE-INTERRUPTS, and
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((lbracket.api:*exit-on-error* nil)
-         (flat (if (and (= (length args) 1) (listp (first args)))
-                   (first args)
-                   args))
-         (strs (mapcar #'princ-to-string flat)))
+         (strs (mapcar #'princ-to-string (%operands args))))
     (when (or (null strs) (string/= (car (last strs)) "]"))
       (error "[: missing `]'"))
     (lbracket.api:eval-test-args (coerce (butlast strs) 'vector))))
@@ -1464,6 +1554,10 @@ Returns the child or timeout exit status."
                     (t (or (timeout.api:operand-to-sig (princ-to-string signal))
                            (error "timeout: invalid signal ~s" signal)))))
          (cmd-list (%ensure-list command)))
+    (unless (>= dur 0)
+      (error "timeout: invalid time interval ~s" duration))
+    (unless (>= ka 0)
+      (error "timeout: invalid kill-after ~s" kill-after))
     (unless cmd-list
       (error "timeout: missing command"))
     (%fork-and-wait
@@ -1480,12 +1574,16 @@ Returns the child or timeout exit status."
 
 (defun tty (&key silent (fd 0) stream)
   "Return (VALUES TTY-NAME-OR-NIL TERMINAL-P). Prints TTY name (or \"not a
-tty\") to STREAM when non-nil and SILENT is false."
-  (let ((is-tty (tty.api:terminalp fd))
-        (name (tty.api:terminal-name fd)))
-    (when (and stream (not silent))
-      (write-line (if is-tty (or name "unknown") "not a tty") stream))
-    (values name is-tty)))
+tty\") to STREAM when non-nil. SILENT prints nothing and does not look up the
+name, which is then NIL."
+  ;; Public Lisp API: the stream is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (status text)
+      (tty.api:tty-status :silent silent :fd fd)
+    (let ((is-tty (/= status tty.api:+exit-stdin-not-tty+)))
+      (when (and stream (not silent))
+        (write-line (or text "unknown") stream))
+      (values (and is-tty text) is-tty))))
 
 (defun uname (&key all kernel-name nodename kernel-release kernel-version
                    machine processor hardware-platform operating-system
@@ -1508,14 +1606,9 @@ tty\") to STREAM when non-nil and SILENT is false."
       (setf fields '(:sysname)))
     (let* ((pairs (uname.api:uname-fields (if all fields (nreverse fields))
                                           :all-p all))
-           (text (with-output-to-string (s)
-                   (loop for (pair . more) on pairs
-                         do (write-string (cdr pair) s)
-                            (when more (write-char #\Space s))))))
+           (text (format nil "~{~a~^ ~}" (mapcar #'cdr pairs))))
       (when stream
-        (uname.api:output-uname (mapcar #'car pairs) :labeled labeled
-                                                     :all-p all
-                                                     :stream stream))
+        (uname.api:write-uname pairs :labeled labeled :stream stream))
       (values text pairs))))
 
 (defun unlink (file)
@@ -1537,11 +1630,11 @@ optionally print them to STREAM."
       (users.api:read-utmp utmp-file :check-pids check-pids
                            :user-process-only t)
     (when err
-      (error "users: cannot read ~a: ~a" utmp-file (sb-int:strerror err)))
-    (let ((names (users.api:collect-user-names entries)))
-      (when stream
-        (users.api:list-entries-users entries :stream stream))
-      names)))
+      (error "users: cannot read ~a: ~a" utmp-file (strerror err)))
+    ;; Both return the sorted names.
+    (if stream
+        (users.api:list-entries-users entries :stream stream)
+        (users.api:collect-user-names entries))))
 
 (defun wc (files &key lines words chars bytes utf8-strict
                       (implementation :auto)
@@ -1581,76 +1674,88 @@ formatted lines to STREAM when non-nil."
                     counts (and path (plusp (length path)) path)))))
       (values results any-errors))))
 
+(defun %who-config (options)
+  "Return the who configuration that the option keys OPTIONS ask for."
+  ;; Public Lisp API: the keys are characters or keywords.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((config (who.api:make-who-config))
+        (assumptions t))
+    (dolist (key options)
+      (when (eq (who.api:apply-who-option config key) :assumptions-off)
+        (setf assumptions nil)))
+    (who.api:finish-who-config config assumptions)
+    config))
+
 (defun who (&key (utmp-file who.api:+utmp-file+)
                  all boot dead heading idle login lookup mesg process
-                 runlevel short time users writable am-i
+                 runlevel short time users writable count am-i
                  (stream *standard-output*))
   "Report information about currently logged-in users to STREAM, supporting GNU
-who options (-a -b -d -H -u -l --lookup -T -p -r -q -t -w -m). Returns 0."
-  (let* ((short-out (or short nil))
-         (need-boottime (or all boot))
-         (need-deadprocs (or all dead))
-         (need-login (or all login))
-         (need-initspawn (or all process))
-         (need-clockchange (or all time))
-         (need-runlevel (or all runlevel))
-         (need-users (or all users (and (not boot) (not dead) (not login)
-                                        (not process) (not time)
-                                        (not runlevel))))
-         (cfg (who.api:make-who-config
-               :do-lookup (not (null lookup))
-               :short-list (not (null users))
-               :short-output (or short-out
-                                 (and (not all) (not idle) (not heading)
-                                      (not mesg) (not writable)
-                                      (not boot) (not dead) (not login)
-                                      (not process) (not time) (not runlevel)))
-               :include-idle (not (null (or all idle)))
-               :include-heading (not (null heading))
-               :include-mesg (not (null (or all mesg writable)))
-               :include-exit (not (null (or all dead)))
-               :need-boottime need-boottime
-               :need-deadprocs need-deadprocs
-               :need-login need-login
-               :need-initspawn need-initspawn
-               :need-clockchange need-clockchange
-               :need-runlevel need-runlevel
-               :need-users need-users
-               :my-line-only (not (null am-i))))
-         (*standard-output* (or stream *standard-output*)))
-    (who.api:who cfg utmp-file (or users need-deadprocs))
+who options (-a -b -d -H -u -l --lookup -T -p -r -q -s -t -w -m). USERS and IDLE
+both stand for -u, COUNT for -q. Returns 0."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((config (%who-config
+                 (loop for (given key)
+                         in (list (list all #\a) (list boot #\b)
+                                  (list dead #\d) (list heading #\H)
+                                  (list (or users idle) #\u)
+                                  (list login #\l) (list lookup :lookup)
+                                  (list (or mesg writable) #\T)
+                                  (list process #\p) (list runlevel #\r)
+                                  (list count #\q) (list short #\s)
+                                  (list time #\t) (list am-i #\m))
+                       when given collect key)))
+        (*standard-output* (or stream *standard-output*)))
+    ;; As GNU, only the records of the system's own file are checked.
+    (who.api:who config utmp-file
+                 (equal (princ-to-string utmp-file) who.api:+utmp-file+))
     0))
 
 (defun whoami (&key stream)
   "Return the effective username of the current user, writing to STREAM if
 non-nil."
-  (let ((name (whoami.api:current-user-name)))
+  ;; Public Lisp API: the stream is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (name errno uid) (whoami.api:current-user-name)
     (unless name
-      (error "whoami: cannot find name for user ID ~d"
-             (whoami.api:effective-uid)))
+      (error "whoami: cannot find name for user ID ~d~@[: ~a~]"
+             uid (and (plusp errno) (strerror errno))))
     (%emit-text name stream t)))
+
+(defun %yes-lines (line count stream)
+  "Write LINE to STREAM COUNT times, or without end when COUNT is NIL."
+  ;; Public Lisp API: the count and stream are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((filled (yes.api:build-filled-buffer line))
+         (per-write (floor (length filled) (length line))))
+    (if count
+        (multiple-value-bind (writes rest) (floor (max 0 count) per-write)
+          (dotimes (i writes)
+            (write-string filled stream))
+          (write-string filled stream :end (* rest (length line)))
+          t)
+        (loop (write-string filled stream)))))
 
 (defun yes (&key (operands '("y")) count (stream *standard-output*))
   "Output OPERANDS (default \"y\") repeatedly (COUNT times when COUNT is given,
-otherwise indefinitely) to STREAM."
+otherwise indefinitely) to STREAM. Without COUNT, writing to standard output
+ends only when it fails, and returns the errno."
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((list (if operands (mapcar #'princ-to-string (%ensure-list operands))
-                   '("y")))
-         (line (concatenate 'string
-                            (with-output-to-string (s)
-                              (loop for (item . more) on list
-                                    do (write-string item s)
-                                       (when more (write-char #\Space s))))
-                            (string #\Newline))))
-    (cond
-      (count
-       (dotimes (_ count t)
-         (write-string line stream)))
-      ((and (null count) stream)
-       (loop (write-string line stream)))
-      (t
-       (yes.api:write-forever (yes.api:build-yes-pattern list))))))
+  (let ((line (yes.api:build-yes-pattern
+               (or (mapcar #'princ-to-string (%ensure-list operands))
+                   '("y"))))
+        (target (%resolve-stream stream)))
+    (if (and (null count)
+             (or (null target)
+                 (and (typep target 'sb-sys:fd-stream)
+                      (eql (sb-sys:fd-stream-fd target) 1))))
+        (progn
+          (when target
+            (finish-output target))
+          (yes.api:write-forever (%encode line (%text-format line))))
+        (%yes-lines line count stream))))
 
 ;;; shellutils.cl ends here

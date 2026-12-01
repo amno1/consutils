@@ -21,21 +21,25 @@
   (:use #:cl #:logname.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
    #:define-main
-   #:usage-fail
-   #:usage-failure
-   #:*usage-prefix*
    #:parse-standard-args
-   #:print-version-info)
+   #:print-version-info
+   #:program-usage-failure
+   #:quote-arg
+   #:with-help-and-version
+   #:system-octets
+   #:diag-errno
+   #:*out*
+   #:out-byte
+   #:out-octets
+   #:flush-output-buffer)
   (:import-from #:logname.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
-   #:diag
-   #:strerror
-   #:write-all)
+   #:diag)
   (:export
    #:login-name
    #:parse-cli-args

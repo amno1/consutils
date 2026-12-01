@@ -20,10 +20,16 @@
   (:nicknames #:du)
   (:use #:cl #:du.api)
   (:import-from #:consutils.common
+   #:argmatch-message
    #:*help-header*
    #:define-main
-   #:usage-fail
+   #:program-usage-failure
    #:usage-failure
+   #:read-all-fd
+   #:system-string
+   #:*invocation-name*
+   #:diag
+   #:diag-errno
    #:with-cli-args
    #:quote-arg
    #:quotef-arg
@@ -36,11 +42,8 @@
    #:cstring
    #:with-cstrings
    #:%setlocale
-   #:*invocation-name*
    #:*program-name*
    #:+lc-all+
-   #:diag
-   #:diag-errno
    #:du-config-all
    #:du-config-apparent-size
    #:du-config-block-size

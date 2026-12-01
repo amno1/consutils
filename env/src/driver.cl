@@ -24,12 +24,15 @@
 (in-package :env)
 
 (declaim (optimize (speed 3) (safety 1)))
+
 (defun %listing-style (config out-fd program-p)
   "Return how to quote the entries env prints, or NIL for as they are."
+  ;; The style is a keyword or NIL.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((style (env-config-quoting-style config)))
-    (when (and (not program-p) (null style) (= (%isatty out-fd) 1))
-      (setf style (default-quoting-style)))
-    (if (eq style :literal) nil style)))
+    (cond ((not program-p) (listing-quoting-style style out-fd))
+          ((eq style :literal) nil)
+          (t style))))
 
 (defun %merge-env0 (environment file)
   "Return ENVIRONMENT with the entries read from FILE set or added."
@@ -77,26 +80,37 @@
         ((env-config-chdir config) "must specify command with --chdir (-C)")
         ((env-config-argv0 config) "must specify command with --argv0 (-a)")))
 
+;; TODO: don't we have something similar to print help and exit elsewhere?
 (defun %refuse (message)
   "Diagnose MESSAGE, point to --help and return the exit status."
   (diag message)
   (write-try-help *invocation-name*)
   +exit-canceled+)
 
+;; TODO: why do we need special "environment octets" function? We have already
+;; octet strings printing elsewhere, can't we used what we have elsewhere?
 (defun %environment-octets (environment style end-byte)
   "Return the bytes env prints for ENVIRONMENT.
 
 STYLE is how to quote the entries and END-BYTE what ends each."
   ;; Entries are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((out (make-array 4096 :element-type '(unsigned-byte 8)
-                              :adjustable t :fill-pointer 0)))
-    (dolist (entry environment)
-      (loop for byte across (string-bytes
-                             (format-entry (system-octets entry) style))
-            do (vector-push-extend byte out))
-      (vector-push-extend end-byte out))
-    (coerce out '(simple-array (unsigned-byte 8) (*)))))
+  (let* ((entries
+           (mapcar (lambda (entry)
+                     (let ((octets (system-octets entry)))
+                       (if style
+                           (string-bytes (format-entry octets style))
+                           octets)))
+                   environment))
+         (out (make-array (loop for entry in entries
+                                sum (1+ (length entry)))
+                          :element-type '(unsigned-byte 8)))
+         (at 0))
+    (dolist (entry entries out)
+      (replace out entry :start1 at)
+      (incf at (length entry))
+      (setf (aref out at) end-byte)
+      (incf at))))
 
 (defun %print-environment (config environment style out-fd)
   "Write ENVIRONMENT to OUT-FD; return the exit status."
@@ -133,6 +147,7 @@ STYLE is how to quote the entries and END-BYTE what ends each."
             nil)))))
 
 (defun %command-arguments (config)
+  ;; TODO: what??? Is this Lord of the Rings? Why are you talking like Gandalf?
   "Return the argument vector the command of CONFIG is to see."
   (let ((command (env-config-command config))
         (argv0 (env-config-argv0 config)))
@@ -141,7 +156,7 @@ STYLE is how to quote the entries and END-BYTE what ends each."
           (t command))))
 
 (defun %trace-execution (program arguments)
-  "Say what is about to be executed, when debugging."
+  "Print next argument to process. Only when debugging."
   (when *dev-debug*
     (vmsg "executing: ~a~%" (quote-arg program))
     (loop for argument in arguments
@@ -162,15 +177,21 @@ STYLE is how to quote the entries and END-BYTE what ends each."
 
 (defun %run-command (config environment)
   "Execute the command of CONFIG in ENVIRONMENT; return if that fails."
-  (let ((deferred (%prepare-signals config)))
-    (if (not (%change-directory (env-config-chdir config)))
-        +exit-canceled+
-        (let ((program (first (env-config-command config)))
-              (arguments (%command-arguments config)))
-          (%trace-execution program arguments)
-          (%exec-failure program
-                         (exec-with-env program arguments environment
-                                        deferred))))))
+  ;; The status is not typed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; The signals changed here may be ones SBCL collects garbage with, so no
+  ;; other thread is left and nothing is collected until the exec.
+  (stop-finalizer-thread)
+  (sb-sys:without-gcing
+    (let ((deferred (%prepare-signals config)))
+      (if (not (%change-directory (env-config-chdir config)))
+          +exit-canceled+
+          (let ((program (first (env-config-command config)))
+                (arguments (%command-arguments config)))
+            (%trace-execution program arguments)
+            (%exec-failure program
+                           (exec-with-env program arguments environment
+                                          deferred)))))))
 
 (defun run (config &key (environment (sb-ext:posix-environ)) (out-fd 1))
   "Execute env according to CONFIG. Returns exit status on failure or when

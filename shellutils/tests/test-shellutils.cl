@@ -174,6 +174,7 @@
   ;; link & unlink
   (check-equal "link returns t" (shellutils:link f1 f2) t)
   (check "link target exists" (probe-file f2))
+  (check-signals "link onto an existing name" error (shellutils:link f1 f2))
   (check-equal "unlink returns t" (shellutils:unlink f2) t)
   (check "unlink removed" (null (probe-file f2))))
 
@@ -309,8 +310,8 @@
 
   ;; tty & stty
   (multiple-value-bind (name is-tty) (shellutils:tty :silent t)
-    (check "tty returns valid pair"
-           (or (and is-tty (stringp name)) (not is-tty))))
+    (check "silent tty looks up no name"
+           (and (null name) (member is-tty '(t nil)))))
   (handler-case
       (shellutils:stty :all t :stream (make-string-output-stream))
     (error (e)
@@ -367,6 +368,55 @@
                                  :stream s))
                (format nil "hi there~%hi there~%hi there~%")))
 
+;;; Checks for text outside Latin-1, streams of other kinds, and arguments
+;;; that were once let through.
+(defun check-text-and-streams (f1)
+  (let ((wide (format nil "a~a~a" (code-char #xe9) (code-char #x20ac))))
+    (check-equal "echo -e keeps wide characters"
+                 (shellutils:echo wide :escapes t :no-newline t :stream nil)
+                 wide)
+    (check-equal "tee string keeps wide characters"
+                 (with-output-to-string (s)
+                   (shellutils:tee nil :input wide :stream s))
+                 wide)
+    (with-input-from-string (in wide)
+      (check-equal "tee from a character stream"
+                   (with-output-to-string (s)
+                     (shellutils:tee nil :input in :stream s))
+                   wide))
+    (check-equal "printf keeps wide characters"
+                 (shellutils:printf "%s" wide :stream nil)
+                 wide))
+  (check-equal "factor several on a line"
+               (with-input-from-string (*standard-input* "12 15")
+                 (shellutils:factor nil :stream nil))
+               '((2 2 3) (3 5)))
+  (check-equal "yes count past one buffer"
+               (length (with-output-to-string (s)
+                         (shellutils:yes :count 10000 :stream s)))
+               20000)
+  (check-equal "cat with no stream" (shellutils:cat f1 :stream nil) 0)
+  (check-equal "cat of a file into a string"
+               (with-output-to-string (s) (shellutils:cat f1 :stream s))
+               (format nil "hello shellutils~%"))
+  (check-signals "tee output-error exit" error
+    (shellutils:tee "/nonexistent/x" :input "a" :stream nil
+                                     :output-error "exit"))
+  (check-signals "timeout negative duration" error
+    (shellutils:timeout -1 '("true")))
+  (check-signals "stdbuf line buffered input" error
+    (shellutils:stdbuf '("true") :input "L"))
+  (check-signals "env bad signal" error
+    (shellutils:env :command '("true") :ignore-signal "NOSUCH")))
+
+(defun check-stat-default (f1)
+  (let ((out (with-output-to-string (s)
+               (shellutils:stat f1 :stream s))))
+    (check "stat default format quotes the name and shows birth"
+           (and (search "  File: " out) (search " Birth: " out)))
+    (check "stat default ends one line"
+           (not (search (format nil "~%~%") out)))))
+
 ;;; 3. Functional checks across all 44 utilities
 (let ((tmp-dir (format nil "/tmp/shellutils_test_~d/" (sb-posix:getpid))))
   (ensure-directories-exist tmp-dir)
@@ -383,7 +433,12 @@
          (check-readlink-to-pwd f1 sym)
          (check-seq-to-test f1 f2 f3)
          (check-timeout-to-uname tmp-dir)
-         (check-cat-to-yes f1))
+         (check-cat-to-yes f1)
+         ;; The tee checks above leave more than one line in F1.
+         (with-open-file (out f1 :direction :output :if-exists :supersede)
+           (format out "hello shellutils~%"))
+         (check-text-and-streams f1)
+         (check-stat-default f1))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "sym1")))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file1.txt")))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file2.txt")))

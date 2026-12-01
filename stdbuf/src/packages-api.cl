@@ -28,9 +28,8 @@
    #:c-isspace-p
    #:c-isdigit-p
    #:quote-arg
-   #:with-c-argv
+   #:exec-command
    #:%getenv
-   #:%execvp
    #:%write
    #:write-all
    #:*program-name*
@@ -46,6 +45,7 @@
    #:+ulong-max+)
   (:export
    #:parse-size
+   #:parse-mode
    #:dir-name
    #:find-program-path
    #:locate-libstdbuf

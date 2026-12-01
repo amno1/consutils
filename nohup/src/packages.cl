@@ -25,7 +25,9 @@
    #:with-cli-args
    #:quoteaf-arg
    #:print-version-info
-   #:usage-fail
+   #:*invocation-name*
+   #:program-usage-failure
+   #:*usage-exit-code*
    #:with-help-and-version)
   (:import-from #:nohup.api
    #:cstr
@@ -34,7 +36,6 @@
    #:%close
    #:%dup2
    #:%isatty
-   #:*invocation-name*
    #:*program-name*
    #:+exit-canceled+
    #:+exit-cannot-invoke+

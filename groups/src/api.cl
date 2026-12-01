@@ -29,18 +29,9 @@
 (deftype gid () '(unsigned-byte 32))
 
 (declaim
- (ftype (function (gid) (values (or null simple-string) (or null errno)))
-        group-name)
  (ftype (function (string)
                   (values (or null gid) (or null gid) (or null errno)))
         lookup-user))
-
-(declaim (inline group-name lookup-user))
-(defun group-name (gid)
-  "Return (VALUES NAME ERRNO) for group GID."
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (gr err) (lookup-grgid gid)
-    (values (and gr (sb-posix:group-name gr)) err)))
 
 (defun lookup-user (username)
   "Look up USERNAME via getpwnam(3). Returns (VALUES UID GID ERRNO)."
@@ -49,5 +40,27 @@
     (if pw
         (values (sb-posix:passwd-uid pw) (sb-posix:passwd-gid pw) nil)
         (values nil nil err))))
+
+(defun group-label (gid)
+  "Return the name of the group GID, or GID as a string if it has none."
+  ;; The name is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (group-name gid) (princ-to-string gid)))
+
+(defun group-ids (username rgid egid &optional (primary egid))
+  "Return the group ids of USERNAME, or of this process when it is NIL, with
+RGID and EGID first.
+
+PRIMARY is the group the supplementary groups of USERNAME are looked up with.
+Returns :ERROR and the errno if they cannot be had."
+  ;; Group ids are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (others err)
+      (if username
+          (user-groups username primary)
+          (process-groups egid))
+    (if (eq others :error)
+        (values :error err)
+        (values (order-group-ids rgid egid others) nil))))
 
 ;;; api.cl ends here

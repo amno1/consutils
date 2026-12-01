@@ -28,24 +28,37 @@
    #:c-isspace-p
    #:c-isdigit-p
    #:quote-arg
-   #:%setlocale
-   #:%stat
-   #:%lstat
-   #:%isatty
    #:%geteuid
-   #:%write
-   #:write-all
+   #:%euidaccess
+   #:%strcoll
+   #:with-file-status
+   #:st-dev
+   #:st-ino
+   #:st-mode
+   #:st-uid
+   #:st-gid
+   #:st-size
+   #:st-atime-sec
+   #:st-atime-nsec
+   #:st-mtime-sec
+   #:st-mtime-nsec
+   #:+s-ifmt+
+   #:+s-ififo+
+   #:+s-ifchr+
+   #:+s-ifdir+
+   #:+s-ifblk+
+   #:+s-ifreg+
+   #:+s-iflnk+
+   #:+s-ifsock+
    #:*program-name*
-   #:string-bytes
-   #:write-string-fd
    #:diag
-   #:diag-errno
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
    #:maybe-exit
-   #:+int-max+
-   #:+lc-all+)
+   #:+int-max+)
+  (:import-from #:consutils.terminal
+   #:isatty-p)
   (:export
    #:+exit-true+
    #:+exit-false+

@@ -43,20 +43,30 @@
   (format *error-output* "wc: ~a: ~a~%" label what)
   nil)
 
+(defun %wc-counted (label lines words chars bytes err)
+  "Return the counts, and whether ERR kept them from being whole.
+
+A count that stops short is reported under LABEL and kept, as wc does."
+  ;; The counts are boxed in a list.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when err
+    (%wc-failed label err))
+  (values (list lines words chars bytes) (and err t)))
+
 (defun %wc-stream (count label)
-  "Return the lines, words, chars and bytes of standard input, or NIL.
+  "Return the lines, words, chars and bytes of standard input and whether it
+failed; the counts are NIL if there are none.
 
 COUNT is the function that counts a descriptor and LABEL names the input."
   (declare (type function count))
   (handler-case
       (multiple-value-bind (lines words chars bytes err) (funcall count 0)
-        (if err
-            (%wc-failed label err)
-            (list lines words chars bytes)))
-    (error (e) (%wc-failed label e))))
+        (%wc-counted label lines words chars bytes err))
+    (error (e) (values (%wc-failed label e) t))))
 
 (defun %wc-file (count path close-fd)
-  "Return the lines, words, chars and bytes of the file PATH, or NIL.
+  "Return the lines, words, chars and bytes of the file PATH and whether it
+failed; the counts are NIL if it does not open.
 
 COUNT is the function that counts a descriptor, and CLOSE-FD says whether to
 close it again."
@@ -67,32 +77,33 @@ close it again."
         (unwind-protect
              (multiple-value-bind (lines words chars bytes err)
                  (funcall count fd)
-               (if err
-                   (%wc-failed path err)
-                   (list lines words chars bytes)))
+               (%wc-counted path lines words chars bytes err))
           (when close-fd
             (sb-posix:close fd))))
     (sb-posix:syscall-error (e)
-      (%wc-failed path (sb-int:strerror (sb-posix:syscall-errno e))))
-    (error (e) (%wc-failed path e))))
+      (values (%wc-failed path (sb-int:strerror (sb-posix:syscall-errno e)))
+              t))
+    (error (e) (values (%wc-failed path e) t))))
 
 (defun %wc-inputs (count file-list wanted close-fd)
   "Count FILE-LIST, or standard input; return the results and an error flag."
   (declare (type function count))
   (if (null file-list)
-      (let ((counts (%wc-stream count "standard input")))
+      (multiple-value-bind (counts failed)
+          (%wc-stream count "'standard input'")
         (values (and counts (list (%wc-result wanted counts "")))
-                (not counts)))
+                failed))
       (loop with errors = nil
+            with results = nil
             for path of-type simple-string in file-list
-            for counts = (if (string= path "-")
-                             (%wc-stream count "-")
-                             (%wc-file count path close-fd))
-            if counts
-              collect (%wc-result wanted counts path) into results
-            else
-              do (setf errors t)
-            finally (return (values results errors)))))
+            do (multiple-value-bind (counts failed)
+                   (if (string= path "-")
+                       (%wc-stream count "-")
+                       (%wc-file count path close-fd))
+                 (when failed (setf errors t))
+                 (when counts
+                   (push (%wc-result wanted counts path) results)))
+            finally (return (values (nreverse results) errors)))))
 
 (defun wc (file-list &key count-lines count-words count-characters count-bytes
                        (char-mode :chars)

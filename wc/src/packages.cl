@@ -39,6 +39,7 @@
 (defpackage #:wordcount.cli
   (:use #:cl #:with-user-abort #:wordcount.api)
   (:import-from #:consutils.common
+   #:strerror
    #:*help-header*
    #:define-main
    #:cstring

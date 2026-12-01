@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (dlopen/dlsym, execv, execvp, free), exit statuses,
-;;; diagnostics, and quoting helpers for runcon.
+;;; Failing as runcon does.
 
 ;;; Code:
 
@@ -25,15 +24,18 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +enotsup+ 95)
-(defconstant +rtld-lazy+ 1)
+(declaim (inline %cancel))
+(defun %cancel ()
+  "Exit with the status runcon uses for its own failures."
+  (maybe-exit +exit-canceled+))
 
-(defvar *invocation-name* "runcon"
-  "argv[0] as typed, which getopt-style diagnostics and usage use.")
-
-(declaim (inline %execv))
-(sb-alien:define-alien-routine ("execv" %execv) sb-alien:int
-  (path sb-alien:c-string)
-  (argv sb-sys:system-area-pointer))
+(defun %function (name)
+  "Return the address of the libselinux function NAME, or exit."
+  ;; Addresses are raw pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (selinux-function name)
+      (progn
+        (diag "~a may be used only on a SELinux kernel" *program-name*)
+        (%cancel))))
 
 ;;; common.cl ends here

@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (nice, execvp, write, __errno_location), exit statuses,
-;;; diagnostics, and quoting helpers for nice.
+;;; The range of niceness and of its adjustment.
 
 ;;; Code:
 
@@ -30,20 +29,6 @@
 (defconstant +min-adjustment+ (- 1 (* 2 +nzero+)))
 (defconstant +max-adjustment+ (1- (* 2 +nzero+)))
 
-(defvar *invocation-name* "nice"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
 (defconstant +prio-process+ 0)
-
-(declaim (inline %getpriority))
-(sb-alien:define-alien-routine ("getpriority" %getpriority) sb-alien:int
-  (which sb-alien:int)
-  (who sb-alien:unsigned-int))
-
-(declaim (inline %setpriority))
-(sb-alien:define-alien-routine ("setpriority" %setpriority) sb-alien:int
-  (which sb-alien:int)
-  (who sb-alien:unsigned-int)
-  (prio sb-alien:int))
 
 ;;; common.cl ends here

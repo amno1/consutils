@@ -18,103 +18,6 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
-;;; Locale detection
-
-
-(defun hard-locale-time-p ()
-  "Return true if LC_TIME is a locale other than C and POSIX, as gnulib's
-hard_locale says; C.UTF-8 is one."
-  ;; The locale name is a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((before (%setlocale +lc-all+ nil))
-        (name nil))
-    (unwind-protect
-         (progn
-           ;; A name that is not a locale leaves C in force.
-           (%setlocale +lc-all+ "C")
-           (%setlocale +lc-all+ "")
-           (setf name (%setlocale +lc-time+ nil)))
-      (when before
-        (%setlocale +lc-all+ before)))
-    (not (or (null name)
-             (string= name "")
-             (string= name "C")
-             (string= name "POSIX")))))
-
-
-;;; Time formatting — narrow subset of strftime
-
-(defparameter +month-names+
-  #("" "January" "February" "March" "April" "May" "June"
-    "July" "August" "September" "October" "November" "December"))
-
-(defparameter +month-abbrevs+
-  #("" "Jan" "Feb" "Mar" "Apr" "May" "Jun"
-    "Jul" "Aug" "Sep" "Oct" "Nov" "Dec"))
-
-(defparameter +day-names+
-  #("Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday"))
-
-(defparameter +day-abbrevs+
-  #("Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat"))
-
-(defun %leap-year-p (year)
-  (declare (type integer year))
-  (and (zerop (mod year 4))
-       (or (not (zerop (mod year 100)))
-           (zerop (mod year 400)))))
-
-(defparameter +month-days+
-  #(0 0 31 59 90 120 151 181 212 243 273 304 334))
-
-(defun format-time-string (unix-seconds format-string)
-  "Format UNIX-SECONDS according to FORMAT-STRING (subset of strftime).
-   Supports %Y %m %d %e %H %M %S %b %B %a %A %j %%."
-  (declare (type integer unix-seconds))
-  ;; Calendar fields are from DECODE-UNIVERSAL-TIME and formatted generically.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (format-string)
-    (multiple-value-bind (sec min hour date month year dow)
-        (decode-universal-time (+ unix-seconds +unix-to-universal+))
-      (declare (ignorable sec))
-      (with-output-to-string (out)
-        (loop with i = 0
-              with n = (length format-string)
-              ;; DECODE-UNIVERSAL-TIME counts days from Monday.
-              with day = (mod (1+ dow) 7)
-              while (< i n)
-              for c = (char format-string i)
-              do (cond
-                   ((char= c #\%)
-                    (incf i)
-                    (when (>= i n) (write-char #\% out) (return))
-                    (case (char format-string i)
-                      (#\Y (format out "~4,'0d" year))
-                      (#\m (format out "~2,'0d" month))
-                      (#\d (format out "~2,'0d" date))
-                      (#\e (format out "~2d" date))
-                      (#\H (format out "~2,'0d" hour))
-                      (#\M (format out "~2,'0d" min))
-                      (#\S (format out "~2,'0d" sec))
-                      (#\b (write-string (aref +month-abbrevs+ month) out))
-                      (#\B (write-string (aref +month-names+ month) out))
-                      (#\a (write-string (aref +day-abbrevs+ day) out))
-                      (#\A (write-string (aref +day-names+ day) out))
-                      (#\j (let ((yday (+ (aref +month-days+ month)
-                                          date
-                                          (if (and (> month 2)
-                                                   (%leap-year-p year))
-                                              1
-                                              0))))
-                             (format out "~3,'0d" yday)))
-                      (#\% (write-char #\% out))
-                      (otherwise
-                       (write-char #\% out)
-                       (write-char (char format-string i) out))))
-                   (t
-                    (write-char c out)))
-              do (incf i))))))
-
 (defparameter *idle-now* nil
   "Cached `now' for idle_string. Matches who.c's static `now'.
 `who:who' dynamically binds this to NIL around each call for library reuse.")
@@ -143,10 +46,15 @@ Uses `*idle-now*' when already bound, or initializes it once from current time;
                       (floor (mod secs 3600) 60))))
         " old ")))
 
+(defun format-time-string (unix-seconds format-string)
+  "Format UNIX-SECONDS as strftime does with FORMAT-STRING."
+  (declare (type (signed-byte 64) unix-seconds)
+           (type string format-string))
+  (format-local-time unix-seconds format-string))
+
 ;; who.c's time_string
-(declaim (inline time-string))
 (defun time-string (entry time-format)
-  "Format ENTRY's ut_tv.tv_sec using TIME-FORMAT."
+  "Format the time of ENTRY's record as strftime does with TIME-FORMAT."
   (format-time-string (utmp-entry-ut-tv-sec entry) time-format))
 
 (declaim (inline is-tty-writable-p))

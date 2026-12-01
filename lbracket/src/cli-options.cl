@@ -27,7 +27,7 @@
 (defstruct (test-config (:copier nil))
   (mode :lbracket :type (member :lbracket :test))
   (action :eval :type (member :eval :help :version))
-  (args (vector) :type vector))
+  (args (vector) :type simple-vector))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: test EXPRESSION
@@ -125,7 +125,7 @@ for details about the options it supports.
       (when (or (zerop (length vec))
                 (string/= (the cstring (svref vec (1- (length vec)))) "]"))
         (diag "missing ~a" (quote-arg "]"))
-        (sb-ext:exit :code +exit-failure+ :abort t))
+        (maybe-exit +exit-failure+))
       (setf vec (subseq vec 0 (1- (length vec)))))
     (setf (test-config-args config) vec)
     config))

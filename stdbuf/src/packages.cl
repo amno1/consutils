@@ -30,7 +30,9 @@
    #:with-cli-args
    #:quote-arg
    #:print-version-info
-   #:usage-fail)
+   #:usage-fail
+   #:use-byte-output
+   #:with-help-and-version)
   (:import-from #:stdbuf.api
    #:cstr
    #:cstring
@@ -40,11 +42,11 @@
    #:+exit-canceled+
    #:+exit-cannot-invoke+
    #:+exit-enoent+
-   #:c-isspace-p
    #:diag
    #:diag-errno)
   (:export
    #:parse-size
+   #:parse-mode
    #:dir-name
    #:find-program-path
    #:locate-libstdbuf

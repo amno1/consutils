@@ -24,15 +24,15 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun run (config)
-  "Execute link according to CONFIG; returns 0 on success, 1 on failure."
-  (let ((err (link-file (link-config-file1 config) (link-config-file2 config))))
-    (cond
-      (err
-       (diag-errno err "cannot create link ~a to ~a"
-                   (quoteaf-arg (link-config-file2 config))
-                   (quoteaf-arg (link-config-file1 config)))
-       1)
-      (t 0))))
+(defun run (operands)
+  "Link the two OPERANDS; returns 0 on success, 1 on failure."
+  (destructuring-bind (file1 file2) operands
+    (let ((err (link-file file1 file2)))
+      (cond
+        (err
+         (diag-errno err "cannot create link ~a to ~a"
+                     (quoteaf-arg file2) (quoteaf-arg file1))
+         1)
+        (t 0)))))
 
 ;;; driver.cl ends here

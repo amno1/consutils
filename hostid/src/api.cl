@@ -24,16 +24,32 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (ftype (function () (values (unsigned-byte 32))) host-id)
-         (ftype (function ((signed-byte 64)) (values simple-string))
-                format-host-id))
+(declaim (ftype (function () (values (unsigned-byte 32) &optional)) host-id)
+         (ftype (function ((unsigned-byte 32))
+                          (values simple-string &optional))
+                format-host-id)
+         (ftype (function ((unsigned-byte 32))
+                          (values (simple-array (unsigned-byte 8) (9))
+                                  &optional))
+                host-id-line))
 
 (defun host-id ()
   "Return the 32-bit unsigned host identifier from gethostid(3)."
+  ;; The identifier may be sign extended.
   (logand (%gethostid) #xffffffff))
 
 (defun format-host-id (id)
   "Format ID as an 8-digit lowercase hexadecimal string."
-  (string-downcase (format nil "~8,'0x" (logand id #xffffffff))))
+  (format nil "~(~8,'0x~)" id))
+
+(defun host-id-line (id)
+  "Return the bytes of the line hostid prints for ID."
+  (let ((line (make-array 9 :element-type '(unsigned-byte 8))))
+    (dotimes (i 8)
+      (setf (aref line i)
+            (char-code (schar "0123456789abcdef"
+                              (ldb (byte 4 (* 4 (- 7 i))) id)))))
+    (setf (aref line 8) 10)
+    line))
 
 ;;; api.cl ends here

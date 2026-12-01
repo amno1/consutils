@@ -24,16 +24,12 @@
    #:cstr
    #:with-cstrings
    #:strerror
-   #:utf8-locale-p
    #:to-octets
    #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
    #:quote-string
-   #:%write
-   #:%readlink
    #:system-string
-   #:%isatty
    #:write-all
    #:*program-name*
    #:string-bytes

@@ -123,13 +123,18 @@ Exit status:
 Assaf Gordon"
                       stream))
 
+;; TODO: don't we already have something similar elsewhere?
+(declaim (inline error-usage))
 (defun error-usage (control &rest args)
   (apply #'usage-fail *program-name* *invocation-name* +exit-canceled+ control
          args))
 
+;; TODO: don't we have some similar split string function elsewhere?
 (defun %split-commas (str)
   (with-cstrings (str)
-    (let ((res nil) (len (length str)) (i 0))
+    (let ((res nil)
+          (len (length str))
+          (i 0))
       (loop while (< i len)
             do (loop while (and (< i len) (char= (char str i) #\,)) do (incf i))
                (when (< i len)
@@ -153,6 +158,19 @@ Assaf Gordon"
               (error-usage "~a: invalid signal" (quote-arg tok)))
             (setf (aref modes sig) (if default-p :default :ignore)))))))
 
+(defun %check-blockable (sig)
+  "Exit, as env does, if no signal set takes SIG."
+  (declare (type fixnum sig))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:with-alien ((set (array (sb-alien:unsigned 64) 16)))
+    (let ((sap (sb-alien:alien-sap set)))
+      (%sigemptyset sap)
+      (clear-errno)
+      (unless (zerop (%sigaddset sap sig))
+        (diag-errno (errno) "failed to block signal ~d" sig)
+        (sb-ext:exit :code +exit-canceled+ :abort t)))))
+
 (defun %parse-block-signal (config arg block-p)
   (declare (type (or null string) arg))
   (let ((bset (env-config-block-signals config))
@@ -173,6 +191,8 @@ Assaf Gordon"
         (let ((sig (parse-signal-spec tok)))
           (unless sig
             (error-usage "~a: invalid signal" (quote-arg tok)))
+          (when block-p
+            (%check-blockable sig))
           (if block-p
               (setf (aref bset sig) t (aref uset sig) nil)
               (setf (aref uset sig) t (aref bset sig) nil)))))))
@@ -181,12 +201,9 @@ Assaf Gordon"
   (multiple-value-bind (style problem) (match-quoting-style string)
     (if problem
         ;; GNU's argmatch exits 1, not with the status of other usage errors.
-        (usage-fail
-         *program-name* *invocation-name* 1
-         "~a argument '~a' for '--quoting-style'~%Valid arguments are:~{~%  - ~
-          '~a'~}"
-         (if (eq problem :ambiguous) "ambiguous" "invalid")
-         string (mapcar #'car *quoting-styles*))
+        (usage-fail *program-name* *invocation-name* 1 "~a"
+                    (argmatch-message problem string "--quoting-style"
+                                      (mapcar #'car *quoting-styles*)))
         style)))
 
 (defun %invalid-short-option (c)
@@ -262,6 +279,7 @@ Assaf Gordon"
                           :short "+a:C:S:u:iv0"
                           :prefix *invocation-name*
                           :exit-code +exit-canceled+
+                          :diag-long-arg-p t
                           :on-invalid-short #'%invalid-short-option
                           :key key
                           :value value

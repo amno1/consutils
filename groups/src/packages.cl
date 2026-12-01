@@ -21,30 +21,27 @@
   (:use #:cl #:groups.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
    #:define-main
-   #:with-cli-args
+   #:parse-standard-args
    #:quote-arg
    #:diag-errno
    #:lookup-pwuid
+   #:order-group-ids
    #:*out*
-   #:print-version-info)
+   #:print-version-info
+   #:with-help-and-version)
   (:import-from #:groups.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
-   #:diag
-   #:strerror)
+   #:diag)
   (:export
    #:group-name
    #:lookup-user
    #:process-groups
    #:user-groups
-   #:groups-config
-   #:make-groups-config
-   #:groups-config-operands
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:run

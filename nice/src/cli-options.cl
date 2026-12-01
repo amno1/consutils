@@ -28,7 +28,6 @@
 (defstruct (nice-config (:copier nil))
   (action :run :type (member :run :help :version))
   (adjustment 10 :type integer)
-  (adjustment-given-p nil :type boolean)
   (command nil :type list))
 
 (declaim (type list *long-options*))
@@ -65,10 +64,6 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "nice" "David MacKenzie" stream))
 
-(defun command-required-failure ()
-  (usage-fail *program-name* *invocation-name* +exit-canceled+
-              "a command must be given with an adjustment"))
-
 (defun %obsolete-adjustment-p (arg)
   "Match nice.c's `s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] ==
 '+')])'."
@@ -89,6 +84,7 @@ option/adjustment error."
                                 :short "+n:"
                                 :prefix *invocation-name*
                                 :exit-code +exit-canceled+
+                                :diag-long-arg-p t
                                 :before-arg (lambda (arg)
                                               (when (%obsolete-adjustment-p arg)
                                                 (setf adjustment-given
@@ -108,11 +104,10 @@ option/adjustment error."
         (unless adj
           (diag "invalid adjustment ~a" (quote-arg adjustment-given))
           (sb-ext:exit :code +exit-canceled+ :abort t))
-        (setf (nice-config-adjustment config) adj
-              (nice-config-adjustment-given-p config) t)))
+        (setf (nice-config-adjustment config) adj)))
     (setf (nice-config-command config) rest-args)
     (when (and (null rest-args) adjustment-given)
-      (command-required-failure))
+      (program-usage-failure "a command must be given with an adjustment"))
     config))
 
 ;;; cli-options.cl ends here

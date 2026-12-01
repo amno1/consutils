@@ -100,92 +100,135 @@
      :is-lnk-p (= type #o120000)
      :usable-size-p (or (= type #o100000) (= type #o120000)))))
 
-(defun %dangling-link-p (path sap)
-  "Return true if PATH is a symbolic link; SAP is room for its status."
-  (declare (type sb-sys:system-area-pointer sap))
-  (and (zerop (%lstat path sap))
-       (= (logand (sb-sys:sap-ref-32 sap 24) #o170000) #o120000)))
+(defun %status-at (dirfd name follow-p)
+  "Return the status of NAME in the directory DIRFD, or NIL, leaving the errno."
+  (declare (type (signed-byte 32) dirfd)
+           (type string name))
+  ;; The name is encoded by the foreign call.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:with-alien ((buffer (array sb-alien:unsigned-char
+                                       #.+sizeof-stat+)))
+    (let ((sap (sb-alien:alien-sap buffer)))
+      (and (zerop (%fstatat dirfd name sap
+                            (if follow-p 0 +at-symlink-nofollow+)))
+           (%stat-info-from sap)))))
 
-(defun stat-entry (path deref-p)
-  "Stat PATH (via stat if DEREF-P else lstat).
+(defun stat-entry (path deref-p &optional (dirfd +at-fdcwd+))
+  "Stat PATH, relative to the directory DIRFD, following links if DEREF-P.
    Returns (VALUES STAT-INFO 0 NIL) on success,
    (VALUES NIL 0 :DANGLING) for a dangling symlink when DEREF-P is T,
    or (VALUES NIL ERRNO :ERROR) on failure."
-  ;; Syscall wrappers box struct fields and errnos.
+  (declare (type (signed-byte 32) dirfd))
+  ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (make-array +sizeof-stat+ :element-type '(unsigned-byte 8))))
-    (sb-sys:with-pinned-objects (buf)
-      (let ((sap (sb-sys:vector-sap buf)))
-        (if (zerop (if deref-p (%stat path sap) (%lstat path sap)))
-            (values (%stat-info-from sap) 0 nil)
-            (let ((err (errno)))
-              (if (and deref-p
-                       (= err sb-posix:enoent)
-                       (%dangling-link-p path sap))
-                  (values nil 0 :dangling)
-                  (values nil err :error))))))))
+  (let ((status (%status-at dirfd path deref-p)))
+    (if status
+        (values status 0 nil)
+        (let* ((err (errno))
+               (link (and deref-p
+                          (= err sb-posix:enoent)
+                          (%status-at dirfd path nil))))
+          (if (and link (stat-info-is-lnk-p link))
+              (values nil 0 :dangling)
+              (values nil err :error))))))
 
 
 ;;; Block size, threshold, and human_readable formatting
 
-(defparameter *si-suffixes*
-  '((#\K . 1) (#\k . 1) (#\M . 2) (#\G . 3) (#\T . 4)
-    (#\P . 5) (#\E . 6) (#\Z . 7) (#\Y . 8) (#\R . 9) (#\Q . 10)))
+(defparameter *human-options* '(:autoscale t :si t :base-1024 t)
+  "The options of -h.")
 
-(defun %suffix-info (suffix)
-  "Return base, exponent, B-p and i-p of the size SUFFIX, or NIL if invalid."
-  (declare (type cstring suffix))
-  (if (zerop (length suffix))
-      (values 1024 0 nil nil)
-      (let ((letter (char suffix 0))
-            (tail (subseq suffix 1)))
-        (if (char= letter #\B)
-            (and (zerop (length tail))
-                 (values 1000 0 t nil))
-            (let ((power (cdr (assoc letter *si-suffixes*))))
-              (cond ((null power) nil)
-                    ((string= tail "") (values 1024 power nil nil))
-                    ((string= tail "B") (values 1000 power t nil))
-                    ((string= tail "iB") (values 1024 power t t))))))))
+(defparameter *si-options* '(:autoscale t :si t :base-1024 nil)
+  "The options of --si.")
 
-(defun %scaled-value (str start end negative-p)
-  "Return the number STR writes and what its suffix was like, or NIL.
+(defun %c-space-p (c)
+  "Return true if C is white space to C's isspace."
+  (declare (type character c))
+  (or (char= c #\Space) (<= 9 (char-code c) 13)))
 
-START and END bound the digits, and NEGATIVE-P negates the result."
-  (declare (type cstring str)
-           (type fixnum start)
-           (type fixnum end))
+(defun %number-start (string signed-p)
+  "Return the radix, the first digit and the sign of the number in STRING.
+
+SIGNED-P allows a minus sign.  The radix is NIL if the sign is not allowed."
+  (declare (type cstring string))
+  (let* ((len (length string))
+         (i (or (position-if-not #'%c-space-p string) len))
+         (sign (and (< i len) (find (char string i) "+-"))))
+    (when sign (incf i))
+    (cond ((and (eql sign #\-) (not signed-p)) (values nil 0 nil))
+          ((and (< (+ i 2) len)
+                (char= (char string i) #\0)
+                (char-equal (char string (1+ i)) #\x)
+                (digit-char-p (char string (+ i 2)) 16))
+           (values 16 (+ i 2) sign))
+          ((and (< i len) (char= (char string i) #\0)) (values 8 i sign))
+          (t (values 10 i sign)))))
+
+(defun %suffix-scale (string at suffixes)
+  "Return the factor of the suffix of STRING at AT and where it ends, or NIL.
+
+SUFFIXES are the letters allowed; a 0 among them allows B and iB after one."
+  (declare (type cstring string)
+           (type fixnum at)
+           (type simple-string suffixes))
+  ;; Factors are bignums.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((c (char string at))
+         (power (case c
+                  ((#\k #\K) 1) ((#\M #\m) 2) ((#\G #\g) 3) ((#\T #\t) 4)
+                  (#\P 5) (#\E 6) (#\Z 7) (#\Y 8) (#\R 9) (#\Q 10)))
+         (next (and (< (1+ at) (length string)) (char string (1+ at))))
+         (base 1024)
+         (end (1+ at)))
+    (cond ((not (find c suffixes)) nil)
+          (power
+           (when (find #\0 suffixes)
+             (cond ((and (eql next #\i)
+                         (< (+ at 2) (length string))
+                         (char= (char string (+ at 2)) #\B))
+                    (setf end (+ at 3)))
+                   ((or (eql next #\B) (eql next #\D))
+                    (setf base 1000 end (+ at 2)))))
+           (values (expt base power) end))
+          (t (let ((factor (case c (#\b 512) (#\B 1024) (#\c 1) (#\w 2))))
+               (and factor (values factor end)))))))
+
+(defun %xstrtol (string suffixes signed-p)
+  "Read the number STRING as gnulib's xstrtol does, with the SUFFIXES.
+
+Returns the value and NIL, or NIL, one of :INVALID, :SUFFIX and :OVERFLOW,
+and what number was read.  SIGNED-P says the value is signed."
+  (declare (type cstring string)
+           (type simple-string suffixes))
   ;; Counts are arbitrary-precision integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((number (if (< start end)
-                    (parse-integer str :start start :end end)
-                    1))
-        (suffix (subseq str end)))
-    (multiple-value-bind (base power b-p i-p) (%suffix-info suffix)
-      (when base
-        (let ((value (* number (expt base power))))
-          (values (if negative-p (- value) value)
-                  (list :has-digits (< start end)
-                        :has-suffix (plusp (length suffix))
-                        :has-b b-p :has-i i-p)))))))
-
-(defun %parse-scaled-integer (str &key allow-sign allow-bare-suffix)
-  "Parse [+-]NUM[SUFFIX] where suffix is k/K/M/G/T/P/E/Z/Y/R/Q + optional iB/B.
-   Returns (VALUES VALUE SUFFIX-INFO) or NIL on error."
-  ;; Counts are arbitrary-precision integers: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let* ((len (length str))
-           (sign (and allow-sign
-                      (plusp len)
-                      (find (char str 0) "+-")))
-           (start (if sign 1 0))
-           (end (or (position-if-not #'digit-char-p str :start start) len)))
-      (cond
-        ((zerop len) nil)
-        ;; A suffix alone needs permission, and something there.
-        ((and (= start end) (or (not allow-bare-suffix) (= end len))) nil)
-        (t (%scaled-value str start end (eql sign #\-)))))))
+  (multiple-value-bind (radix start sign) (%number-start string signed-p)
+    (unless radix
+      (return-from %xstrtol (values nil :invalid)))
+    (let* ((len (length string))
+           (end (or (position-if-not (lambda (c) (digit-char-p c radix))
+                                     string :start start)
+                    len))
+           (value (cond ((< start end)
+                         (parse-integer string :start start :end end
+                                               :radix radix))
+                        ((and (plusp len) (find (char string 0) suffixes))
+                         (setf end 0)
+                         1)
+                        (t (return-from %xstrtol (values nil :invalid))))))
+      (when (eql sign #\-)
+        (setf value (- value)))
+      (when (< end len)
+        (multiple-value-bind (factor after)
+            (%suffix-scale string end suffixes)
+          (unless (and factor (= after len))
+            (return-from %xstrtol (values nil :suffix value)))
+          (setf value (* value factor))))
+      (if (if signed-p
+              (<= (- (ash 1 63)) value (1- (ash 1 63)))
+              (< value (ash 1 64)))
+          (values value nil)
+          (values nil :overflow (1- (ash 1 64)))))))
 
 (defun default-block-size ()
   (if (sb-ext:posix-getenv "POSIXLY_CORRECT") 512 1024))
@@ -208,28 +251,29 @@ GROUP says to group digits."
     (unless problem
       (list :autoscale t :si t :base-1024 base-1024 :group group))))
 
-(defun %numeric-block-size (spec group)
-  "Return the block size SPEC writes and the options, or NIL if invalid."
+(defun %suffix-options (spec group)
+  "Return the printing options of the block size SPEC; GROUP groups digits."
   (declare (type cstring spec))
-  ;; Block sizes are arbitrary-precision integers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (value info)
-      (%parse-scaled-integer spec :allow-bare-suffix t)
-    (when (and value (not (zerop value)))
-      ;; A bare suffix asks for the suffix to be printed too.
-      (let ((bare (and (not (getf info :has-digits))
-                       (getf info :has-suffix))))
-        (values value
-                (list :autoscale nil
-                      :si (and bare t)
-                      :b-suffix (and bare (getf info :has-b))
-                      :base-1024 (and bare (or (not (getf info :has-b))
-                                               (getf info :has-i)))
-                      :group group))))))
+  ;; A suffix without a number asks for it to be printed.
+  (let* ((digit (position-if (lambda (c) (char<= #\0 c #\9)) spec))
+         (len (length spec))
+         (bare (and (not digit) (plusp len)))
+         (b (and bare (char= (char spec (1- len)) #\B))))
+    (list :autoscale nil
+          :si bare
+          :b-suffix b
+          :base-1024 (and bare
+                          (or (not b)
+                              (and (> len 1)
+                                   (char= (char spec (- len 2)) #\i))))
+          :group group)))
 
 (defun parse-block-size (spec)
   "Parse -B / DU_BLOCK_SIZE / BLOCK_SIZE / BLOCKSIZE spec.
-   Returns (VALUES BLOCK-SIZE OPTS-PLIST) or NIL on invalid spec."
+
+Returns the block size and the printing options, or NIL, NIL, one of
+:INVALID, :SUFFIX and :OVERFLOW, and the block size GNU is left with if the
+spec came from the environment."
   ;; Block sizes are arbitrary-precision integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((spec (%block-size-spec spec)))
@@ -242,23 +286,37 @@ GROUP says to group digits."
           (let ((options (%named-block-size spec group)))
             (if options
                 (values 1 options)
-                (%numeric-block-size spec group)))))))
+                (multiple-value-bind (value problem partial)
+                    (%xstrtol spec "eEgGkKmMpPtTyYzZ0" nil)
+                  (cond ((eql (or value partial) 0)
+                         (values nil nil :invalid (default-block-size)))
+                        (problem
+                         (values nil nil problem
+                                 (or partial (default-block-size))))
+                        (t (values value
+                                   (%suffix-options spec group)))))))))))
 
 (defun parse-threshold (spec)
   "Parse -t / --threshold=SIZE.
 
-Returns an integer, :NEG-ZERO for \"-0\", or NIL if invalid."
+Returns an integer or :NEG-ZERO for \"-0\", or NIL and :INVALID, :SUFFIX or
+:OVERFLOW."
   ;; Thresholds are arbitrary-precision integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (spec)
-    (multiple-value-bind (val info) (%parse-scaled-integer spec :allow-sign t)
-      (declare (ignore info))
-      (cond ((null val) nil)
-            ((and (zerop val)
-                   (plusp (length spec))
-                   (char= (char spec 0) #\-))
-              :neg-zero)
-            (t val)))))
+    (multiple-value-bind (value problem)
+        (%xstrtol spec "kKmMGTPEZYRQ0" t)
+      (cond (problem (values nil problem))
+            ((and (zerop value) (char= (char spec 0) #\-)) :neg-zero)
+            (t value)))))
+
+(defun parse-depth (spec)
+  "Return the depth --max-depth=SPEC asks for, or NIL if it is none."
+  ;; Depths are arbitrary-precision integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-cstrings (spec)
+    (let ((value (%xstrtol spec "" t)))
+      (and value (>= value 0) value))))
 
 (defparameter *power-letters* " KMGTPEZYRQ")
 
@@ -395,95 +453,92 @@ EXPONENT is -1 if the amount was not scaled."
 
 ;;; Exclude patterns (fnmatch) and Time formatting
 
-(defun %tail-matches-p (pattern path)
-  "Return true if PATTERN matches PATH from its start or after a slash."
-  (declare (type cstring path))
-  (or (zerop (%fnmatch pattern path 0))
-      (loop for i from 0 below (1- (length path))
-              thereis (and (char= (char path i) #\/)
-                           (zerop (%fnmatch pattern (subseq path (1+ i)) 0))))))
+(defun %c-bytes (string)
+  "Return the bytes of the name STRING, ended by a NUL."
+  (declare (type string string))
+  ;; The vector is of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((octets (system-octets string))
+         (n (length octets)))
+    (replace (make-array (1+ n) :element-type '(unsigned-byte 8)
+                                :initial-element 0)
+             octets)))
+
+(defun %matches-tail-p (pattern path)
+  "Return true if PATTERN matches PATH from its start or after a slash.
+
+Both are bytes ended by a NUL."
+  (declare (type (simple-array (unsigned-byte 8) (*)) pattern path))
+  ;; Pointers into the vectors are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-sys:with-pinned-objects (pattern path)
+    (let ((p (sb-sys:vector-sap pattern))
+          (s (sb-sys:vector-sap path)))
+      (or (zerop (%fnmatch p s 0))
+          (loop for i fixnum from 0 below (1- (length path))
+                thereis (and (= (aref path i) 47)
+                             (/= (aref path (1+ i)) 47)
+                             (zerop (%fnmatch p (sb-sys:sap+ s (1+ i))
+                                              0))))))))
+
+(defun %excluded-p (patterns path)
+  "Return true if one of PATTERNS, as %C-BYTES makes them, matches PATH."
+  (declare (type list patterns)
+           (type string path))
+  (and patterns
+       (let ((bytes (%c-bytes path)))
+         (loop for pattern in patterns
+               thereis (%matches-tail-p pattern bytes)))))
 
 (defun excluded-file-name-p (patterns path)
   "Return T if one of the wildcard PATTERNS matches PATH or a tail of it."
   (with-cstrings (path)
-    (and (some (lambda (pattern) (%tail-matches-p pattern path)) patterns)
-         t)))
+    (and (%excluded-p (mapcar #'%c-bytes patterns) path) t)))
 
-(defun %write-zone (out offset)
-  "Write to OUT the +hhmm form of the UTC OFFSET in seconds."
-  ;; The offset is a signed long.
+(defparameter *time-style-args*
+  '(("full-iso" . "%Y-%m-%d %H:%M:%S.%N %z")
+    ("long-iso" . "%Y-%m-%d %H:%M")
+    ("iso"      . "%Y-%m-%d")))
+
+(defun time-style-format (style)
+  "Return the format of the time style STYLE, which is +FORMAT or a name that
+may be abbreviated, or NIL and what is wrong with it."
+  (declare (type string style))
+  (with-cstrings (style)
+    (if (and (plusp (length style)) (char= (char style 0) #\+))
+        (values (subseq style 1) nil)
+        (argmatch style *time-style-args*))))
+
+(defun finish-du-config (config)
+  "Apply to CONFIG what --summarize and --inodes imply, and return it."
+  (declare (type du-config config))
+  (when (du-config-summarize config)
+    (setf (du-config-max-depth config) 0))
+  (when (du-config-inodes config)
+    (setf (du-config-block-size config) 1))
+  config)
+
+(defun %format-local-time (format sec nsec)
+  "Return the local time (SEC, NSEC) as FORMAT says; TZSET must have run."
+  (declare (type cstring format))
+  ;; The times are boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((total (abs offset)))
-    (format out "~c~2,'0d~2,'0d"
-            (if (minusp offset) #\- #\+)
-            (floor total 3600)
-            (floor (mod total 3600) 60))))
-
-(defun %strftime-end (format start)
-  "Return the end of the strftime directive at START of FORMAT."
-  (declare (type cstring format)
-           (type fixnum start))
-  (let* ((len (length format))
-         (end (or (position-if-not (lambda (c) (find c "-_0+^#"))
-                                   format :start (1+ start))
-                  len)))
-    (setf end (or (position-if-not #'digit-char-p format :start end) len))
-    (when (and (< end len) (find (char format end) "EO"))
-      (incf end))
-    (min len (1+ end))))
-
-(defun %write-strftime (out chunk buffer tm)
-  "Write to OUT what strftime makes of CHUNK and the struct tm at TM.
-
-BUFFER is a pinned work area of 256 bytes."
-  (declare (type simple-string chunk)
-           (type (simple-array (unsigned-byte 8) (*)) buffer)
-           (type sb-sys:system-area-pointer tm))
-  ;; Sizes are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  ;; The # in front tells an empty result from a failure.
-  (let ((n (%strftime (sb-sys:vector-sap buffer) 256
-                      (concatenate 'string "#" chunk) tm)))
-    (if (plusp n)
-        (write-string (system-string (subseq buffer 1 n) (1- n)) out)
-        (write-string chunk out))))
-
-(defun %write-time (out format nsec buffer tm)
-  "Write to OUT the time at TM and NSEC as FORMAT says."
-  (declare (type cstring format)
-           (type sb-sys:system-area-pointer tm))
-  ;; The nanoseconds and the zone offset are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with len = (length format)
-        with offset = (sb-sys:signed-sap-ref-64 tm 40)
-        with i of-type fixnum = 0
-        while (< i len)
-        do (let ((c (char format i))
-                 (next (and (< (1+ i) len) (char format (1+ i)))))
-             (cond
-               ((char/= c #\%) (write-char c out) (incf i))
-               ((eql next #\%) (write-char #\% out) (incf i 2))
-               ((eql next #\N) (format out "~9,'0d" nsec) (incf i 2))
-               ((eql next #\z) (%write-zone out offset) (incf i 2))
-               (t (let ((end (%strftime-end format i)))
-                    (%write-strftime out (subseq format i end) buffer tm)
-                    (setf i end)))))))
+  (sb-alien:with-alien ((time (array sb-alien:long 1))
+                        (tm (array sb-alien:unsigned-char #.+sizeof-tm+)))
+    (let ((tm-sap (sb-alien:alien-sap tm)))
+      (setf (sb-alien:deref time 0) sec)
+      (if (sb-sys:sap= (%localtime-r (sb-alien:alien-sap time) tm-sap)
+                       (sb-sys:int-sap 0))
+          (princ-to-string sec)
+          (with-output-to-string (out)
+            (write-time-format out format tm-sap sec nsec))))))
 
 (defun format-time (format sec nsec)
-  "Format (SEC, NSEC) for --time using FORMAT (with %N and strftime)."
+  "Format (SEC, NSEC) for --time using FORMAT, a format of date."
+  ;; The times are boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (format)
-    (let ((time-buf (make-array 8 :element-type '(unsigned-byte 8)))
-          (tm-buf (make-array +sizeof-tm+ :element-type '(unsigned-byte 8)))
-          (buffer (make-array 256 :element-type '(unsigned-byte 8))))
-      (sb-sys:with-pinned-objects (time-buf tm-buf buffer)
-        (let ((time (sb-sys:vector-sap time-buf))
-              (tm (sb-sys:vector-sap tm-buf)))
-          (%tzset)
-          (setf (sb-sys:signed-sap-ref-64 time 0) sec)
-          (if (sb-sys:sap= (%localtime-r time tm) (sb-sys:int-sap 0))
-              (princ-to-string sec)
-              (with-output-to-string (out)
-                (%write-time out format nsec buffer tm))))))))
+    (%tzset)
+    (%format-local-time format sec nsec)))
 
 ;;; api.cl ends here

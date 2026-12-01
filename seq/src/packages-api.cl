@@ -19,7 +19,6 @@
 (defpackage #:seq.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:sap-byte-string
    #:%hexp
    #:cstring
    #:errno
@@ -29,14 +28,11 @@
    #:c-isspace-p
    #:c-isdigit-p
    #:quote-arg
-   #:%write
    #:%setlocale
-   #:%localeconv
    #:*out-stream*
    #:write-all
    #:*program-name*
    #:string-bytes
-   #:write-string-fd
    #:diag
    #:diag-errno
    #:*exit-on-error*
@@ -44,6 +40,10 @@
    #:exit-error-code
    #:maybe-exit
    #:decimal-point
+   #:to-octets
+   #:octets
+   #:+int-max+
+   #:+long-max+
    #:+lc-all+
    #:+exit-failure+)
   (:export

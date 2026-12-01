@@ -22,7 +22,9 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
-   #:usage-fail
+   #:*invocation-name*
+   #:program-usage-failure
+   #:use-byte-output
    #:with-cli-args
    #:print-version-info
    #:with-help-and-version)
@@ -30,7 +32,6 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:+exit-failure+
    #:diag)

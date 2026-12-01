@@ -27,19 +27,23 @@
    #:define-main
    #:with-cli-args
    #:print-version-info
-   #:usage-fail)
+   #:*invocation-name*
+   #:program-usage-failure
+   #:diag-errno
+   #:out-byte
+   #:out-octets
+   #:flush-output-buffer
+   #:*out*)
+  (:import-from #:consutils.terminal
+   #:isatty-p)
   (:import-from #:readlink.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:%isatty
-   #:*invocation-name*
    #:*program-name*
    #:diag
    #:quotef-arg
-   #:strerror
-   #:to-octets
-   #:write-all)
+   #:to-octets)
   (:export
    #:quote-string
    #:*quoting-styles*
@@ -54,7 +58,6 @@
    #:readlink-config-canonicalize
    #:readlink-config-no-newline
    #:readlink-config-verbose
-   #:readlink-config-verbose-given
    #:readlink-config-zero
    #:readlink-config-files
    #:parse-cli-args

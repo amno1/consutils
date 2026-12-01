@@ -24,6 +24,9 @@
    #:errno
    #:cstr
    #:with-cstrings
+   #:strerror
+   #:quote-arg
+   #:quoteaf-arg
    #:print-version-info)
   (:export
    #:logical-getcwd

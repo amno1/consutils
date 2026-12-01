@@ -24,12 +24,12 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun run (config &key (out-fd 1))
-  "Execute hostid according to CONFIG; returns the exit status."
-  (declare (ignore config))
-  (let ((werr (write-all out-fd
-                         (format nil "~a~%" (format-host-id (host-id))))))
-    (cond (werr (diag "write error: ~a" (strerror werr)) 1)
+(defun run (&key (out-fd 1))
+  "Print the host identifier; returns the exit status."
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((werr (write-all out-fd (host-id-line (host-id)))))
+    (cond (werr (diag-errno werr "write error") 1)
           (t 0))))
 
 ;;; driver.cl ends here

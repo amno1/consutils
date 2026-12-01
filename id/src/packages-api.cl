@@ -19,6 +19,7 @@
 (defpackage #:id.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:group-name
    #:cstring
    #:errno
    #:cstr

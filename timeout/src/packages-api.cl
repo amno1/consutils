@@ -19,6 +19,8 @@
 (defpackage #:timeout.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:signal-number
+   #:sig-to-str
    #:cstring
    #:errno
    #:cstr
@@ -29,6 +31,7 @@
    #:c-isdigit-p
    #:quote-arg
    #:with-c-argv
+   #:fork-single-threaded
    #:%setlocale
    #:%sigemptyset
    #:%sigaddset
@@ -58,7 +61,8 @@
    #:%prctl2
    #:%setrlimit)
   (:import-from #:consutils.duration
-   #:parse-duration)
+   #:parse-duration
+   #:dtotimespec)
   (:export
    #:+exit-timedout+
    #:+exit-canceled+

@@ -34,23 +34,9 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:who-config-do-lookup
-   #:who-config-include-exit
-   #:who-config-include-heading
-   #:who-config-include-idle
-   #:who-config-include-mesg
-   #:who-config-my-line-only
-   #:who-config-need-boottime
-   #:who-config-need-clockchange
-   #:who-config-need-deadprocs
-   #:who-config-need-initspawn
-   #:who-config-need-login
-   #:who-config-need-runlevel
-   #:who-config-need-users
-   #:who-config-short-list
-   #:who-config-short-output
-   #:who-config-time-format
-   #:who-config-time-format-width)
+   #:apply-who-option
+   #:finish-who-config
+   #:who-config-my-line-only)
   (:export
    #:utmp-entry
    #:+empty+

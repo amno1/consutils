@@ -28,6 +28,7 @@
    #:strerror
    #:*program-name*
    #:+unix-to-universal+
+   #:format-local-time
    #:%getloadavg)
   (:import-from #:consutils.utmp
    #:utmp-entry

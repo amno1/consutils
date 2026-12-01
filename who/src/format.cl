@@ -76,80 +76,17 @@
 
 ;;; Per-record printers
 
-;; Mirrors who.c's `char *space = strchr (line, ' ')'
-(declaim (inline %find-space-after))
-(defun %find-space-after (line)
-  "If ut_line contains a space, return the substring after it; otherwise
-   LINE itself."
-  (with-cstrings (line)
-    (let ((pos (position #\Space line)))
-      (if pos (subseq line (1+ pos)) line))))
-
-(defun %stat-tty (line)
-  "Stat the device named by ut_line. If LINE is absolute, stat it
-   directly; otherwise treat it as relative to /dev. Return the STAT
-   object or NIL."
-  (with-cstrings (line)
-    ;; An empty name would otherwise find /dev itself.
-    (when (zerop (length line))
-      (return-from %stat-tty nil))
-    (handler-case
-        (if (char= (char line 0) #\/)
-            (sb-posix:stat line)
-            (sb-posix:stat (concatenate 'string "/dev/" line)))
-      (error () nil))))
-
-;; Mirrors who.c's host formatting branch
 (defun %host-string (config entry)
   "Return the parenthesised host string for ENTRY's ut_host, honouring
-   --lookup."
+--lookup."
+  ;; The host is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((raw (utmp-entry-ut-host entry)))
     (if (zerop (length raw))
         ""
-        (let* ((colon (position #\: raw))
-               (host-part (if colon (subseq raw 0 colon) raw))
-               (display (if colon (subseq raw (1+ colon)) nil))
-               (host (if (and (plusp (length host-part))
-                              (who-config-do-lookup config))
-                         (or (%canon-host host-part) host-part)
-                         host-part)))
-          (if display
-              (format nil "(~a:~a)" host display)
-              (format nil "(~a)" host))))))
-
-;; struct addrinfo on 64-bit Linux: ai_flags comes first, ai_canonname is at
-;; 32, and the whole is 48 bytes.
-(defconstant +addrinfo-size+ 48)
-(defconstant +ai-canonname-offset+ 32)
-(defconstant +ai-canonname+ 2)
-
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("getaddrinfo" %getaddrinfo) sb-alien:int
-    (node sb-alien:c-string)
-    (service sb-sys:system-area-pointer)
-    (hints sb-sys:system-area-pointer)
-    (result sb-sys:system-area-pointer))
-  (sb-alien:define-alien-routine ("freeaddrinfo" %freeaddrinfo) sb-alien:void
-    (list sb-sys:system-area-pointer)))
-
-(defun %canon-host (host)
-  "The canonical name of HOST, as gnulib's canon_host finds it, or NIL."
-  ;; Pointers and names are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((hints (make-array +addrinfo-size+ :element-type '(unsigned-byte 8)
-                                           :initial-element 0))
-        (result (make-array 1 :element-type '(unsigned-byte 64)
-                              :initial-element 0)))
-    (setf (aref hints 0) +ai-canonname+)
-    (sb-sys:with-pinned-objects (hints result)
-      (when (zerop (%getaddrinfo host (sb-sys:int-sap 0)
-                                 (sb-sys:vector-sap hints)
-                                 (sb-sys:vector-sap result)))
-        (let ((first (sb-sys:int-sap (aref result 0))))
-          (unwind-protect
-               (sap-byte-string
-                (sb-sys:sap-ref-sap first +ai-canonname-offset+))
-            (%freeaddrinfo first)))))))
+        (multiple-value-bind (host display)
+            (split-host raw (who-config-do-lookup config))
+          (format nil "(~a~@[:~a~])" host display)))))
 
 (defun print-user (config entry)
   "Print a USER_PROCESS entry. Mirrors who.c's print_user."
@@ -160,7 +97,7 @@
          (st (and (or (who-config-include-mesg config)
                       (and (who-config-include-idle config)
                            (not (who-config-short-output config))))
-                  (%stat-tty (%find-space-after line-raw))))
+                  (utmp-line-status line-raw)))
          (mesg (if st
                    (if (is-tty-writable-p (sb-posix:stat-mode st)) #\+ #\-)
                    #\?))

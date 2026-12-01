@@ -25,8 +25,9 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("link")
-  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (with-help-and-version (link-config-action config)
-      (run config))))
+  (multiple-value-bind (operands terminal)
+      (parse-cli-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version terminal
+      (run operands))))
 
 ;;; main.cl ends here

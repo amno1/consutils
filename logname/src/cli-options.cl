@@ -40,16 +40,13 @@ Print the user's login name.
   (print-version-info "logname" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
-  "Act on --help and --version, and exit with status 1 on any other
-option or an operand."
+  "Return :HELP or :VERSION if ARGS ask for it, else NIL.  Exits with status 1
+on any other option or an operand."
   (multiple-value-bind (operands terminal) (parse-standard-args args)
-    (when terminal
-      (if (eq terminal :help) (print-help) (print-version))
-      (finish-output)
-      (sb-ext:exit :code 0 :abort t))
-    (when operands
-      (let ((*usage-prefix* *program-name*))
-        (usage-failure "extra operand '~a'" (first operands))))
-    t))
+    (unless terminal
+      (when operands
+        (program-usage-failure "extra operand ~a"
+                               (quote-arg (first operands)))))
+    terminal))
 
 ;;; cli-options.cl ends here

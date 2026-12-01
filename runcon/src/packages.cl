@@ -23,15 +23,16 @@
    #:*help-header*
    #:define-main
    #:with-cli-args
+   #:*invocation-name*
+   #:maybe-exit
+   #:program-usage-failure
    #:quote-arg
    #:print-version-info
-   #:usage-fail
    #:with-help-and-version)
   (:import-from #:runcon.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:+exit-canceled+
    #:+exit-cannot-invoke+

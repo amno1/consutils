@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (environ, execvp, sigaction, sigprocmask, sigset ops,
-;;; isatty, write), exit statuses, diagnostics, and quoting helpers for env.
+;;; The environment pointer, signal constants and debug messages of env.
 
 ;;; Code:
 
@@ -32,9 +31,6 @@
 (defconstant +sig-setmask+ 2)
 (defconstant +sig-dfl+ 0)
 (defconstant +sig-ign+ 1)
-
-(defvar *invocation-name* "env"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
 
 (defvar *dev-debug* nil
   "When T, print verbose diagnostic trace lines (without program prefix).")

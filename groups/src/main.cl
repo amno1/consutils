@@ -25,6 +25,9 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("groups")
-  (run (parse-cli-args (rest sb-ext:*posix-argv*))))
+  (multiple-value-bind (operands terminal)
+      (parse-standard-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version terminal
+      (run operands))))
 
 ;;; main.cl ends here

@@ -110,182 +110,131 @@ Returns (values kind val byte-len), where kind is :CH or :ERR."
            (t
             (values :ch (sb-sys:sap-ref-32 pwc-sap 0) r))))))))
 
-(defun mbs-len (str)
-  "Return logical character count of STR honoring current LC_CTYPE."
+(defun %map-units (function octets)
+  "Call FUNCTION with the kind, value, offset and length of each character of
+OCTETS in turn, until it returns true; return what it returned."
+  (declare (type function function)
+           (type (simple-array (unsigned-byte 8) (*)) octets))
   ;; Multibyte conversion works on pinned buffers through raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let ((mb-cur-max (%mb-cur-max))
-          (len (length str)))
-      (if (<= mb-cur-max 1)
-          len
-          (let ((octets (string-bytes str))
-                (wc-buf (make-array 4 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (ps-buf (make-array 8 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (count 0)
-                (off 0))
-            (sb-sys:with-pinned-objects (octets wc-buf ps-buf)
-              (let ((sap (sb-sys:vector-sap octets))
-                    (wc-sap (sb-sys:vector-sap wc-buf))
-                    (ps-sap (sb-sys:vector-sap ps-buf)))
-                (loop while (< off len)
-                      do (multiple-value-bind (k v step)
-                             (%scan-unit octets sap off len mb-cur-max wc-sap
-                                         ps-sap)
-                           (declare (ignore k v))
-                           (incf count)
-                           (incf off step)))))
-            count)))))
+  (let ((mb-cur-max (%mb-cur-max))
+        (length (length octets)))
+    (sb-alien:with-alien ((wide (array (sb-alien:unsigned 64) 1))
+                          ;; mbstate_t takes at most 128 bytes.
+                          (state (array (sb-alien:unsigned 64) 16)))
+      (sb-sys:with-pinned-objects (octets)
+        (let ((sap (sb-sys:vector-sap octets)))
+          (loop with offset of-type fixnum = 0
+                while (< offset length)
+                do (multiple-value-bind (kind value step)
+                       (%scan-unit octets sap offset length mb-cur-max
+                                   (sb-alien:alien-sap wide)
+                                   (sb-alien:alien-sap state))
+                     (let ((result (funcall function kind value offset step)))
+                       (when result
+                         (return result)))
+                     (incf offset step))))))))
+
+(defun mbs-len (str)
+  "Return logical character count of STR honoring current LC_CTYPE."
+  ;; The count is returned boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((count 0))
+    (declare (type fixnum count))
+    (%map-units (lambda (kind value offset step)
+                  (declare (ignore kind value offset step))
+                  (incf count)
+                  nil)
+                (system-octets str))
+    count))
 
 (defun mbs-logical-cspn (str accept)
   "1-based logical character index in STR of first char matching any in ACCEPT,
 or 0."
-  ;; Multibyte conversion works on pinned buffers through raw pointers.
+  ;; The units are boxed in a list.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (when (zerop (length accept))
-      (return-from mbs-logical-cspn 0))
-    (let ((mb-cur-max (%mb-cur-max))
-          (slen (length str))
-          (alen (length accept)))
-      (if (<= mb-cur-max 1)
-          (loop for i from 0 below slen
-                for ch = (char str i)
-                when (position ch accept :test #'char=)
-                  return (1+ i)
-                finally (return 0))
-          (let ((soct (string-bytes str))
-                (aoct (string-bytes accept))
-                (wc-buf (make-array 4 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (ps-buf (make-array 8 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (aunits nil))
-            (sb-sys:with-pinned-objects (soct aoct wc-buf ps-buf)
-              (let ((ssap (sb-sys:vector-sap soct))
-                    (asap (sb-sys:vector-sap aoct))
-                    (wc-sap (sb-sys:vector-sap wc-buf))
-                    (ps-sap (sb-sys:vector-sap ps-buf)))
-                ;; Collect logical units of ACCEPT
-                (loop with off = 0
-                      while (< off alen)
-                      do (multiple-value-bind (k v step)
-                             (%scan-unit aoct asap off alen mb-cur-max wc-sap
-                                         ps-sap)
-                           (push (cons k v) aunits)
-                           (incf off step)))
-                ;; Scan STR for first matching unit
-                (loop with off = 0
-                      with idx = 0
-                      while (< off slen)
-                      do (incf idx)
-                         (multiple-value-bind (k v step)
-                             (%scan-unit soct ssap off slen mb-cur-max wc-sap
-                                         ps-sap)
-                           (when (loop for (ak . av) in aunits
-                                       thereis (and (eq k ak) (= v av)))
-                             (return-from mbs-logical-cspn idx))
-                           (incf off step)))
-                0)))))))
+  (let ((wanted nil)
+        (index 0))
+    (declare (type fixnum index))
+    (%map-units (lambda (kind value offset step)
+                  (declare (ignore offset step))
+                  (push (cons kind value) wanted)
+                  nil)
+                (system-octets accept))
+    (or (and wanted
+             (%map-units (lambda (kind value offset step)
+                           (declare (ignore offset step))
+                           (incf index)
+                           (and (loop for (k . v) in wanted
+                                      thereis (and (eq kind k) (= value v)))
+                                index))
+                         (system-octets str)))
+        0)))
+
+;; TODO: another version of octets-to-string or string-to-octets?
+(defun %octets-text (octets start end)
+  "Return the string of the bytes of OCTETS from START to END."
+  (declare (type (simple-array (unsigned-byte 8) (*)) octets)
+           (type fixnum start end))
+  (system-string (subseq octets start end) (- end start)))
 
 (defun mbs-logical-substr (str pos len)
   "Extract substring of STR starting at 1-based POS for LEN logical chars."
-  ;; Multibyte conversion works on pinned buffers through raw pointers.
+  ;; POS and LEN are integers of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (when (or (<= pos 0) (< len 0) (zerop len))
-      (return-from mbs-logical-substr ""))
-    (let ((mb-cur-max (%mb-cur-max))
-          (slen (length str)))
-      (if (<= mb-cur-max 1)
-          (let* ((llen slen)
-                 (vlen (if (<= pos llen)
-                           (min len (1+ (- llen pos)))
-                           0)))
-            (if (zerop vlen)
-                ""
-                (subseq str (1- pos) (+ (1- pos) vlen))))
-          (let ((llen (mbs-len str)))
-            (when (> pos llen)
-              (return-from mbs-logical-substr ""))
-            (let* ((vlen (min len (1+ (- llen pos))))
-                   (soct (string-bytes str))
-                   (wc-buf (make-array 4 :element-type '(unsigned-byte 8)
-                                       :initial-element 0))
-                   (ps-buf (make-array 8 :element-type '(unsigned-byte 8)
-                                       :initial-element 0))
-                   (substart 0)
-                   (sublen 0))
-              (sb-sys:with-pinned-objects (soct wc-buf ps-buf)
-                (let ((ssap (sb-sys:vector-sap soct))
-                      (wc-sap (sb-sys:vector-sap wc-buf))
-                      (ps-sap (sb-sys:vector-sap ps-buf)))
-                  (loop with off = 0
-                        for idx from 1
-                        while (and (< off slen) (plusp vlen))
-                        do (multiple-value-bind (k v step)
-                               (%scan-unit soct ssap off slen mb-cur-max wc-sap
-                                           ps-sap)
-                             (declare (ignore k v))
-                             (when (<= pos idx)
-                               (when (= pos idx)
-                                 (setf substart off))
-                               (decf vlen)
-                               (incf sublen step))
-                             (incf off step)))))
-              (byte-string soct substart (+ substart sublen))))))))
+  (let ((octets (system-octets str))
+        (index 0)
+        (start 0)
+        (end 0))
+    (declare (type fixnum index start end))
+    (if (or (<= pos 0) (<= len 0))
+        ""
+        (progn
+          (%map-units (lambda (kind value offset step)
+                        (declare (ignore kind value))
+                        (incf index)
+                        (when (= index pos)
+                          (setf start offset))
+                        (when (<= pos index)
+                          (setf end (+ offset step)))
+                        ;; LEN may be too large to count down.
+                        (>= (- index pos) (1- len)))
+                      octets)
+          (if (< index pos)
+              ""
+              (%octets-text octets start end))))))
 
 (defun mbs-offset-to-chars (str ofs)
   "Count logical characters in STR within the first OFS bytes."
-  ;; Multibyte conversion works on pinned buffers through raw pointers.
+  (declare (type fixnum ofs))
+  ;; The count is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let ((mb-cur-max (%mb-cur-max))
-          (slen (length str)))
-      (if (<= mb-cur-max 1)
-          (min ofs slen)
-          (let ((soct (string-bytes str))
-                (wc-buf (make-array 4 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (ps-buf (make-array 8 :element-type '(unsigned-byte 8)
-                                    :initial-element 0))
-                (count 0))
-            (sb-sys:with-pinned-objects (soct wc-buf ps-buf)
-              (let ((ssap (sb-sys:vector-sap soct))
-                    (wc-sap (sb-sys:vector-sap wc-buf))
-                    (ps-sap (sb-sys:vector-sap ps-buf)))
-                (loop with d = 0
-                      while (and (< d ofs) (< d slen))
-                      do (multiple-value-bind (k v step)
-                             (%scan-unit soct ssap d slen mb-cur-max wc-sap
-                                         ps-sap)
-                           (declare (ignore k v))
-                           (incf count)
-                           (incf d step)))))
-            count)))))
+  (let ((count 0))
+    (declare (type fixnum count))
+    (%map-units (lambda (kind value offset step)
+                  (declare (ignore kind value step))
+                  (if (< offset ofs)
+                      (progn (incf count) nil)
+                      t))
+                (system-octets str))
+    count))
 
-
+
 ;;; String collation & regex match
 
 (defun expr-strcoll (s1 s2)
-  "Compare byte-strings S1 and S2 via strcoll; exits 2 on collation error."
-  ;; Multibyte conversion works on pinned buffers through raw pointers.
+  "Compare the strings S1 and S2 via strcoll; exits 2 on collation error."
+  ;; The result and errno are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-c-bytes (p1 l1 s1)
-    (declare (ignore l1))
-    (with-c-bytes (p2 l2 s2)
-      (declare (ignore l2))
-      (clear-errno)
-      (let ((cmp (%strcoll p1 p2))
-            (err (errno)))
-        (unless (zerop err)
-          (diag-errno err "string comparison failed")
-          (diag "set LC_ALL='C' to work around the problem")
-          (expr-die +exit-invalid+ "the strings compared were ~a and ~a"
-                    (quote-arg s1) (quote-arg s2)))
-        cmp))))
+  (clear-errno)
+  (let ((cmp (%strcoll s1 s2))
+        (err (errno)))
+    (unless (zerop err)
+      (diag-errno err "string comparison failed")
+      (diag "set LC_ALL='C' to work around the problem")
+      (expr-die +exit-invalid+ "the strings compared were ~a and ~a"
+                (quote-arg s1) (quote-arg s2)))
+    cmp))
 
 (defun %compile-expr-regex (pat buf-sap fastmap-sap)
   "Compile POSIX BRE pattern PAT into BUF-SAP using FASTMAP-SAP; returns T."
@@ -320,7 +269,10 @@ or 0."
          (end-arr (sb-sys:int-sap (sb-sys:sap-ref-64 regs-sap 16)))
          (s1 (sb-sys:signed-sap-ref-32 start-arr 4))
          (e1 (sb-sys:signed-sap-ref-32 end-arr 4)))
-    (make-str-value (if (minusp e1) "" (subseq s s1 e1)))))
+    (make-str-value (if (minusp e1)
+                        ""
+                        ;; The offsets count bytes.
+                        (%octets-text (system-octets s) s1 e1)))))
 
 (defun %free-regex-state (buf-sap regs-sap compiled)
   "Free glibc re_registers arrays and compiled pattern buffer if initialized."
@@ -336,26 +288,26 @@ or 0."
 
 (defun expr-match (lhs rhs)
   "Evaluate `LHS : RHS' (anchored POSIX BRE match). Returns an EXPR-VALUE."
-  ;; Multibyte conversion works on pinned buffers through raw pointers.
+  ;; The C structures are reached through raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((s (expr-value-to-string lhs))
         (pat (expr-value-to-string rhs))
-        (re-buf (make-array +re-pattern-buffer-size+
-                            :element-type '(unsigned-byte 8)
-                            :initial-element 0))
-        (regs-buf (make-array +re-registers-size+
-                              :element-type '(unsigned-byte 8)
-                              :initial-element 0))
-        (fastmap
-         (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
         (compiled nil))
-    (sb-sys:with-pinned-objects (re-buf regs-buf fastmap)
-      (let ((buf-sap (sb-sys:vector-sap re-buf))
-            (regs-sap (sb-sys:vector-sap regs-buf)))
+    ;; struct re_pattern_buffer, struct re_registers and the fastmap.
+    (sb-alien:with-alien
+        ((pattern (array (sb-alien:unsigned 64) 8))
+         (registers (array (sb-alien:unsigned 64) 3))
+         (fastmap (array (sb-alien:unsigned 64) 32)))
+      (dotimes (i 8) (setf (sb-alien:deref pattern i) 0))
+      (dotimes (i 3) (setf (sb-alien:deref registers i) 0))
+      (dotimes (i 32) (setf (sb-alien:deref fastmap i) 0))
+      (let ((buf-sap (sb-alien:alien-sap pattern))
+            (regs-sap (sb-alien:alien-sap registers)))
         (unwind-protect
              (progn
                (setf compiled (%compile-expr-regex pat buf-sap
-                                                   (sb-sys:vector-sap fastmap)))
+                                                   (sb-alien:alien-sap
+                                                    fastmap)))
                (with-c-bytes (str-sap str-len s)
                  (clear-errno)
                  (%match-value s
@@ -365,25 +317,30 @@ or 0."
                                regs-sap)))
           (%free-regex-state buf-sap regs-sap compiled))))))
 
+
 
 ;;; Recursive-descent parser & evaluator
 
 (defvar *tokens* nil)
 (defvar *prev-token* nil)
 
+(declaim (inline %nomore-args-p))
 (defun %nomore-args-p ()
   (null *tokens*))
 
+(declaim (inline %next-arg-p))
 (defun %next-arg-p (target)
   (when (and *tokens* (string= (cstr (first *tokens*)) (cstr target)))
     (setf *prev-token* (pop *tokens*))
     t))
 
+(declaim (inline %consume-arg))
 (defun %consume-arg ()
   (let ((tok (pop *tokens*)))
     (setf *prev-token* tok)
     tok))
 
+(declaim (inline %require-more-args))
 (defun %require-more-args ()
   (when (%nomore-args-p)
     (expr-die +exit-invalid+ "syntax error: missing argument after ~a"
@@ -461,20 +418,28 @@ R."
        (:div (nth-value 0 (truncate li ri)))
        (:mod (nth-value 1 (truncate li ri)))))))
 
+(defun %number-of (v)
+  "Return the integer V is or looks like, or NIL, leaving V as it is."
+  ;; The integer is of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (eq (expr-value-type v) :int)
+      (expr-value-int v)
+      (let ((string (expr-value-str v)))
+        (and (looks-like-integer-p string)
+             (parse-integer string)))))
+
 (defun %eval-cmp-op (op l r)
   "Compare L and R numerically if both look like integers, else via strcoll."
   ;; Integer comparisons use arbitrary-precision integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((s1 (expr-value-to-string l))
-         (s2 (expr-value-to-string r))
-         (cmp (if (and (looks-like-integer-p s1)
-                       (looks-like-integer-p s2))
-                  (let ((n1 (parse-integer s1))
-                        (n2 (parse-integer s2)))
-                    (cond ((< n1 n2) -1)
-                          ((> n1 n2) 1)
-                          (t 0)))
-                  (expr-strcoll s1 s2))))
+  (let* ((n1 (%number-of l))
+         (n2 (and n1 (%number-of r)))
+         (cmp (cond ((not n2)
+                     (expr-strcoll (expr-value-to-string l)
+                                   (expr-value-to-string r)))
+                    ((< n1 n2) -1)
+                    ((> n1 n2) 1)
+                    (t 0))))
     (ecase op
       (:lt (< cmp 0))
       (:le (<= cmp 0))

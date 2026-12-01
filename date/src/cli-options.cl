@@ -125,10 +125,8 @@ Mandatory arguments to long options are mandatory for short options too.
   (declare (type list specs))
   (multiple-value-bind (meaning problem) (argmatch value specs)
     (if problem
-        (error-usage
-         "~a argument ~a for '~a'~%Valid arguments are:~{~%  - '~a'~}"
-         (if (eq problem :invalid) "invalid" "ambiguous")
-         (quote-arg value) option (mapcar #'car specs))
+        (error-usage "~a" (argmatch-message problem value option
+                                            (mapcar #'car specs)))
         meaning)))
 
 (defun %apply-option (config key value)

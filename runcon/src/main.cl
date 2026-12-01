@@ -24,7 +24,8 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("runcon" :error-code +exit-canceled+)
+(define-main ("runcon" :error-code +exit-canceled+
+                       :usage-exit-code +exit-canceled+)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (runcon-config-action config)
       (run config))))

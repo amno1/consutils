@@ -17,11 +17,11 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+;; Mirrors who.c/uptime.c's print_uptime
 (defun print-uptime (entries &key read-failed (read-errno 0)
                                 (stream *standard-output*)
                                 (error-stream *error-output*))
-  "Print the uptime line. Returns 0 on success, 1 on any error. Mirrors
-   who.c/uptime.c's print_uptime."
+  "Print the uptime line. Returns 0 on success, 1 on any error."
   ;; Times and load averages are formatted generically.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (boot-time user-count) (%boot-and-users entries)
@@ -45,8 +45,8 @@
 
         ;; 2a. Clock.
         (if time-now
-            (multiple-value-bind (s m h) (decode-universal-time time-now)
-              (format stream " ~2,'0d:~2,'0d:~2,'0d  " h m s))
+            (format stream " ~a  "
+                    (format-local-time time-now-unix "%H:%M:%S"))
             (progn
               (format stream " ??:????  ")
               (setf status 1)))

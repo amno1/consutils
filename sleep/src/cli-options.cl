@@ -16,24 +16,13 @@
 
 ;;; Commentary:
 
-;;; Option parsing for sleep: parse_gnu_standard_options_only (--help,
-;;; --version), `--', POSIXLY_CORRECT permutation control, and missing-operand
-;;; check.
+;;; The usage and version texts of sleep.
 
 ;;; Code:
 
 (in-package :sleep)
 
 (declaim (optimize (speed 3) (safety 1)))
-
-(defstruct (sleep-config (:copier nil))
-  (action :sleep :type (member :sleep :help :version))
-  (operands nil :type list))
-
-(declaim (type list *long-options*))
-(defparameter *long-options*
-  '(("help" :help)
-    ("version" :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a NUMBER[SUFFIX]...
@@ -50,24 +39,5 @@ With multiple arguments, pause for the sum of their values.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "sleep" "Jim Meyering and Paul Eggert" stream))
-
-(defun operand-failure (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* +exit-failure+ control
-         args))
-
-(defun parse-cli-args (args)
-  "Parse ARGS (without argv[0]) into a SLEEP-CONFIG. Exits 1 on invalid usage."
-  (let ((config (make-sleep-config)))
-    (setf (sleep-config-operands config)
-          (with-cli-args (args :long *long-options*
-                               :prefix *invocation-name*
-                               :exit-code +exit-failure+)
-            (:help (setf (sleep-config-action config) :help)
-                   (return-from parse-cli-args config))
-            (:version (setf (sleep-config-action config) :version)
-                      (return-from parse-cli-args config))))
-    (when (null (sleep-config-operands config))
-      (operand-failure "missing operand"))
-    config))
 
 ;;; cli-options.cl ends here

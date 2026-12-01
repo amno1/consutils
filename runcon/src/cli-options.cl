@@ -74,42 +74,35 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "runcon" "Russell Coker" stream))
 
-(defun operand-failure (msg)
-  (usage-fail *program-name* *invocation-name* +exit-canceled+ "~a" msg))
+(defun %set-once (current value label)
+  "Return VALUE, or exit if there already is a CURRENT one of LABEL."
+  (declare (type (or null string) current)
+           (type string value label))
+  (when current
+    (diag "multiple ~a" label)
+    (maybe-exit +exit-canceled+))
+  value)
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a RUNCON-CONFIG. Exits 125 on error."
   (let ((config (make-runcon-config)))
-    (flet ((set-role (v)
-             (when (runcon-config-role config)
-               (diag "multiple roles")
-               (sb-ext:exit :code +exit-canceled+ :abort t))
-             (setf (runcon-config-role config) v))
-           (set-type (v)
-             (when (runcon-config-type config)
-               (diag "multiple types")
-               (sb-ext:exit :code +exit-canceled+ :abort t))
-             (setf (runcon-config-type config) v))
-           (set-user (v)
-             (when (runcon-config-user config)
-               (diag "multiple users")
-               (sb-ext:exit :code +exit-canceled+ :abort t))
-             (setf (runcon-config-user config) v))
-           (set-range (v)
-             (when (runcon-config-range config)
-               (diag "multiple levelranges")
-               (sb-ext:exit :code +exit-canceled+ :abort t))
-             (setf (runcon-config-range config) v)))
+    (macrolet ((set-once (place label)
+                 `(setf ,place (%set-once ,place value ,label))))
       (let ((rest-args
               (with-cli-args (args :long *long-options*
                                    :short "+r:t:u:l:c"
                                    :prefix *invocation-name*
                                    :exit-code +exit-canceled+
+                                   :diag-long-arg-p t
                                    :value value)
-                ((#\r :role) (set-role value))
-                ((#\t :type) (set-type value))
-                ((#\u :user) (set-user value))
-                ((#\l :range) (set-range value))
+                ((#\r :role)
+                 (set-once (runcon-config-role config) "roles"))
+                ((#\t :type)
+                 (set-once (runcon-config-type config) "types"))
+                ((#\u :user)
+                 (set-once (runcon-config-user config) "users"))
+                ((#\l :range)
+                 (set-once (runcon-config-range config) "levelranges"))
                 ((#\c :compute) (setf (runcon-config-compute-trans-p config) t))
                 (:help (setf (runcon-config-action config) :help)
                        (return-from parse-cli-args config))
@@ -126,7 +119,7 @@ Exit status:
                     (runcon-config-compute-trans-p config))
           (setf (runcon-config-context config) (pop rest-args)))
         (when (null rest-args)
-          (operand-failure "no command specified"))
+          (program-usage-failure "no command specified"))
         (setf (runcon-config-command config) rest-args)
         config))))
 

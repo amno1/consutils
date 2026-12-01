@@ -74,9 +74,11 @@
 
 ;;; Parsing helpers
 
+(declaim (inline add-field))
 (defun add-field (config field)
   (pushnew field (uname-config-fields config) :test #'eq))
 
+(declaim (inline set-all-fields))
 (defun set-all-fields (config labeled)
   "Model -a (LABELED = NIL) or -A (LABELED = T)."
   (setf (uname-config-fields config)  (copy-list +all-fields+)

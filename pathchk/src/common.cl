@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (pathconf, setlocale, mbrlen, write), POSIX constants,
-;;; diagnostics, and quote/quotef/quoteaf for pathchk.
+;;; The limits pathchk checks against.
 
 ;;; Code:
 
@@ -30,21 +29,5 @@
 (defconstant +posix-name-max+ 14)
 (defconstant +pc-name-max+ 3)
 (defconstant +pc-path-max+ 4)
-
-(defvar *invocation-name* "pathchk"
-  "argv[0] as typed, which getopt-style diagnostics and usage use.")
-
-(declaim (inline %pathconf))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("pathconf" %pathconf) sb-alien:long
-    (path sb-alien:c-string)
-    (name sb-alien:int)))
-
-(declaim (inline %mbrlen))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("mbrlen" %mbrlen) sb-alien:unsigned-long
-    (s sb-sys:system-area-pointer)
-    (n sb-alien:unsigned-long)
-    (ps sb-sys:system-area-pointer)))
 
 ;;; common.cl ends here

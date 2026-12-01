@@ -22,8 +22,10 @@
   (:import-from #:consutils.common
    #:define-main
    #:write-names
-   #:usage-fail
-   #:with-cli-args)
+   #:diag
+   #:usage-failure
+   #:with-cli-args
+   #:with-help-and-version)
   (:import-from #:pwd.api
    #:cstr
    #:cstring
@@ -41,6 +43,7 @@
    #:print-version
    #:pwd-config
    #:make-pwd-config
+   #:pwd-config-action
    #:pwd-config-logical
    #:pwd-config-extra-args
    #:parse-cli-args

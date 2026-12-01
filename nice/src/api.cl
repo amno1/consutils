@@ -24,9 +24,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(declaim (ftype (function (string)
+                          (values (or null (integer -39 39)) &optional))
+                parse-adjustment))
+
 (defun parse-adjustment (str)
-  "STR as a niceness adjustment clamped to [-39, 39], or NIL if it is not a
-base 10 integer."
+  "STR as a niceness adjustment clamped to the range of one, or NIL if it is
+not a base 10 integer."
   (with-cstrings (str)
     (let* ((len (length str))
            (start (or (position-if-not #'c-isspace-p str) len))
@@ -35,15 +39,21 @@ base 10 integer."
       (when (and (< digits len)
                  (loop for j from digits below len
                        always (c-isdigit-p (char str j))))
-        (let* ((n (parse-integer str :start digits))
-               (magnitude (if (typep n '(integer 0 39)) n 39))
-               (val (if (eql signed #\-) (- magnitude) magnitude)))
-          (max +min-adjustment+ (min val +max-adjustment+)))))))
+        (let* ((first (or (position #\0 str :start digits :test-not #'char=)
+                          len))
+               ;; Past two digits the number need not be read to be clamped.
+               (magnitude
+                 (cond ((= first len) 0)
+                       ((> (- len first) 2) +max-adjustment+)
+                       (t (min +max-adjustment+
+                               (the (integer 0 99)
+                                    (parse-integer str :start first)))))))
+          (if (eql signed #\-) (- magnitude) magnitude))))))
 
 (declaim (ftype (function () (values (or null (signed-byte 32))
-                                     (or null errno)))
+                                     (or null errno) &optional))
                 get-niceness)
-         (ftype (function ((signed-byte 32)) (values (or null errno)))
+         (ftype (function (integer) (values (or null errno) boolean &optional))
                 adjust-niceness))
 
 (defun get-niceness ()
@@ -56,21 +66,19 @@ base 10 integer."
         (values n nil))))
 
 (defun adjust-niceness (inc)
-  "Adjust process niceness by INC via getpriority/setpriority. Returns NIL or
-errno."
-  (multiple-value-bind (cur err) (get-niceness)
-    (when err
-      (return-from adjust-niceness err))
-    (clear-errno)
-    (if (= (%setpriority +prio-process+ 0 (+ cur inc)) -1)
-        (errno)
-        nil)))
+  "Adjust process niceness by INC, clamped to the range of an adjustment.
 
-(defun exec-command (argv-list)
-  "Execute (first ARGV-LIST) via execvp with ARGV-LIST. Only returns on failure
-(errno)."
-  (with-c-argv (aptrs argv-list)
-    (%execvp (first argv-list) aptrs)
-    (errno)))
+Returns NIL or an errno, and true if it was reading the niceness that failed."
+  ;; The adjustment is an integer of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (cur err) (get-niceness)
+    (if err
+        (values err t)
+        (let ((change (max +min-adjustment+ (min inc +max-adjustment+))))
+          (clear-errno)
+          (values (if (= (%setpriority +prio-process+ 0 (+ cur change)) -1)
+                      (errno)
+                      nil)
+                  nil)))))
 
 ;;; api.cl ends here

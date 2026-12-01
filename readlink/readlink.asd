@@ -25,7 +25,6 @@
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "common")
                              (src "api")))))
 
 (defsystem :readlink
@@ -33,7 +32,8 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:readlink/api "sb-posix" "consutils-common")
+  :depends-on (:readlink/api "sb-posix" "consutils-common"
+               "consutils-terminal")
   :build-operation program-op
   :build-pathname "../bin/readlink"
   :entry-point "readlink::main"

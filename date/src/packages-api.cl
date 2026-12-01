@@ -19,6 +19,9 @@
 (defpackage #:date.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:write-time-format
+   #:+sizeof-stat+
+   #:+sizeof-tm+
    #:cstring
    #:errno
    #:cstr

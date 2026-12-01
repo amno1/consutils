@@ -25,7 +25,6 @@
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "common")
                              (src "api")))))
 
 (defsystem :link

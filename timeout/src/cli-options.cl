@@ -92,6 +92,8 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "timeout" "Padraig Brady" stream))
 
+;; TODO: why do we need this? Why are we "trying" help???
+(declaim (inline %try-help))
 (defun %try-help ()
   (try-help-and-exit +exit-canceled+))
 

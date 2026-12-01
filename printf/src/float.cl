@@ -165,11 +165,13 @@
       (values (make-string (1+ precision) :initial-element #\0) 0)
       (let* ((num (numerator v)) (den (denominator v))
              (x (floor (* (- (integer-length num) (integer-length den))
-                          0.30102999566398d0))))
+                          0.30102999566398d0)))
+             (low (expt 10 precision))
+             (high (* 10 low)))
         (loop
           (let ((n (round (/ v (expt 10 (- x precision))))))
-            (cond ((>= n (expt 10 (1+ precision))) (incf x))
-                  ((< n (expt 10 precision)) (decf x))
+            (cond ((>= n high) (incf x))
+                  ((< n low) (decf x))
                   (t (return (values (%digits n) x)))))))))
 
 (defun %decimal-exponent (v)
@@ -204,13 +206,12 @@ left)."
   ;; intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (zerop m)
-      (format nil "0x0~a~ap+0"
+      (format nil "0x0~ap+0"
               (cond ((and precision (> precision 0))
                      (concatenate 'string "."
                                   (make-string precision :initial-element #\0)))
                     (hash ".")
-                    (t ""))
-              "")
+                    (t "")))
       (let* ((exp2 (+ e 60))
              (keep m) (frac-digits 15))
         (when (and precision (< precision 15))
@@ -293,6 +294,15 @@ left)."
                              (subseq s epos)))
           (t (%strip-zeros s)))))
 
+(defun %decimal-point ()
+  "Return the locale's decimal point, asked for once a run."
+  ;; The string comes from the C library.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if *point*
+      (or (car *point*)
+          (setf (car *point*) (nth-value 0 (locale-numeric))))
+      (nth-value 0 (locale-numeric))))
+
 (defun %localize (body group)
   "Return BODY, a number in C form, with the locale's decimal point, and its
 integer part grouped if GROUP."
@@ -302,7 +312,7 @@ integer part grouped if GROUP."
   (let* ((end (or (position-if-not #'digit-char-p body) (length body)))
          (whole (subseq body 0 end))
          (rest (subseq body end))
-         (point (nth-value 0 (locale-numeric)))
+         (point (%decimal-point))
          (dot (position #\. rest)))
     (concatenate 'string
                  (if group (group-digits whole) whole)

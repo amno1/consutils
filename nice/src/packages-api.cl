@@ -25,12 +25,12 @@
    #:with-cstrings
    #:strerror
    #:clear-errno
+   #:exec-command
+   #:%getpriority
+   #:%setpriority
    #:c-isspace-p
    #:c-isdigit-p
    #:quote-arg
-   #:with-c-argv
-   #:%execvp
-   #:%write
    #:write-all
    #:*program-name*
    #:string-bytes

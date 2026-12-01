@@ -20,6 +20,7 @@
   (:nicknames #:date)
   (:use #:cl #:date.api)
   (:import-from #:consutils.common
+   #:argmatch-message
    #:*help-header*
    #:define-main
    #:usage-fail

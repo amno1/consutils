@@ -19,6 +19,9 @@
 (defpackage #:expr.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:%strcoll
+   #:system-octets
+   #:system-string
    #:byte-string
    #:cstring
    #:errno

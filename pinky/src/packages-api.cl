@@ -23,15 +23,15 @@
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
    #:quotef-arg
-   #:%setlocale
    #:*program-name*
    #:diag
    #:diag-errno
    #:lookup-pwnam
-   #:+lc-time+
-   #:+lc-all+
+   #:hard-locale-time-p
+   #:format-local-time
+   #:name-external-format
+   #:+unix-to-universal+
    #:+exit-failure+)
   (:import-from #:consutils.utmp
    #:utmp-entry
@@ -43,7 +43,9 @@
    #:utmp-entry-ut-host
    #:utmp-entry-ut-tv-sec
    #:+utmp-file+
-   #:read-utmp)
+   #:read-utmp
+   #:utmp-line-status
+   #:split-host)
   (:export
    #:+utmp-file+
    #:utmp-entry

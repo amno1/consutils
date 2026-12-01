@@ -81,6 +81,7 @@
    #:eq-mode
    #:termios-to-octets
    #:*tcsetattr-options*
+   #:*device-fd*
    #:out-flush
    #:*program-name*
    #:*out-stream*

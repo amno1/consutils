@@ -19,17 +19,23 @@
 (defpackage #:env.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:read-all-fd
+   #:signal-number
+   #:sig-to-str
+   #:%read
    #:cstring
    #:errno
    #:cstr
    #:with-cstrings
    #:strerror
    #:c-isspace-p
+   #:c-isdigit-p
    #:utf8-locale-p
    #:to-octets
    #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
+   #:format-entry
    #:quote-string
    #:quote-arg
    #:quoteaf-arg

@@ -94,7 +94,6 @@
           (when (= ut-type +boot-time+)
             (setf *boottime* (utmp-entry-ut-tv-sec entry))))))))
 
-
 ;;; list-entries-who (-q)
 
 ;; Mirrors who.c's list_entries_who
@@ -111,6 +110,64 @@
         (write-string (extract-trimmed-name entry))
         (incf count)))
     (format t "~%# users=~d~%" count)))
+
+(defun apply-who-option (config key)
+  "Record option KEY in CONFIG; :ASSUMPTIONS-OFF when it picks what to list."
+  (case key
+    (#\a
+     (setf (who-config-need-boottime config) t
+           (who-config-need-deadprocs config) t
+           (who-config-need-login config) t
+           (who-config-need-initspawn config) t
+           (who-config-need-runlevel config) t
+           (who-config-need-clockchange config) t
+           (who-config-need-users config) t
+           (who-config-include-mesg config) t
+           (who-config-include-idle config) t
+           (who-config-include-exit config) t)
+     :assumptions-off)
+    (#\b (setf (who-config-need-boottime config) t) :assumptions-off)
+    (#\d (setf (who-config-need-deadprocs config) t
+               (who-config-include-idle config) t
+               (who-config-include-exit config) t)
+     :assumptions-off)
+    (#\H (setf (who-config-include-heading config) t) :no-change)
+    (#\l (setf (who-config-need-login config) t
+               (who-config-include-idle config) t)
+     :assumptions-off)
+    (#\m (setf (who-config-my-line-only config) t) :no-change)
+    (#\p (setf (who-config-need-initspawn config) t) :assumptions-off)
+    (#\q (setf (who-config-short-list config) t) :no-change)
+    (#\r (setf (who-config-need-runlevel config) t
+               (who-config-include-idle config) t)
+     :assumptions-off)
+    (#\s (setf (who-config-short-output config) t) :no-change)
+    (#\t (setf (who-config-need-clockchange config) t) :assumptions-off)
+    ((#\T #\w) (setf (who-config-include-mesg config) t) :no-change)
+    (#\u (setf (who-config-need-users config) t
+               (who-config-include-idle config) t)
+     :assumptions-off)
+    (:lookup (setf (who-config-do-lookup config) t) :no-change)
+    ;; Left to the caller, which prints and returns.
+    ((:help :version) key)))
+
+(defun finish-who-config (config assumptions)
+  "Fill in what follows from the options as a whole."
+  ;; -a clears SHORT-OUTPUT; default from `assumptions' is users+short.
+  (when assumptions
+    (setf (who-config-need-users config) t
+          (who-config-short-output config) t))
+
+  ;; include_exit forces long output.
+  (when (who-config-include-exit config)
+    (setf (who-config-short-output config) nil))
+
+  ;; Time-format selection.
+  (if (hard-locale-time-p)
+      (setf (who-config-time-format config) "%Y-%m-%d %H:%M"
+            (who-config-time-format-width config) 16)
+      (setf (who-config-time-format config) "%b %e %H:%M"
+            (who-config-time-format-width config) 12)))
 
 (defun who (config filename check-pids)
   "Read FILENAME and run the appropriate display path. Mirrors who.c's

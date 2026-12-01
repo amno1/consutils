@@ -24,6 +24,8 @@
    #:define-main
    #:print-version-info
    #:usage-fail
+   #:write-all
+   #:system-octets
    #:with-help-and-version)
   (:import-from #:expr.api
    #:cstr
@@ -37,8 +39,7 @@
    #:+exit-invalid+
    #:+lc-all+
    #:diag
-   #:diag-errno
-   #:write-string-fd)
+   #:diag-errno)
   (:export
    #:expr-value
    #:make-int-value

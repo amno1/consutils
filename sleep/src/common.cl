@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (setlocale, strtod, nanosleep, pause, __errno_location),
-;;; exit codes, diagnostics, and quoting helpers for sleep.
+;;; The nanosleep binding for sleep.
 
 ;;; Code:
 
@@ -25,12 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +time-t-max+ 9223372036854775807)
-
-(defvar *invocation-name* "sleep"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(declaim (inline %nanosleep))
 (sb-alien:define-alien-routine ("nanosleep" %nanosleep) sb-alien:int
   (req sb-sys:system-area-pointer)
   (rem sb-sys:system-area-pointer))

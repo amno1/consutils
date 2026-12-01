@@ -20,8 +20,3 @@ modified environment). Checked against GNU `env` 9.12 by `tests/test-gnu.sh`; `-
 make
 sh tests/test-gnu.sh ../bin/env
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc bindings for `environ`,
-`execvp`, `sigaction`, `sigprocmask`, `sigset` operations, `isatty`, `write`), `api.cl`
-(gnulib `quotearg`, `-S`/`--split-string`, signal parsing/resetting/masking/listing,
-`--env0-from`, and `exec-with-env`), `cli-options.cl`, `driver.cl`, `main.cl`.

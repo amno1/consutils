@@ -31,7 +31,7 @@ or 3)."
          (null-p (expr-value-null-p val))
          (str (expr-value-to-string val))
          (line (concatenate 'string (the string str) (string #\Newline)))
-         (werr (write-string-fd 1 line)))
+         (werr (write-all 1 (system-octets line))))
     (when werr
       (diag-errno werr "write error")
       (return-from run +exit-failure+))

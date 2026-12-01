@@ -24,13 +24,12 @@
    #:cstr
    #:with-cstrings
    #:needs-shell-quote-p
-   #:%setlocale
    #:sap-byte-string
    #:+unix-to-universal+
    #:quote-auto
    #:%ttyname
-   #:+lc-time+
-   #:+lc-all+)
+   #:hard-locale-time-p
+   #:format-local-time)
   (:import-from #:consutils.utmp
    #:utmp-entry
    #:utmp-entry-ut-type
@@ -54,6 +53,8 @@
    #:+utmp-file+
    #:+wtmp-file+
    #:read-utmp
+   #:utmp-line-status
+   #:split-host
    #:user-process-p
    #:extract-trimmed-name)
   (:export
@@ -91,6 +92,8 @@
    #:scan-entries
    #:list-entries-who
    #:who
-   #:make-who-config))
+   #:make-who-config
+   #:apply-who-option
+   #:finish-who-config))
 
 ;;; packages-api.cl ends here

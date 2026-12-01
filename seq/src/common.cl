@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (setlocale, localeconv, snprintf, write), constants,
-;;; raw octet I/O helpers, diagnostics, and quoting for seq.
+;;; Constants, state and the snprintf binding for seq.
 
 ;;; Code:
 
@@ -27,9 +26,6 @@
 
 (defconstant +seq-fast-step-limit+ 200)
 
-(defvar *invocation-name* "seq"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
 (defvar *locale-ok* nil
   "T iff setlocale(LC_ALL, \"\") succeeded.")
 
@@ -38,6 +34,8 @@
   (str sb-sys:system-area-pointer)
   (size sb-alien:unsigned-long)
   (format sb-alien:c-string)
+  ;; snprintf is variadic, which changes how a double is passed.
+  &optional
   (val sb-alien:double-float))
 
 ;;; common.cl ends here

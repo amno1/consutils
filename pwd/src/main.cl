@@ -25,15 +25,12 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("pwd")
-  (let* ((config  (parse-cli-args (rest sb-ext:*posix-argv*)))
-         (logical (pwd-config-logical config))
-         (extras  (pwd-config-extra-args config)))
-    (when extras
-      (format *error-output* "~a: ignoring non-option arguments~%"
-              *program-name*))
-    (let* ((status 0)
-           (text (with-output-to-string (out)
-                   (setf status (run :logical logical :stream out)))))
-      (max status (write-names text)))))
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (pwd-config-action config)
+      (when (pwd-config-extra-args config)
+        (diag "ignoring non-option arguments"))
+      (write-names
+       (format nil "~a~%" (current-directory
+                           :logical (pwd-config-logical config)))))))
 
 ;;; main.cl ends here

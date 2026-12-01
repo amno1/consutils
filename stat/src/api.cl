@@ -450,16 +450,12 @@ SPECIAL     is its letter when execute permission is set as well."
   "A cons holding the entries of /proc/mounts once they have been read.")
 (defvar *decimal-point* nil
   "A cons holding the locale's decimal point once it has been asked for.")
-(defvar *selinux-symbols* nil
-  "The addresses found in libselinux so far, by name.")
-
 (defmacro with-run-caches (&body body)
   "Run BODY, making each lookup that holds for a whole run once."
   `(let ((*active-quoting-style* nil)
          (*prefixes* (make-hash-table :test #'eq))
          (*mounts* (list :unread))
-         (*decimal-point* (list nil))
-         (*selinux-symbols* (make-hash-table :test #'equal)))
+         (*decimal-point* (list nil)))
      ,@body))
 
 (defun %directive-prefix (format start end)
@@ -497,42 +493,19 @@ SPECIAL     is its letter when execute permission is set as well."
 
 ;;; Mount point discovery (%m) & SELinux (%C)
 
-(defun %unescape-mount (field)
-  "FIELD of /proc/mounts with its octal escapes, such as \\040 for a space,
-put back."
-  (declare (type cstring field))
-  ;; The result grows one character at a time.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (not (find #\\ field))
-      field
-      (coerce
-       (with-output-to-string (out)
-         (loop with i = 0
-               while (< i (length field))
-               do (let ((code (and (char= (char field i) #\\)
-                                   (<= (+ i 4) (length field))
-                                   (parse-integer field :start (1+ i)
-                                                        :end (+ i 4) :radix 8
-                                                        :junk-allowed t))))
-                    (cond (code (write-char (code-char code) out)
-                                (incf i 4))
-                          (t (write-char (char field i) out)
-                             (incf i))))))
-       'cstring)))
-
 (defun %read-mounts ()
   "Read mount entries from /proc/mounts as (devname . mountdir) pairs."
+  ;; The lines are strings of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
       (with-open-file (in "/proc/mounts" :direction :input
                                          :external-format :latin-1)
-        (loop for line0 = (read-line in nil nil)
-              while line0
-              for line = (cstr line0)
-              for p1 = (position #\Space line)
-              for p2 = (when p1 (position #\Space line :start (1+ p1)))
-              when (and p1 p2)
-                collect (cons (%unescape-mount (subseq line 0 p1))
-                              (%unescape-mount (subseq line (1+ p1) p2)))))
+        (loop for line = (read-line in nil nil)
+              while line
+              nconc (multiple-value-bind (device directory)
+                        (parse-mount-line line)
+                      (when device
+                        (list (cons device directory))))))
     (error () nil)))
 
 (defun %mounts ()
@@ -544,14 +517,8 @@ put back."
 (defun %c-stat-dev-ino (path)
   ;; The device and inode numbers are unsigned longs, boxed on return.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (make-array 160 :element-type '(unsigned-byte 8)
-                             :initial-element 0)))
-    (sb-sys:with-pinned-objects (buf)
-      (let ((sap (sb-sys:vector-sap buf)))
-        (when (zerop (%stat path sap))
-          ;; x86_64 struct stat: st_dev @ 0 (u64), st_ino @ 8 (u64)
-          (values (sb-sys:sap-ref-64 sap 0)
-                  (sb-sys:sap-ref-64 sap 8)))))))
+  (with-file-status (status path)
+    (values (st-dev status) (st-ino status))))
 
 (defun %bind-mount-of-p (mount name dev ino)
   "Return true if MOUNT binds the file with DEV and INO onto NAME."
@@ -673,64 +640,6 @@ INO is the inode number of the working directory."
 
 
 ;;; SELinux (%C)
-
-(defvar *libselinux-handle* nil)
-
-(defun %selinux-sym (name)
-  ;; Raw C pointers and C buffers are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (unless *libselinux-handle*
-    (let ((h (%dlopen "libselinux.so.1" +rtld-lazy+)))
-      (setf *libselinux-handle*
-            (if (sb-sys:sap= h (sb-sys:int-sap 0)) :unavailable h))))
-  (flet ((look-up ()
-           (let ((s (%dlsym *libselinux-handle* name)))
-             (unless (sb-sys:sap= s (sb-sys:int-sap 0)) s))))
-    (cond ((eq *libselinux-handle* :unavailable) nil)
-          ((null *selinux-symbols*) (look-up))
-          (t (or (gethash name *selinux-symbols*)
-                 (setf (gethash name *selinux-symbols*) (look-up)))))))
-
-(defun selinux-enabled-p ()
-  (let ((fn (%selinux-sym "is_selinux_enabled")))
-    (and fn
-         (= 1 (sb-alien:alien-funcall
-               (sb-alien:sap-alien fn (function sb-alien:int)))))))
-
-(declaim (inline %free-context))
-(defun %free-context (context)
-  "Release the security context at CONTEXT with freecon."
-  (declare (type sb-sys:system-area-pointer context))
-  ;; Raw C pointers are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym "freecon")))
-    (when (and fn (not (sb-sys:sap= context (sb-sys:int-sap 0))))
-      (sb-alien:alien-funcall
-       (sb-alien:sap-alien
-        fn (function sb-alien:void sb-sys:system-area-pointer))
-       context))))
-
-(defun %get-file-context (filename follow-links-p)
-  "Return the security context of FILENAME, or NIL, and the errno."
-  ;; Raw C pointers and C buffers are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fn (%selinux-sym (if follow-links-p "getfilecon" "lgetfilecon"))))
-    (if (null fn)
-        (values nil 95)
-        (sb-alien:with-alien ((ctx sb-sys:system-area-pointer
-                                   (sb-sys:int-sap 0)))
-          (clear-errno)
-          (let ((r (sb-alien:alien-funcall
-                    (sb-alien:sap-alien
-                     fn (function sb-alien:int sb-alien:c-string
-                                  (* sb-sys:system-area-pointer)))
-                    filename (sb-alien:addr ctx)))
-                (err (errno)))
-            (if (< r 0)
-                (values nil (if (zerop err) 95 err))
-                (prog1 (values (sap-byte-string ctx) 0)
-                  (%free-context ctx))))))))
-
 
 ;;; Seconds since the epoch (%W %X %Y %Z)
 
@@ -991,7 +900,7 @@ INT-LEN   is the number of bytes the whole seconds took."
 (defun %print-context-spec (prefix filename follow-links-p)
   "Output the %C directive; return true on failure."
   (multiple-value-bind (context err)
-      (%get-file-context filename follow-links-p)
+      (file-context filename follow-links-p)
     (unless context
       ;; What was printed before the failure comes first, as with GNU.
       (out-flush)
@@ -1118,6 +1027,7 @@ Returns the index of its last character and whether it failed."
                      (%print-stat-spec prefix mod fch filename data
                                        follow-links-p))))))))
 
+;; TODO: do we really need this? cl:format can already print octal, hex, dec ...
 (defun %digit-value-at (format i radix)
   "Return the value of the digit of RADIX at I of FORMAT, or NIL."
   (declare (type cstring format)

@@ -58,7 +58,6 @@
   (hardware-platform "unknown" :type string)
   (operating-system "" :type string))
 
-
 ;;; Low-level probes
 
 (defparameter +uname-fields+ '(:sysname :nodename :release :version :machine)
@@ -85,7 +84,6 @@ Signals an error if the call fails."
     (cond
       ((string-equal type "Linux") "GNU/Linux")
       (t (or type "")))))
-
 
 ;;; Public system-info accessor
 

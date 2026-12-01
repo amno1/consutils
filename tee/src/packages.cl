@@ -20,6 +20,8 @@
   (:nicknames #:tee)
   (:use #:cl #:tee.api)
   (:import-from #:consutils.common
+   #:argmatch-message
+   #:program-usage-failure
    #:*help-header*
    #:define-main
    #:usage-fail

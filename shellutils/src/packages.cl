@@ -19,6 +19,8 @@
 (defpackage #:shellutils
   (:use #:cl)
   (:shadow #:sleep)
+  (:import-from #:consutils.common
+   #:strerror)
   (:export
    #:arch
    #:base32

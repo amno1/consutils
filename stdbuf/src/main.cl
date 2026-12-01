@@ -24,23 +24,10 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun %write-text (print)
-  "Write what PRINT writes on a stream to standard output; return the exit
-status."
-  (declare (type function print))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((err (write-all 1 (system-octets
-                           (with-output-to-string (s)
-                             (funcall print s))))))
-    (cond (err (diag-errno err "write error") +exit-canceled+)
-          (t 0))))
-
 (define-main ("stdbuf" :error-code +exit-canceled+)
+  (use-byte-output)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (ecase (stdbuf-config-action config)
-      (:help    (%write-text #'print-help))
-      (:version (%write-text #'print-version))
-      (:run     (run config)))))
+    (with-help-and-version (stdbuf-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

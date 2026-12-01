@@ -48,6 +48,7 @@
    #:get-system-info
    #:+all-fields+
    #:uname-fields
+   #:write-uname
    #:output-uname
    #:uname-config
    #:make-uname-config

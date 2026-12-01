@@ -25,7 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("printf")
-  (%setlocale 1 "")                     ; LC_NUMERIC
+  (%setlocale +lc-numeric+ "")
   (multiple-value-bind (format-string arguments)
       (parse-cli-args (rest sb-ext:*posix-argv*))
     (run format-string arguments)))

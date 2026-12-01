@@ -40,6 +40,7 @@
    #:+all-fields+
    #:field-label
    #:uname-fields
+   #:write-uname
    #:output-uname))
 
 ;;; packages-api.cl ends here

@@ -104,7 +104,7 @@ for details about the options it supports.
   (when (and args (string= (cstr (first args)) "--"))
     (pop args))
   (when (null args)
-    (usage-fail *program-name* *invocation-name* 1 "missing operand"))
+    (program-usage-failure "missing operand"))
   (values (first args) (rest args)))
 
 ;;; cli-options.cl ends here

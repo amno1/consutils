@@ -19,16 +19,10 @@
 (defpackage #:hostid.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:*program-name*
-   #:diag)
+   #:%gethostid)
   (:export
    #:host-id
-   #:format-host-id))
+   #:format-host-id
+   #:host-id-line))
 
 ;;; packages-api.cl ends here

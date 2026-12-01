@@ -51,6 +51,7 @@
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on ("sb-posix"
+               "consutils-terminal"
                "arch/api"
                "basename/api"
                "basenc/api"
@@ -100,4 +101,5 @@
   :components ((:module "shellutils/src"
                 :serial t
                 :components ((src "packages")
+                             (src "streams")
                              (src "shellutils")))))

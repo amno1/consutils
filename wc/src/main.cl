@@ -42,6 +42,36 @@
       (format t " ~a" (quote-file-name path)))
     (terpri)))
 
+(defun %input-status (file)
+  "Return the status of the input FILE, NIL or \"-\" standing for standard
+input, or NIL if there is none."
+  ;; sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case
+      (if (or (null file) (equal file "-"))
+          (sb-posix:fstat 0)
+          (sb-posix:stat file))
+    (sb-posix:syscall-error () nil)))
+
+(defun %width-of (files)
+  "Compute the field width for the counts of FILES as wc.c does."
+  (declare (type list files))
+  ;; Sizes are integers of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((statuses (mapcar #'%input-status files))
+        (minimum-width 1)
+        (regular-total 0))
+    (cond
+      ;; No width is worked out when the first input has no status.
+      ((null (first statuses)) 1)
+      (t (dolist (status statuses)
+           (when status
+             (if (sb-posix:s-isreg (sb-posix:stat-mode status))
+                 (incf regular-total (sb-posix:stat-size status))
+                 (setf minimum-width 7))))
+         (max minimum-width
+              (length (write-to-string regular-total :base 10 :radix nil)))))))
+
 (declaim (ftype (function (list fixnum t t t) (values fixnum &optional))
                 compute-number-width))
 (defun compute-number-width
@@ -52,31 +82,10 @@
   (cond
     ((eq total-mode :only) 1)
     (files0-from-pipe-p 1)
-    ((or (null files) (zerop (length files)))
-     (if (or files0-from-supplied-p (= n-counters 1)) 1 7))
-    ((and (= (length files) 1) (= n-counters 1))
-     1)
-    (t
-     (let ((minimum-width 1)
-           (regular-total 0))
-       (declare (type fixnum minimum-width regular-total))
-       (dolist (file files)
-         (cond
-           ((or (null file) (equal file "-"))
-            (setf minimum-width 7))
-           (t
-            (let ((st (ignore-errors (sb-posix:stat file))))
-              (when st
-                (if (= (logand (the (unsigned-byte 32) (sb-posix:stat-mode st))
-                               #o170000) #o100000)
-                    (incf regular-total (the fixnum (sb-posix:stat-size st)))
-                    (setf minimum-width 7)))))))
-       (let ((width 1))
-         (declare (type fixnum width))
-         (loop while (>= regular-total 10) do
-               (incf width)
-               (setf regular-total (floor regular-total 10)))
-         (max width minimum-width))))))
+    ((and files0-from-supplied-p (null files)) 1)
+    ((and (<= (length files) 1) (= n-counters 1)) 1)
+    ;; No operand at all means standard input.
+    (t (%width-of (or files (list nil))))))
 
 (defun %wanted-counts (config)
   "Return which of lines, words, chars and bytes CONFIG asks for."
@@ -170,14 +179,32 @@
        status)
       (t (if (%count-files config wanted width) 1 status)))))
 
+(defun %close-standard-input (config)
+  "Close standard input if CONFIG read it; return the exit status."
+  ;; sb-posix returns boxed objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((files (cli-config-files config)))
+    (handler-case
+        (progn
+          (when (or (and (null files)
+                         (not (cli-config-files0-from-supplied-p config)))
+                    (member "-" files :test #'equal))
+            (sb-posix:close 0))
+          0)
+      (sb-posix:syscall-error (e)
+        (format *error-output* "wc: -: ~a~%"
+                (strerror (sb-posix:syscall-errno e)))
+        1))))
+
 (defun %run-and-write (config)
   "Run wc as CONFIG asks, write what it printed and return the exit status."
   ;; The status of %run-wc is not typed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((status 0)
          (text (with-output-to-string (*standard-output*)
-                 (setf status (%run-wc config)))))
-    (max status (write-names text))))
+                 (setf status (%run-wc config))))
+         (written (write-names text)))
+    (max status written (%close-standard-input config))))
 
 (define-main ("wc" :handle-interrupt nil
                    :extra-handlers ((user-abort () (terpri) 130)))

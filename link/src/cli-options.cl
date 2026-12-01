@@ -26,16 +26,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defstruct (link-config (:copier nil))
-  (action :link :type (member :link :help :version))
-  (file1 nil :type (or null string))
-  (file2 nil :type (or null string)))
-
-(declaim (type list *long-options*))
-(defparameter *long-options*
-  '(("help" :help)
-    ("version" :version)))
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a FILE1 FILE2
   or:  ~a OPTION
@@ -50,28 +40,20 @@ Call the link function to create a link named FILE2 to an existing FILE1.
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "link" "Michael Stone" stream))
 
-(defun operand-error (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
-
 (defun parse-cli-args (args)
-  "Parse ARGS (without argv[0]) into a LINK-CONFIG. Exits 1 on error."
-  (let* ((config (make-link-config))
-         (operands
-          (with-cli-args (args :long *long-options* :prefix *invocation-name*)
-            (:help (setf (link-config-action config) :help)
-                   (return-from parse-cli-args config))
-            (:version (setf (link-config-action config) :version)
-                      (return-from parse-cli-args config)))))
-    (cond
-      ((null operands)
-       (operand-error "missing operand"))
-      ((null (cdr operands))
-       (operand-error "missing operand after ~a" (quote-arg (first operands))))
-      ((cddr operands)
-       (operand-error "extra operand ~a" (quote-arg (third operands))))
-      (t
-       (setf (link-config-file1 config) (first operands)
-             (link-config-file2 config) (second operands))))
-    config))
+  "Return the two operands in ARGS, and :HELP or :VERSION if that is asked
+for.  Exits 1 on error."
+  (multiple-value-bind (operands terminal) (parse-standard-args args)
+    (unless terminal
+      (cond
+        ((null operands)
+         (program-usage-failure "missing operand"))
+        ((null (cdr operands))
+         (program-usage-failure "missing operand after ~a"
+                                (quote-arg (first operands))))
+        ((cddr operands)
+         (program-usage-failure "extra operand ~a"
+                                (quote-arg (third operands))))))
+    (values operands terminal)))
 
 ;;; cli-options.cl ends here

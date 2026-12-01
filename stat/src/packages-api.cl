@@ -19,12 +19,26 @@
 (defpackage #:stat.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:+at-fdcwd+
+   #:+at-symlink-nofollow+
+   #:+s-ifmt+
+   #:+s-ififo+
+   #:+s-ifchr+
+   #:+s-ifdir+
+   #:+s-ifblk+
+   #:+s-ifreg+
+   #:+s-iflnk+
+   #:+s-ifsock+
+   #:with-file-status
+   #:st-dev
+   #:st-ino
    #:%hexp
    #:%octalp
    #:cstring
    #:errno
    #:cstr
    #:with-cstrings
+   #:parse-mount-line
    #:strerror
    #:clear-errno
    #:quote-arg
@@ -34,8 +48,6 @@
    #:byte-string
    #:sap-byte-string
    #:c-escape-byte
-   #:%dlopen
-   #:%dlsym
    #:%free
    #:%open
    #:%close
@@ -72,6 +84,9 @@
    #:octets
    #:default-quoting-style
                   #:+exit-failure+)
+  (:import-from #:consutils.selinux
+   #:selinux-enabled-p
+   #:file-context)
   (:import-from #:consutils.util
    #:out-flush
    #:out-push-byte
@@ -91,6 +106,7 @@
    #:+s-ifchr+
    #:+s-ifmt+
    #:format-to-mask
+   #:default-format
    #:with-run-caches
    #:print-formatted
    #:out-flush

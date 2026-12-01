@@ -82,22 +82,16 @@ Option that GNU tee does not have:
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "tee"
-                      "Mike Parker, Richard M. Stallman, and
-David MacKenzie"
+                      "Mike Parker, Richard M. Stallman, and David MacKenzie"
                       stream))
 
 (defun %output-error-argument (string)
   (multiple-value-bind (policy problem) (match-output-error string)
-    (case problem
-      ((nil) policy)
-      (t
-       (usage-failure
-        "~a argument ~a for '--output-error'~%~
-         Valid arguments are:~{~%  - '~a'~}"
-        (if (eq problem :ambiguous)
-            "ambiguous"
-            "invalid")
-        (quote-arg string) (mapcar #'car *output-errors*))))))
+    (when problem
+      (program-usage-failure
+       "~a" (argmatch-message problem string "--output-error"
+                              (mapcar #'car *output-errors*))))
+    policy))
 
 (defun %apply-option (config key value)
   (case key

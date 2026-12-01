@@ -25,40 +25,14 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(consutils.common:read-names-as-bytes)
-
-(defun main ()
-  (sb-ext:disable-debugger)
-  (consutils.common:restore-sigpipe)
+(define-main ("[" :error-code +exit-failure+
+                  :usage-exit-code +exit-failure+)
   (%setlocale +lc-all+ "")
-  (let* ((argv0 (the (or null string) (first sb-ext:*posix-argv*)))
-         (bname (if (and argv0 (plusp (length argv0)))
-                    (consutils.common:program-basename argv0)
-                    "["))
-         (mode (if (string= bname "test") :test :lbracket)))
-    (setf *program-name* bname)
-    (let ((status
-            (handler-case
-                (let ((config (parse-cli-args (rest sb-ext:*posix-argv*) mode)))
-                  (ecase (test-config-action config)
-                    (:help
-                     (let ((err (write-string-fd 1 (with-output-to-string (s)
-                                                     (print-help s)))))
-                       (if err
-                           (progn (diag-errno err "write error") +exit-failure+)
-                           0)))
-                    (:version
-                     (let ((err (write-string-fd 1 (with-output-to-string (s)
-                                                     (print-version s)))))
-                       (if err
-                           (progn (diag-errno err "write error") +exit-failure+)
-                           0)))
-                    (:eval (run config))))
-              (sb-sys:interactive-interrupt () 130)
-              (error (e)
-                (ignore-errors
-                 (diag "~a" e))
-                +exit-failure+))))
-      (sb-ext:exit :code status :abort t))))
+  (use-byte-output)
+  (let ((config (parse-cli-args
+                 (rest sb-ext:*posix-argv*)
+                 (if (string= *program-name* "test") :test :lbracket))))
+    (with-help-and-version (test-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

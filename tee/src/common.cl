@@ -25,9 +25,11 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(declaim (inline make-buffer))
 (defun make-buffer (size)
   (alloc-pages size))
 
+(declaim (inline free-buffer))
 (defun free-buffer (sap)
   (%free sap))
 

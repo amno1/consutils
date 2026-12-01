@@ -29,11 +29,8 @@
   "Do what printenv does for CONFIG; returns the exit status."
   ;; The environment is a list of strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((style (printenv-config-quoting-style config))
-         (style (if (and (null style) (= (%isatty out-fd) 1))
-                    (default-quoting-style)
-                    style))
-         (style (if (eq style :literal) nil style))
+  (let* ((style (listing-quoting-style (printenv-config-quoting-style config)
+                                       out-fd))
          (terminator (if (printenv-config-null-terminate config) 0 10))
          (variables (printenv-config-variables config))
          (out (make-array 4096 :element-type '(unsigned-byte 8) :adjustable t

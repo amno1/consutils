@@ -147,6 +147,26 @@ Returns (values size nil) or (values nil err-kind) where ERR-KIND is
          (%apply-suffix str start 1 nil))
         (t (values nil :invalid))))))
 
+(defun parse-mode (stream string)
+  "Return the buffering STRING asks of STREAM, :INPUT, :OUTPUT or :ERROR.
+
+:L stands for line buffering.  The second value is NIL, or what is wrong:
+:LINE-BUFFERED-INPUT, :INVALID, :INVALID-SUFFIX or :OVERFLOW.  The third is
+STRING without its leading blanks."
+  ;; The values are of several types.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-cstrings (string)
+    (let ((text (subseq string (or (position-if-not #'c-isspace-p string)
+                                   (length string)))))
+      (multiple-value-bind (mode problem)
+          (cond ((and (eq stream :input)
+                      (plusp (length text))
+                      (char= (char text 0) #\L))
+                 (values nil :line-buffered-input))
+                ((string= text "L") (values :L nil))
+                (t (parse-size text)))
+        (values mode problem text)))))
+
 (defun %split-path (path-str)
   (with-cstrings (path-str)
   (let ((result nil)
@@ -222,12 +242,5 @@ Return NIL or (values errno kv)."
       (sb-posix:syscall-error (e)
         (values (sb-posix:syscall-errno e)
                 (format nil "LD_PRELOAD=~a" new-val))))))
-
-(defun exec-command (argv-list)
-  "Execute (first ARGV-LIST) via execvp with ARGV-LIST. Only returns on
-failure (errno)."
-  (with-c-argv (aptrs argv-list)
-    (%execvp (first argv-list) aptrs)
-    (errno)))
 
 ;;; api.cl ends here

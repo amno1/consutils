@@ -29,7 +29,6 @@
   (canonicalize nil)
   (no-newline nil :type boolean)
   (verbose nil :type boolean)
-  (verbose-given nil :type boolean)
   (zero nil :type boolean)
   (files nil :type list))
 
@@ -82,10 +81,6 @@ Print value of a symbolic link or canonical file name
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "readlink" "Dmitry V. Levin" stream))
 
-(defun missing-operand ()
-  "Print missing operand diagnostic and exit with status 1."
-  (usage-fail *program-name* *invocation-name* 1 "missing operand"))
-
 (defun parse-cli-args (args)
   "Parse ARGS (without the program name). Handles options, permutations,
    POSIXLY_CORRECT, --help, --version, and missing operands."
@@ -94,34 +89,28 @@ Print value of a symbolic link or canonical file name
          (operands
            (with-cli-args (args :long *long-options*
                                 :short "efmnqsvz"
-                                :prefix *invocation-name*)
+                                :prefix *invocation-name*
+                                :diag-long-arg-p t)
              (#\f (setf (readlink-config-canonicalize config) :all-but-last))
              (#\e (setf (readlink-config-canonicalize config) :existing))
              (#\m (setf (readlink-config-canonicalize config) :missing))
              (#\n (setf (readlink-config-no-newline config) t))
-             ((#\q #\s)
-              (setf (readlink-config-verbose config) nil
-                    (readlink-config-verbose-given config) t))
-             (#\v
-              (setf (readlink-config-verbose config) t
-                    (readlink-config-verbose-given config) t))
+             ((#\q #\s) (setf (readlink-config-verbose config) nil))
+             (#\v (setf (readlink-config-verbose config) t))
              (#\z (setf (readlink-config-zero config) t))
              (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
              (:version (print-version) (finish-output)
                        (sb-ext:exit :code 0 :abort t)))))
     (when (null operands)
-      (missing-operand))
+      (program-usage-failure "missing operand"))
 
-    ;; POSIXLY_CORRECT overrides quiet/silent options
+    ;; POSIXLY_CORRECT overrides quiet/silent options, as in readlink.c.
     (when posix
       (setf (readlink-config-verbose config) t))
 
     ;; Handle --no-newline with multiple arguments
     (when (and (readlink-config-no-newline config) (> (length operands) 1))
-      (format *error-output*
-              "~a: ignoring --no-newline with multiple arguments~%"
-              *program-name*)
-      (finish-output *error-output*)
+      (diag "ignoring --no-newline with multiple arguments")
       (setf (readlink-config-no-newline config) nil))
 
     (setf (readlink-config-files config) operands)

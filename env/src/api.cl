@@ -26,23 +26,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun format-entry (octets quote-style)
-  "print_envvar: format OCTETS (NAME=value) with optional QUOTE-STYLE."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets))
-  (if (null quote-style)
-      (byte-string octets)
-      (flet ((quoted (start end)
-               (quote-string octets quote-style start end :escape-space nil)))
-        (let ((eq (position 61 octets))
-              (len (length octets)))
-          (if eq
-              (concatenate 'string
-                           (quoted 0 eq) "="
-                           (if (< (1+ eq) len) (quoted (1+ eq) len) ""))
-              (quoted 0 len))))))
-
-
 ;;; -S / --split-string parser
+
+(declaim (inline %name-start-p))
+(defun %name-start-p (c)
+  "True if C can begin a C identifier."
+  (declare (type character c))
+  (or (char<= #\a c #\z) (char<= #\A c #\Z) (char= c #\_)))
 
 (defun %scan-varname (str start)
   "If STR at START begins with ${VARNAME} (valid C identifier), return
@@ -52,12 +42,11 @@ END-BRACE index."
     (let ((len (length str)))
       (when (and (< (+ start 3) len)
                  (char= (char str (1+ start)) #\{)
-                 (let ((c2 (char str (+ start 2))))
-                   (or (alpha-char-p c2) (char= c2 #\_))))
+                 (%name-start-p (char str (+ start 2))))
         (let ((p (+ start 3)))
           (loop while (and (< p len)
                            (let ((c (char str p)))
-                             (or (alphanumericp c) (char= c #\_))))
+                             (or (%name-start-p c) (c-isdigit-p c))))
                 do (incf p))
           (when (and (< p len) (char= (char str p) #\}))
             p))))))
@@ -66,16 +55,18 @@ END-BRACE index."
   (quote nil :type (member nil :single :double))
   (sep t :type boolean)
   (args nil :type list)
-  (cur nil :type (or null string-stream)))
+  (started-p nil :type boolean)         ; whether an argument is being made
+  ;; One stream for all the arguments in turn.
+  (cur (make-string-output-stream) :type string-stream))
 
 (declaim (inline %env-ensure-arg %env-emit-char %env-step-quote))
 (defun %env-ensure-arg (st)
   "Flush any completed argument in ST and start a new buffer if at a separator."
   (declare (type env-split st))
   (when (env-split-sep st)
-    (when (env-split-cur st)
+    (when (env-split-started-p st)
       (push (get-output-stream-string (env-split-cur st)) (env-split-args st)))
-    (setf (env-split-cur st) (make-string-output-stream)
+    (setf (env-split-started-p st) t
           (env-split-sep st) nil)))
 
 (defun %env-emit-char (st ch)
@@ -83,7 +74,7 @@ END-BRACE index."
   (declare (type env-split st)
            (type character ch))
   (%env-ensure-arg st)
-  (write-char ch (the string-stream (env-split-cur st))))
+  (write-char ch (env-split-cur st)))
 
 (defun %env-step-quote (st ch target-q)
   "Handle single or double quote CH for TARGET-Q (:SINGLE or :DOUBLE)."
@@ -148,7 +139,7 @@ END-BRACE index."
           (progn
             (%env-ensure-arg st)
             (vmsg "expanding ${~a} into ~a~%" name (quote-arg val))
-            (write-string val (the string-stream (env-split-cur st))))
+            (write-string val (env-split-cur st)))
           (vmsg "replacing ${~a} with empty string~%" name)))
     (1+ end)))
 
@@ -192,7 +183,7 @@ STOP-P)."
       (when (env-split-quote st)
         (diag "no terminating quote in -S string")
         (maybe-exit +exit-canceled+))
-      (when (env-split-cur st)
+      (when (env-split-started-p st)
         (push (get-output-stream-string (env-split-cur st))
               (env-split-args st)))
       (nreverse (env-split-args st)))))
@@ -200,90 +191,24 @@ STOP-P)."
 
 ;;; Signal name / number resolution & manipulation
 
-(defparameter *signal-table*
-  '(("HUP" . 1) ("INT" . 2) ("QUIT" . 3) ("ILL" . 4) ("TRAP" . 5)
-    ("ABRT" . 6) ("IOT" . 6) ("BUS" . 7) ("FPE" . 8) ("KILL" . 9)
-    ("USR1" . 10) ("SEGV" . 11) ("USR2" . 12) ("PIPE" . 13) ("ALRM" . 14)
-    ("TERM" . 15) ("STKFLT" . 16) ("CHLD" . 17) ("CLD" . 17) ("CONT" . 18)
-    ("STOP" . 19) ("TSTP" . 20) ("TTIN" . 21) ("TTOU" . 22) ("URG" . 23)
-    ("XCPU" . 24) ("XFSZ" . 25) ("VTALRM" . 26) ("PROF" . 27) ("WINCH" . 28)
-    ("POLL" . 29) ("IO" . 29) ("PWR" . 30) ("SYS" . 31)))
-
-(defconstant +rtmin+ 34)
-(defconstant +rtmax+ 64)
-
 (defun signal-number->name (sig)
-  "Convert Linux signal number SIG to its canonical name (e.g., HUP, RTMIN+1)."
+  "Return the name of the signal SIG, SIGn if it has none."
   (declare (type fixnum sig))
-  (cond
-    ((<= 1 sig 31)
-     (car (find-if (lambda (e) (= sig (the fixnum (cdr e))))
-                   (the list *signal-table*))))
-    ((= sig +rtmin+) "RTMIN")
-    ((= sig +rtmax+) "RTMAX")
-    ((and (< +rtmin+ sig +rtmax+) (<= (- sig +rtmin+) (- +rtmax+ sig)))
-     (format nil "RTMIN+~d" (- sig +rtmin+)))
-    ((< +rtmin+ sig +rtmax+)
-     (format nil "RTMAX-~d" (- +rtmax+ sig)))
-    (t (format nil "SIG~d" sig))))
-
-(declaim (ftype (function (cstring fixnum fixnum (integer 0 1000) &optional
-                                   (integer 0 1000))
-                          (values (or null (integer 0 1000)) &optional))
-                %parse-bounded-uint))
-(defun %parse-bounded-uint (str start end limit &optional (min-val 0))
-  "Parse ASCII digits in STR[START..END) within [MIN-VAL..LIMIT], or NIL."
-  (declare (type cstring str)
-           (type fixnum start end)
-           (type (integer 0 1000) limit min-val))
-  (when (< start end)
-    (loop with acc of-type (integer 0 1000) = 0
-          for i of-type fixnum from start below end
-          for d = (digit-char-p (char str i))
-          unless d return nil
-          do (let ((next (+ (* acc 10) d)))
-               (declare (type (integer 0 10009) next))
-               (when (> next limit)
-                 (return nil))
-               (setf acc next))
-          finally (return (when (>= acc min-val) acc)))))
-
-(defun %parse-rt-signal (spec start len)
-  "Parse RTMIN[+k] or RTMAX[-k] in SPEC[START..LEN), returning 34..64 or NIL."
-  (declare (type cstring spec)
-           (type fixnum start len))
-  (when (< (- len start) 5)
-    (return-from %parse-rt-signal nil))
-  (let* ((off (+ start 5))
-         (min-p (string-equal spec "RTMIN" :start1 start :end1 off))
-         (max-p (and (not min-p)
-                     (string-equal spec "RTMAX" :start1 start :end1 off))))
-    (unless (or min-p max-p)
-      (return-from %parse-rt-signal nil))
-    (let ((base (if min-p +rtmin+ +rtmax+))
-          (op (if min-p #\+ #\-))
-          (dir (if min-p 1 -1)))
-      (declare (type (integer 34 64) base)
-               (type (member -1 1) dir))
-      (when (= off len)
-        (return-from %parse-rt-signal base))
-      (when (char= (char spec off) op)
-        (let ((k (%parse-bounded-uint spec (1+ off) len (- +rtmax+ +rtmin+))))
-          (when k
-            (the (integer 34 64) (+ base (* dir k)))))))))
+  ;; The name is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((name (sig-to-str sig)))
+    (if (char<= #\0 (char name 0) #\9)
+        (format nil "SIG~d" sig)
+        name)))
 
 (defun parse-signal-spec (spec)
-  "Parse signal name (with optional SIG prefix) or number (1..+SIGNUM-BOUND+).
-   Returns signal number or NIL if invalid (including 0/EXIT)."
-  (with-cstrings (spec)
-    (let ((len (length spec)))
-      (or (%parse-bounded-uint spec 0 len +signum-bound+ 1)
-          (let ((start
-                 (if (and (>= len 3) (string-equal spec "SIG" :end1 3)) 3 0)))
-            (or (loop for (name . sig) in (the list *signal-table*)
-                      when (string-equal spec (the cstring name) :start1 start)
-                        return sig)
-                (%parse-rt-signal spec start len)))))))
+  "Return the number of the signal SPEC, a name or number, means, or NIL.
+Signal 0, EXIT, is none."
+  (declare (type string spec))
+  ;; The signal number is returned boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((sig (signal-number spec)))
+    (and sig (plusp sig) sig)))
 
 (defun %set-signal-handler (sig mode ignore-errors)
   (let ((sa-buf (make-array +sizeof-sigaction+ :element-type '(unsigned-byte 8)
@@ -353,14 +278,14 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
              (maybe-exit +exit-canceled+))
            ,@body)))))
 
-(defun apply-signal-mask (block-set unblock-set)
+(defun apply-signal-mask (block-set &optional unblock-set)
   "Update process signal mask for signals in BLOCK-SET / UNBLOCK-SET."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%with-sigmask (s)
     (loop for i from 1 to +signum-bound+
           for label = (cond ((aref block-set i)
                              (%sigaddset s i) "BLOCK")
-                            ((aref unblock-set i)
+                            ((and unblock-set (aref unblock-set i))
                              (%sigdelset s i) "UNBLOCK"))
           when (and label *dev-debug*)
             do (vmsg "signal ~a (~d) mask set to ~a~%" (signal-number->name i) i
@@ -391,29 +316,24 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
 
 ;;; Environment vector helpers & execution
 
-(declaim (inline %read-env0-octets))
 (defun %read-env0-octets (file)
   "Read all raw bytes from FILE, or from standard input when FILE is \"-\"."
   (declare (type cstring file))
-  (if (string= file "-")
-      (let ((stream (sb-sys:make-fd-stream 0 :input t
-                                           :element-type '(unsigned-byte 8)))
-            (buf (make-array 256 :element-type '(unsigned-byte 8)
-                                 :adjustable t :fill-pointer 0)))
-        (loop for b = (read-byte stream nil nil)
-              while b
-              do (vector-push-extend b buf))
-        (coerce buf '(simple-array (unsigned-byte 8) (*))))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (octets errno)
       (handler-case
-          (with-open-file
-              (in file :direction :input :element-type '(unsigned-byte 8))
-            (let ((arr (make-array (the fixnum (file-length in))
-                                   :element-type '(unsigned-byte 8))))
-              (read-sequence arr in)
-              arr))
-        (error ()
-          (diag-errno sb-posix:enoent "cannot read ~a" (quoteaf-arg file))
-          (maybe-exit +exit-canceled+)))))
+          (if (string= file "-")
+              (read-all-fd 0)
+              (let ((fd (sb-posix:open file sb-posix:o-rdonly)))
+                (unwind-protect (read-all-fd fd)
+                  (sb-posix:close fd))))
+        (sb-posix:syscall-error (e)
+          (values nil (sb-posix:syscall-errno e))))
+    (unless octets
+      (diag-errno errno "cannot read ~a" (quoteaf-arg file))
+      (maybe-exit +exit-canceled+))
+    octets))
 
 (defun read-env0-file (file)
   "Read NUL-delimited environment entries from FILE (or stdin if \"-\")."

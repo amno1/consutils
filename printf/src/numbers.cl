@@ -31,10 +31,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defconstant +intmax-max+ (1- (expt 2 63)))
-(defconstant +intmax-min+ (- (expt 2 63)))
-(defconstant +uintmax-max+ (1- (expt 2 64)))
-
 (deftype byte8 () '(unsigned-byte 8))
 
 (declaim
@@ -75,13 +71,10 @@
               do (setf v (+ (* v base) (the (integer 0 15) (%hexp (aref s i))))
                        any t)
                  (incf i))
+        ;; A leading 0 is a digit itself, so only base 10 can find none.
         (if any
             (values neg v i)
-            ;; "0x" with no hex digit parses the 0; nothing at all parses
-            ;; nothing
-            (if (= base 8)
-                (values neg 0 i)
-                (values nil 0 0)))))))
+            (values nil 0 0))))))
 
 (defun parse-integer-argument (s signed)
   "vstrtoimax (SIGNED) or vstrtoumax of the octets S, character
@@ -117,10 +110,11 @@
              (let* ((v (if neg (- mag) mag))
                     (range-p nil))
                (if signed
-                   (cond ((> v +intmax-max+) (setf v +intmax-max+ range-p t))
-                         ((< v +intmax-min+) (setf v +intmax-min+ range-p t)))
+                   (cond ((> v +long-max+) (setf v +long-max+ range-p t))
+                         ((< v (- -1 +long-max+))
+                          (setf v (- -1 +long-max+) range-p t)))
                    (cond
-                     ((> mag +uintmax-max+) (setf v +uintmax-max+ range-p t))
+                     ((> mag +ulong-max+) (setf v +ulong-max+ range-p t))
                      (neg (setf v (ldb (byte 64 0) v)))))
                (cond (range-p (values v :range nil))
                      ((< end n) (values (if signed v (ldb (byte 64 0) v))
@@ -161,7 +155,6 @@
       (let* ((num (numerator rational)) (den (denominator rational))
              ;; exponent so that 2^63 <= rational / 2^e2 < 2^64
              (e2 (- (- (integer-length num) (integer-length den)) 64)))
-        (when (< (/ rational (expt 2 e2)) (expt 2 63)) (incf e2))
         (when (>= (/ rational (expt 2 e2)) (expt 2 64)) (incf e2))
         (let ((denormal (< e2 +ld-min-exponent+)))
           (when denormal (setf e2 +ld-min-exponent+))
@@ -384,7 +377,8 @@ two readings, the one that goes further."
   (if (and (> (length s) 1) (or (= (aref s 0) 34) (= (aref s 0) 39)))
       (multiple-value-bind (v problem trailing) (parse-integer-argument s t)
         (declare (ignore problem))
-        (values (make-long-double :finite (< v 0) (abs v) 0) nil trailing))
+        ;; Normalized like any other, which %a shows.
+        (values (%round-to-long-double (< v 0) (abs v)) nil trailing))
       (multiple-value-bind (ld problem end) (%locale-strtold s)
         (values ld
                 (cond ((null end) :expected-numeric)

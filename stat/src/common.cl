@@ -26,10 +26,6 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
-(defconstant +rtld-lazy+ 1)
-
-(defconstant +at-fdcwd+ -100)
-(defconstant +at-symlink-nofollow+ #x100)
 (defconstant +at-no-automount+ #x800)
 (defconstant +at-empty-path+ #x1000)
 (defconstant +at-statx-force-sync+ #x2000)
@@ -47,15 +43,6 @@
 (defconstant +statx-blocks+ #x0400)
 (defconstant +statx-basic-stats+ #x07ff)
 (defconstant +statx-btime+ #x0800)
-
-(defconstant +s-ifmt+ #xf000)
-(defconstant +s-ififo+ #x1000)
-(defconstant +s-ifchr+ #x2000)
-(defconstant +s-ifdir+ #x4000)
-(defconstant +s-ifblk+ #x6000)
-(defconstant +s-ifreg+ #x8000)
-(defconstant +s-iflnk+ #xa000)
-(defconstant +s-ifsock+ #xc000)
 
 (defstruct (stat-config (:copier nil))
   (action :stat :type (member :stat :help :version))

@@ -21,27 +21,18 @@
   (:use #:cl #:hostid.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
    #:define-main
-   #:usage-fail
-   #:with-cli-args
-   #:write-all
+   #:parse-standard-args
+   #:program-usage-failure
    #:quote-arg
+   #:write-all
+   #:diag-errno
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:hostid.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:strerror)
   (:export
    #:host-id
    #:format-host-id
-   #:hostid-config
-   #:make-hostid-config
-   #:parse-cli-args
    #:print-help
    #:print-version
    #:run

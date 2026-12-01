@@ -103,7 +103,8 @@ CHUNK-SIZE buffers."
          (t-lines 0)
          (t-words 0)
          (t-chars 0)
-         (t-bytes 0))
+         (t-bytes 0)
+         (failure nil))
     (declare
      (type fixnum t-lines t-words t-chars t-bytes actual-buf-size alloc-size)
      (type (unsigned-byte 8) prev-ws prev-ed)
@@ -112,9 +113,14 @@ CHUNK-SIZE buffers."
          (loop
            (let ((n (the fixnum
                          (sb-posix:posix-read fd buf-sap actual-buf-size))))
-             (when (<= n 0) (return))
+             (when (< n 0)
+               (unless (= (errno) sb-posix:eintr)
+                 (setf failure (strerror (errno)))
+                 (return)))
+             (when (= n 0) (return))
+             (when (< n 0) (setf n 0))
              (incf t-bytes n)
-             (when (> dispatch-mask 0)
+             (when (and (> n 0) (> dispatch-mask 0))
                (multiple-value-bind (l w c)
                    (dispatch-kernel implementation dispatch-mask char-mode
                                     buf-sap n prev-ws prev-ed)
@@ -126,7 +132,7 @@ CHUNK-SIZE buffers."
                          (if (or (= last-b 32) (<= 9 last-b 13)) #xFF #x00)
                          prev-ed (if (= last-b #xED) 1 0)))))))
       (sb-posix:alien-free raw))
-    (values t-lines t-words t-chars t-bytes nil)))
+    (values t-lines t-words t-chars t-bytes failure)))
 
 (defun process-fd-mt (fd size nthreads dispatch-mask char-mode implementation
                       &optional (buf-size +default-chunk-size+))

@@ -19,6 +19,15 @@
 (defpackage #:du.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:+at-fdcwd+
+   #:+at-symlink-nofollow+
+   #:+sizeof-stat+
+   #:%openat
+   #:%fstatat
+   #:%fdopendir
+   #:%readdir
+   #:%closedir
+   #:%close
    #:string-bytes
    #:system-octets
    #:system-string
@@ -30,7 +39,6 @@
    #:with-cstrings
    #:strerror
    #:utf8-locale-p
-   #:write-octets
    #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
@@ -43,7 +51,8 @@
    #:%isatty
    #:%tzset
    #:%localtime-r
-   #:%strftime
+   #:%fnmatch
+   #:%read
    #:%setlocale
    #:*program-name*
    #:diag
@@ -55,8 +64,27 @@
    #:argmatch
    #:u64
    #:s64
-   #:+lc-all+)
+   #:+lc-all+
+   #:+sizeof-tm+
+   #:write-time-format
+   #:with-file-status
+   #:clear-errno
+   #:st-mode
+   #:+s-ifmt+
+   #:+s-iflnk+
+   #:parse-mount-line
+   #:*out*
+   #:out-byte
+   #:out-octets
+   #:flush-output-buffer
+   #:*out-stream*)
   (:export
+   #:*si-options*
+   #:*human-options*
+   #:finish-du-config
+   #:*time-style-args*
+   #:time-style-format
+   #:parse-depth
    #:quote-string
    #:*quoting-styles*
    #:match-quoting-style

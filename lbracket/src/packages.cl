@@ -21,18 +21,20 @@
   (:use #:cl #:lbracket.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:define-main
    #:quote-arg
-   #:print-version-info)
+   #:print-version-info
+   #:with-help-and-version
+   #:use-byte-output
+   #:%setlocale
+   #:+lc-all+
+   #:maybe-exit)
   (:import-from #:lbracket.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:%setlocale
    #:*program-name*
-   #:+lc-all+
-   #:diag
-   #:diag-errno
-   #:write-string-fd)
+   #:diag)
   (:export
    #:+exit-true+
    #:+exit-false+

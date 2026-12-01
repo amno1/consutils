@@ -44,58 +44,122 @@
     (:atime (values (stat-info-atime-sec st) (stat-info-atime-nsec st)))
     (:ctime (values (stat-info-ctime-sec st) (stat-info-ctime-nsec st)))))
 
-(defun %du-line (config dui path quote-style)
-  "Return the bytes du prints for PATH with the totals DUI."
-  (declare (type du-config config)
-           (type duinfo dui)
-           (type string path))
-  ;; Boxed words and formatted strings.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((size (human-readable (if (du-config-inodes config)
-                                  (duinfo-inodes dui)
-                                  (duinfo-size dui))
-                              (du-config-human-opts config)
-                              (du-config-block-size config)))
-        (time (when (du-config-show-time config)
-                (format-time (du-config-time-format config)
-                             (duinfo-tmax-sec dui)
-                             (duinfo-tmax-nsec dui)))))
-    (concatenate
-     '(simple-array (unsigned-byte 8) (*))
-     (system-octets (if time
-                    (format nil "~a~c~a~c" size #\Tab time #\Tab)
-                    (format nil "~a~c" size #\Tab)))
-     (if quote-style
-         (string-bytes (quote-string (system-octets path) quote-style 0 nil
-                                     :escape-space nil))
-         (system-octets path)))))
+(defun %join-child (parent child)
+  (with-cstrings (parent child)
+    (if (and (plusp (length parent))
+             (char= (char parent (1- (length parent))) #\/))
+        (concatenate 'string parent child)
+        (concatenate 'string parent "/" child))))
 
-(defun %print-du-line (config dui path quote-style &optional (out-fd 1))
-  "Write the line for PATH, ended by a newline or NUL, to OUT-FD."
-  (declare (type du-config config)
-           (type duinfo dui)
-           (type string path))
-  ;; Boxed words and formatted strings.
+;;; Output
+
+(defconstant +out-limit+ 32768)
+
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (defstruct (frame (:copier nil))        ; a directory being walked
+    (link nil :type (or null dirlink))
+    (names nil :type list)                ; those still to be walked
+    (level 0 :type fixnum)
+    (path-length 0 :type fixnum)
+    (self (make-duinfo) :type duinfo)
+    (inside (make-duinfo) :type duinfo)
+    (below (make-duinfo) :type duinfo)))
+
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (defstruct (walk-state (:copier nil))
+    (config nil :type (or null du-config))
+    (hash-all nil :type boolean)
+    (excludes nil :type list)             ; the patterns, as bytes
+    (seen-inodes (make-hash-table))       ; device -> inodes counted
+    (ancestors (make-hash-table))         ; device -> inodes being walked
+    (chain nil :type list)                ; (device . inode), innermost first
+    (mount-points nil)                    ; made when a cycle is met
+    (root-dev 0 :type u64)
+    (tot-dui (make-duinfo))
+    (scratch (make-duinfo))               ; the sums of a file being printed
+    (quote-style nil)
+    (frames nil :type list)               ; innermost first
+    (path "" :type string)                ; that of the innermost frame
+    (line-buffered nil :type boolean)
+    (out-fd 1 :type (signed-byte 32))
+    (ok t :type boolean)))
+
+(defun %flush (state)
+  "Write what is buffered for the output of STATE."
+  (declare (type walk-state state))
+  ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((end (if (du-config-null-terminate config) 0 10))
-         (octets (concatenate
-                  '(simple-array (unsigned-byte 8) (*))
-                  (%du-line config dui path quote-style)
-                  (make-array 1 :element-type '(unsigned-byte 8)
-                                :initial-contents (list end))))
-         (err (write-octets out-fd octets (and (= out-fd 1) *out-stream*))))
+  (let ((err (flush-output-buffer (walk-state-out-fd state))))
     (when err
       (diag-errno err "write error")
       (maybe-exit 1))))
 
-(defun %maybe-print (config dui path level is-dir-p quote-style out-fd)
-  "Print the line for PATH if its LEVEL and size ask for one."
-  (declare (type du-config config)
+(defun %fail (state errno control &rest args)
+  "Report a problem, after what was printed before it, and remember it."
+  (declare (type walk-state state)
+           (type (or null (signed-byte 32)) errno)
+           (type string control))
+  ;; The arguments are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%flush state)
+  (apply #'diag-errno errno control args)
+  (setf (walk-state-ok state) nil))
+
+(defun %out-text (string)
+  "Add the bytes of STRING to the output buffer."
+  (declare (type string string))
+  ;; The string is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (every (lambda (c) (< (char-code c) 128)) string)
+      (loop for c across string
+            do (out-byte (char-code c)))
+      (out-octets (system-octets string))))
+
+(defun %out-path (path style)
+  "Add PATH to the output buffer, quoted as STYLE says if there is one."
+  (declare (type string path))
+  ;; Quoting gives back a string of bytes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if style
+      (out-octets (string-bytes (quote-string (system-octets path) style 0 nil
+                                              :escape-space nil)))
+      (%out-text path)))
+
+(defun %emit-line (state dui path style)
+  "Print the line for PATH with the totals DUI, quoted as STYLE says."
+  (declare (type walk-state state)
            (type duinfo dui)
+           (type string path))
+  ;; Sizes and times are boxed words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((config (walk-state-config state)))
+    (%out-text (human-readable (if (du-config-inodes config)
+                                   (duinfo-inodes dui)
+                                   (duinfo-size dui))
+                               (du-config-human-opts config)
+                               (du-config-block-size config)))
+    (out-byte 9)
+    (when (du-config-show-time config)
+      (%out-text (%format-local-time (du-config-time-format config)
+                                     (duinfo-tmax-sec dui)
+                                     (duinfo-tmax-nsec dui)))
+      (out-byte 9))
+    (%out-path path style)
+    (out-byte (if (du-config-null-terminate config) 0 10))
+    (when (or (walk-state-line-buffered state)
+              (>= (length *out*) +out-limit+))
+      (%flush state))))
+
+(defun %maybe-print (state dui path level is-dir-p)
+  "Print the line for PATH if its LEVEL and size ask for one."
+  (declare (type walk-state state)
+           (type duinfo dui)
+           (type string path)
            (type fixnum level))
   ;; Sizes can exceed a word: generic comparisons are intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((max-depth (du-config-max-depth config)))
+  (let* ((config (walk-state-config state))
+         (max-depth (du-config-max-depth config)))
     (when (or (zerop level)
               (and (or is-dir-p (du-config-all config))
                    (or (null max-depth) (<= level max-depth))))
@@ -106,70 +170,135 @@
         (when (if (< threshold 0)
                   (<= value (- threshold))
                   (>= value threshold))
-          (%print-du-line config dui path quote-style out-fd))))))
+          (%emit-line state dui path (walk-state-quote-style state)))))))
 
-(defun %join-child (parent child)
-  (with-cstrings (parent child)
-    (if (and (plusp (length parent))
-             (char= (char parent (1- (length parent))) #\/))
-        (concatenate 'string parent child)
-        (concatenate 'string parent "/" child))))
 
-(defun %directory-names (dir)
-  "Return the names in the open directory DIR, but for . and .."
-  ;; sb-posix directory entries are boxed.
+;;; Inodes and cycles
+
+(defun %inode-set (sets dev)
+  "Return the table of SETS for the device DEV, making it if there is none."
+  (declare (type hash-table sets)
+           (type u64 dev))
+  ;; Device numbers are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop for entry = (sb-posix:readdir dir)
-        until (or (null entry) (sb-alien:null-alien entry))
-        for name = (sb-posix:dirent-name entry)
-        unless (or (string= name ".") (string= name ".."))
-          collect name))
+  (or (gethash dev sets)
+      (setf (gethash dev sets) (make-hash-table))))
 
-(defun %read-dir-entries (path)
-  "Return (VALUES ENTRY-NAMES NIL) or (VALUES NIL ERRNO) for directory PATH."
-  ;; sb-posix directory handles are boxed.
+(defun %counted-before-p (state st)
+  "Note the file of status ST; return true if it was counted already."
+  (declare (type walk-state state)
+           (type stat-info st))
+  ;; Link counts and inodes are unsigned longs.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((dir (handler-case (sb-posix:opendir path)
-               (sb-posix:syscall-error (e)
-                 (return-from %read-dir-entries
-                   (values nil (sb-posix:syscall-errno e)))))))
-    (unwind-protect (values (%directory-names dir) nil)
-      (ignore-errors (sb-posix:closedir dir)))))
+  (when (and (not (du-config-count-links (walk-state-config state)))
+             (or (walk-state-hash-all state)
+                 (and (not (stat-info-is-dir-p st))
+                      (> (stat-info-nlink st) 1))))
+    (let ((set (%inode-set (walk-state-seen-inodes state)
+                           (stat-info-dev st)))
+          (ino (stat-info-ino st)))
+      (or (gethash ino set)
+          (progn (setf (gethash ino set) t)
+                 nil)))))
 
-(defun %emit-cycle-warning (path)
-  (let ((err *error-output*))
-    (format err "~a: WARNING: Circular directory structure.~%~
-                 This almost certainly means that you have a corrupted ~
-                 file system.~%~
-                 NOTIFY YOUR SYSTEM MANAGER.~%~
-                 The following directory is part of the cycle:~%  ~a~%"
-            *program-name* (quoteaf-arg path))
-    (finish-output err)))
+(defun %mount-points ()
+  "Return a table of the (device . inode) of every mount point."
+  ;; Statuses are raw structures.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((table (make-hash-table :test #'equal)))
+    (with-open-file (in "/proc/self/mounts" :if-does-not-exist nil
+                                            :external-format :latin-1)
+      (when in
+        (loop for line = (read-line in nil)
+              while line
+              do (multiple-value-bind (device directory)
+                     (parse-mount-line line)
+                   (declare (ignore device))
+                   (when directory
+                     (let ((st (stat-entry (cstr directory) t)))
+                       (when st
+                         (setf (gethash (cons (stat-info-dev st)
+                                              (stat-info-ino st))
+                                        table)
+                               t))))))))
+    table))
 
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defstruct (walk-state (:copier nil))
-    (config nil :type (or null du-config))
-    (hash-all nil :type boolean)
-    (seen-inodes (make-hash-table :test #'equal))
-    (ancestors (make-hash-table :test #'equal))
-    (root-dev 0 :type u64)
-    (tot-dui (make-duinfo))
-    (quote-style nil)
-    (out-fd 1 :type integer)
-    (ok t :type boolean)))
+(defun %mount-in-cycle-p (state key)
+  "Return true if a mount point lies on the way from KEY back to itself."
+  (declare (type walk-state state)
+           (type cons key))
+  (let ((table (or (walk-state-mount-points state)
+                   (setf (walk-state-mount-points state) (%mount-points)))))
+    (or (gethash key table)
+        (loop for other in (walk-state-chain state)
+              until (equal other key)
+              thereis (gethash other table)))))
 
-(defun %stat-or-report (state path deref-p)
-  "Return the status of PATH, or diagnose and return NIL."
+(defun %emit-cycle-warning (state path)
+  (%fail state nil "WARNING: Circular directory structure.~%~
+                    This almost certainly means that you have a corrupted ~
+                    file system.~%~
+                    NOTIFY YOUR SYSTEM MANAGER.~%~
+                    The following directory is part of the cycle:~%  ~a~%"
+         (quoteaf-arg path)))
+
+(defun %cycle-p (state st path level)
+  "Return true if the directory PATH is one of its own ancestors, warning
+where following no links should have made that impossible."
+  (declare (type walk-state state)
+           (type stat-info st)
+           (type string path)
+           (type fixnum level))
+  ;; Inode keys are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((set (gethash (stat-info-dev st) (walk-state-ancestors state))))
+    (when (and set (gethash (stat-info-ino st) set))
+      (let ((mode (du-config-symlink-mode (walk-state-config state))))
+        (when (and (or (eq mode :physical)
+                       (and (eq mode :comfollow) (plusp level)))
+                   (not (%mount-in-cycle-p
+                         state (cons (stat-info-dev st) (stat-info-ino st)))))
+          (%emit-cycle-warning state path)))
+      t)))
+
+
+;;; Walking
+
+(defun %current-link (state)
+  "Return the directory being walked, or NIL outside of any."
+  (declare (type walk-state state))
+  (let ((frame (first (walk-state-frames state))))
+    (and frame (frame-link frame))))
+
+(defun %current-fd (state)
+  "Return the descriptor that names are looked up in."
+  (declare (type walk-state state))
+  ;; The descriptor is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((link (%current-link state)))
+    (if link (dirlink-fd link) +at-fdcwd+)))
+
+(defun %follows-links-p (state level)
+  "Return true if a symbolic link at depth LEVEL stands for what it names."
+  (declare (type walk-state state)
+           (type fixnum level))
+  (let ((mode (du-config-symlink-mode (walk-state-config state))))
+    (or (eq mode :logical)
+        (and (eq mode :comfollow) (zerop level)))))
+
+(defun %stat-or-report (state name path deref-p)
+  "Return the status of NAME in the directory being walked, or diagnose it as
+PATH and return NIL."
   (declare (type walk-state state))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (st err kind) (stat-entry path deref-p)
+  (multiple-value-bind (st err kind)
+      (stat-entry name deref-p (%current-fd state))
     (case kind
-      (:dangling (diag "cannot access ~a" (quoteaf-arg path)))
-      (:error (diag-errno err "cannot access ~a" (quoteaf-arg path))))
-    (if (member kind '(:dangling :error))
-        (setf (walk-state-ok state) nil)
-        st)))
+      ;; GNU gives no reason for a link that leads nowhere.
+      (:dangling (%fail state nil "cannot access ~a" (quoteaf-arg path)))
+      (:error (%fail state err "cannot access ~a" (quoteaf-arg path))))
+    st))
 
 (defun %other-filesystem-p (state st level)
   "Return true if -x leaves out the file of status ST at depth LEVEL."
@@ -184,183 +313,266 @@
        (plusp level)
        (/= (stat-info-dev st) (walk-state-root-dev state))))
 
-(defun %counted-before-p (state key st)
-  "Note the file KEY of status ST; return true if it was counted already."
+(defun %own-sums (state st dui)
+  "Set DUI to what the file of status ST adds by itself, and add it to the
+grand total."
   (declare (type walk-state state)
-           (type stat-info st))
-  ;; Link counts are unsigned longs.
+           (type stat-info st)
+           (type duinfo dui))
+  ;; Sizes and times are boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (and (not (du-config-count-links (walk-state-config state)))
-             (or (walk-state-hash-all state)
-                 (and (not (stat-info-is-dir-p st))
-                      (> (stat-info-nlink st) 1))))
-    (or (gethash key (walk-state-seen-inodes state))
-        (progn (setf (gethash key (walk-state-seen-inodes state)) t)
-               nil))))
+  (let ((config (walk-state-config state)))
+    (multiple-value-bind (sec nsec) (%entry-time config st)
+      (duinfo-set dui (%entry-size config st) sec nsec))
+    (duinfo-add (walk-state-tot-dui state) dui)
+    dui))
 
-(defun %cycle-p (state key st path)
-  "Return true if the directory PATH is one of its own ancestors."
+(defun %finish-directory (state frame path entries subdirs)
+  "Print the directory of FRAME, of path PATH, and add its sums to those of
+its parent, ENTRIES and SUBDIRS."
   (declare (type walk-state state)
-           (type stat-info st))
-  (when (and (stat-info-is-dir-p st)
-             (gethash key (walk-state-ancestors state)))
-    (when (eq (du-config-symlink-mode (walk-state-config state)) :logical)
-      (%emit-cycle-warning path)
-      (setf (walk-state-ok state) nil))
-    t))
-
-(defun %add-child (config result entries subdirs)
-  "Add the RESULT of walking a child to the sums ENTRIES and SUBDIRS."
-  (declare (type du-config config)
+           (type frame frame)
+           (type string path)
            (type duinfo entries)
            (type duinfo subdirs))
-  (destructuring-bind (self sum sub dir-p) result
-    (cond ((not dir-p) (duinfo-add entries self))
-          (t (unless (du-config-separate-dirs config)
-               (duinfo-add entries self))
-             (duinfo-add subdirs sum)
-             (duinfo-add subdirs sub)))))
+  (let ((separate (du-config-separate-dirs (walk-state-config state)))
+        (self (frame-self frame))
+        (inside (frame-inside frame))
+        (printed (make-duinfo)))
+    (duinfo-add (duinfo-add printed self) inside)
+    (unless separate
+      (duinfo-add printed (frame-below frame))
+      (duinfo-add entries self))
+    (duinfo-add (duinfo-add subdirs inside) (frame-below frame))
+    (%maybe-print state printed path (frame-level frame) t)))
 
-(defun %walk-children (state path level entries subdirs)
-  "Walk what is in the directory PATH, adding to ENTRIES and SUBDIRS."
+(defun %open-link (state st name path level)
+  "Open the directory NAME of status ST and depth LEVEL; return it, or
+diagnose it as PATH and return NIL."
   (declare (type walk-state state)
+           (type stat-info st)
+           (type string name path)
+           (type fixnum level))
+  ;; Descriptors, inodes and the errno are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((follow-p (%follows-links-p state level))
+         (fd (%open-directory (%current-fd state) name follow-p)))
+    (if (< fd 0)
+        (progn (%fail state (errno) "cannot read directory ~a"
+                      (quoteaf-arg path))
+               nil)
+        (let ((link (make-dirlink :fd fd :name name :follow-p follow-p
+                                  :parent (%current-link state)
+                                  :dev (stat-info-dev st)
+                                  :ino (stat-info-ino st))))
+          (%close-far-ancestor link)
+          link))))
+
+(defun %note-walking (state link walking-p)
+  "Record in STATE that the directory LINK is or is no longer being walked."
+  (declare (type walk-state state)
+           (type dirlink link))
+  ;; Inode keys are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((set (%inode-set (walk-state-ancestors state) (dirlink-dev link))))
+    (cond (walking-p
+           (setf (gethash (dirlink-ino link) set) t)
+           (push (cons (dirlink-dev link) (dirlink-ino link))
+                 (walk-state-chain state)))
+          (t (remhash (dirlink-ino link) set)
+             (pop (walk-state-chain state))))))
+
+(defun %start-directory (state st name path level entries subdirs)
+  "Begin on the directory NAME, of path PATH and status ST.  Its entries are
+walked later; if it cannot be read it is finished at once."
+  (declare (type walk-state state)
+           (type stat-info st)
+           (type string name path)
            (type fixnum level)
            (type duinfo entries)
            (type duinfo subdirs))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (children err) (%read-dir-entries path)
-    (when err
-      (diag-errno err "cannot read directory ~a" (quoteaf-arg path))
-      (setf (walk-state-ok state) nil))
-    (loop for child in children
-          for result = (%walk-entry state (%join-child path child) (1+ level))
-          when result
-            do (%add-child (walk-state-config state) result
-                           entries subdirs))))
+  (let* ((self (%own-sums state st (make-duinfo)))
+         (link (%open-link state st name path level))
+         (frame (make-frame :link link :level level :self self
+                            :path-length (length path))))
+    (if (null link)
+        (%finish-directory state frame path entries subdirs)
+        (multiple-value-bind (names err) (%directory-entries link)
+          (when err
+            (%fail state err "cannot read directory ~a" (quoteaf-arg path)))
+          (setf (frame-names frame) names
+                (walk-state-path state) path)
+          (push frame (walk-state-frames state))
+          (%note-walking state link t)))))
 
-(defun %account (state path level dir-p self entries subdirs)
-  "Add SELF to the grand total and print the line of PATH if wanted."
+(defun %end-directory (state)
+  "Go back from the directory being walked and finish it."
+  (declare (type walk-state state))
+  ;; Paths are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((frame (pop (walk-state-frames state)))
+         (link (frame-link frame))
+         (path (walk-state-path state))
+         (parent (first (walk-state-frames state))))
+    (%note-walking state link nil)
+    (unless (and (>= (dirlink-fd link) 0)
+                 (%reopen-parent link))
+      (%fail state nil "cannot return from directory ~a" (quoteaf-arg path)))
+    (%close-directory link)
+    (if parent
+        (progn
+          (setf (walk-state-path state)
+                (subseq path 0 (frame-path-length parent)))
+          (%finish-directory state frame path (frame-inside parent)
+                             (frame-below parent)))
+        (%finish-directory state frame path (make-duinfo) (make-duinfo)))))
+
+(defun %visit (state name path level entries subdirs)
+  "Count NAME, of path PATH and at depth LEVEL, adding to the sums of its
+parent, ENTRIES and SUBDIRS."
   (declare (type walk-state state)
+           (type string name path)
            (type fixnum level)
-           (type duinfo self)
            (type duinfo entries)
            (type duinfo subdirs))
-  (let ((config (walk-state-config state))
-        (printed (make-duinfo)))
-    (duinfo-add printed self)
-    (duinfo-add printed entries)
-    (unless (du-config-separate-dirs config)
-      (duinfo-add printed subdirs))
-    (duinfo-add (walk-state-tot-dui state) self)
-    (%maybe-print config printed path level dir-p
-                  (walk-state-quote-style state)
-                  (walk-state-out-fd state))))
+  (unless (%excluded-p (walk-state-excludes state) path)
+    (let ((st (%stat-or-report state name path
+                               (%follows-links-p state level))))
+      (when (and st
+                 (not (%other-filesystem-p state st level))
+                 (not (%counted-before-p state st))
+                 (not (%cycle-p state st path level)))
+        (if (stat-info-is-dir-p st)
+            (%start-directory state st name path level entries subdirs)
+            (let ((self (%own-sums state st (walk-state-scratch state))))
+              (duinfo-add entries self)
+              (%maybe-print state self path level nil)))))))
 
-(defun %sum-entry (state path level st key)
-  "Walk and print PATH, of status ST and inode KEY; return its sums."
+(defun %walk-next (state)
+  "Take one step in the innermost directory being walked."
+  (declare (type walk-state state))
+  (let* ((frame (first (walk-state-frames state)))
+         (link (frame-link frame)))
+    ;; A directory below may have lost the way back here.
+    (if (and (frame-names frame) (>= (dirlink-fd link) 0))
+        (let ((name (pop (frame-names frame))))
+          (%visit state name (%join-child (walk-state-path state) name)
+                  (1+ (frame-level frame))
+                  (frame-inside frame) (frame-below frame)))
+        (%end-directory state))))
+
+(defun %walk-tree (state name)
+  "Walk and print the argument NAME and everything below it."
   (declare (type walk-state state)
-           (type fixnum level)
-           (type stat-info st))
-  ;; Sizes and times are boxed words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((config (walk-state-config state))
-        (dir-p (stat-info-is-dir-p st))
-        (entries (make-duinfo))
-        (subdirs (make-duinfo)))
-    (multiple-value-bind (sec nsec) (%entry-time config st)
-      (let ((self (duinfo-set (make-duinfo) (%entry-size config st)
-                              sec nsec)))
-        (when dir-p
-          (setf (gethash key (walk-state-ancestors state)) t)
-          (unwind-protect
-               (%walk-children state path level entries subdirs)
-            (remhash key (walk-state-ancestors state))))
-        (%account state path level dir-p self entries subdirs)
-        (list self entries subdirs dir-p)))))
+           (type string name))
+  (unwind-protect
+       (progn
+         (%visit state name name 0 (make-duinfo) (make-duinfo))
+         (loop while (walk-state-frames state)
+               do (%walk-next state)))
+    (dolist (frame (walk-state-frames state))
+      (%close-directory (frame-link frame)))))
 
-(defun %walk-entry (state path level)
-  "Recursively walk PATH at depth LEVEL.
 
-Returns a list of the sums for PATH itself, its files, its subdirectories and
-whether it is a directory, or NIL if it is excluded, counted before or cannot
-be read."
-  (declare (type walk-state state)
-           (type fixnum level))
-  ;; Inode keys live in hash tables: boxed values are intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((config (walk-state-config state))
-         (mode (du-config-symlink-mode config))
-         (deref-p (or (eq mode :logical)
-                      (and (eq mode :comfollow) (zerop level)))))
-    (unless (excluded-file-name-p (du-config-excludes config) path)
-      (let ((st (%stat-or-report state path deref-p)))
-        (when (and st (not (%other-filesystem-p state st level)))
-          (let ((key (cons (stat-info-dev st) (stat-info-ino st))))
-            (unless (or (%counted-before-p state key st)
-                        (%cycle-p state key st path))
-              (%sum-entry state path level st key))))))))
-
-(defun %name-string (buffer)
-  "Return the name held by the bytes in BUFFER."
-  (declare (type (vector (unsigned-byte 8)) buffer))
-  ;; BUFFER is adjustable, so it is copied before decoding.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((octets (coerce buffer '(simple-array (unsigned-byte 8) (*)))))
-    (system-string octets (length octets))))
-
-(defun %split-nul (stream)
-  "Return the NUL-terminated strings read from the byte stream STREAM."
-  (loop with items = nil
-        with buffer = (make-array 256 :element-type '(unsigned-byte 8)
-                                      :adjustable t :fill-pointer 0)
-        for byte = (read-byte stream nil nil)
-        do (cond
-             ((null byte)
-              (when (plusp (length buffer))
-                (push (%name-string buffer) items))
-              (return (nreverse items)))
-             ((zerop byte)
-              (push (%name-string buffer) items)
-              (setf (fill-pointer buffer) 0))
-             (t (vector-push-extend byte buffer)))))
-
-(defun %read-files0 (files-from)
-  "Read NUL-terminated strings from FILES-FROM (or stdin if \"-\")."
-  ;; The file descriptor is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (string= (cstr files-from) "-")
-      (%split-nul (sb-sys:make-fd-stream
-                   0 :input t :element-type '(unsigned-byte 8)))
-      (handler-case
-          (with-open-file (in files-from :direction :input
-                                         :element-type '(unsigned-byte 8))
-            (%split-nul in))
-        (error ()
-          (diag-errno sb-posix:enoent "cannot open ~a for reading"
-                      (quoteaf-arg files-from))
-          (maybe-exit 1)))))
+;;; Arguments and --files0-from
 
 (defun %walk-argument (state files-from name index)
   "Walk the argument NAME, the INDEXth one, unless it cannot be a file name.
 
 FILES-FROM is what --files0-from named, or NIL."
   (declare (type walk-state state)
-           (type cstring name)
+           (type string name)
            (type fixnum index))
+  ;; Names are strings of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
-    ((and files-from (string= (cstr files-from) "-") (string= name "-"))
-     (diag "when reading file names from standard input, no file name of ~a ~
-            allowed"
-           (quoteaf-arg name))
-     (setf (walk-state-ok state) nil))
+    ((and files-from (string= files-from "-") (string= name "-"))
+     (%fail state nil "when reading file names from standard input, no file ~
+                       name of ~a allowed"
+            (quoteaf-arg name)))
     ((zerop (length name))
      (if files-from
-         (diag "~a:~d: invalid zero-length file name"
-               (quotef-arg files-from) index)
-         (diag "invalid zero-length file name"))
-     (setf (walk-state-ok state) nil))
-    (t (%walk-entry state name 0))))
+         (%fail state nil "~a:~d: invalid zero-length file name"
+                (quotef-arg files-from) index)
+         (%fail state nil "invalid zero-length file name")))
+    (t (%walk-tree state name))))
+
+(defun %open-files0 (name)
+  "Return the descriptor to read the names in the file NAME from, or exit."
+  (declare (type string name))
+  ;; The descriptor and the errno are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (string= name "-")
+      0
+      (handler-case (sb-posix:open name sb-posix:o-rdonly)
+        (sb-posix:syscall-error (e)
+          (diag-errno (sb-posix:syscall-errno e)
+                      "cannot open ~a for reading" (quoteaf-arg name))
+          (maybe-exit 1)))))
+
+(defun %walk-chunk (state name chunk end pending index)
+  "Walk the names ended in the first END bytes of CHUNK; PENDING holds the
+start of one.  Returns INDEX plus the number of names."
+  (declare (type walk-state state)
+           (type string name)
+           (type (simple-array (unsigned-byte 8) (*)) chunk)
+           (type fixnum end index)
+           (type (and (vector (unsigned-byte 8)) (not simple-array)) pending))
+  ;; The buffers are of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for i fixnum from 0 below end
+        for byte = (aref chunk i)
+        do (if (zerop byte)
+               (let ((octets (coerce pending
+                                     '(simple-array (unsigned-byte 8) (*)))))
+                 (setf (fill-pointer pending) 0)
+                 (%walk-argument state name
+                                 (system-string octets (length octets))
+                                 (incf index)))
+               (vector-push-extend byte pending)))
+  index)
+
+(defun %walk-names-from (state name fd)
+  "Walk the NUL-terminated names read from FD, the file NAME, as they come."
+  (declare (type walk-state state)
+           (type string name)
+           (type (signed-byte 32) fd))
+  ;; The buffer is read into through a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((chunk (make-array 65536 :element-type '(unsigned-byte 8)))
+        (pending (make-array 256 :element-type '(unsigned-byte 8)
+                                 :adjustable t :fill-pointer 0))
+        (index 0))
+    (loop
+      (let ((n (sb-sys:with-pinned-objects (chunk)
+                 (%read fd (sb-sys:vector-sap chunk) (length chunk)))))
+        (cond ((plusp n)
+               (setf index
+                     (%walk-chunk state name chunk n pending index)))
+              ((zerop n) (return))
+              ((/= (errno) sb-posix:eintr)
+               (%fail state (errno) "~a: read error" (quotef-arg name))
+               (return-from %walk-names-from)))))
+    ;; The last name need not be ended.
+    (when (plusp (length pending))
+      (%walk-chunk state name
+                   (make-array 1 :element-type '(unsigned-byte 8)
+                                 :initial-element 0)
+                   1 pending index))))
+
+(defun %walk-files0 (state name)
+  "Walk the names that the file NAME, or standard input if \"-\", lists."
+  (declare (type walk-state state)
+           (type string name))
+  ;; The descriptor is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((fd (%open-files0 name)))
+    (when fd
+      (unwind-protect (%walk-names-from state name fd)
+        (unless (zerop fd)
+          (sb-posix:close fd))))))
 
 (defun %terminal-quoting-style (config out-fd)
   "Return how to quote names, if they go to a terminal on OUT-FD."
@@ -370,26 +582,39 @@ FILES-FROM is what --files0-from named, or NIL."
        (let ((style (default-quoting-style)))
          (if (eq style :literal) nil style))))
 
+(defun %new-state (config out-fd)
+  "Return the state with which to walk as CONFIG says, printing to OUT-FD."
+  (declare (type du-config config)
+           (type (signed-byte 32) out-fd))
+  ;; The descriptor and lists are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (make-walk-state
+   :config config
+   :hash-all (or (not (null (du-config-files0-from config)))
+                 (not (null (rest (du-config-files config))))
+                 (eq (du-config-symlink-mode config) :logical))
+   :excludes (mapcar (lambda (p) (%c-bytes p)) (du-config-excludes config))
+   :quote-style (%terminal-quoting-style config out-fd)
+   :line-buffered (and (not *out-stream*) (= (%isatty out-fd) 1))
+   :out-fd out-fd))
+
 (defun run (config &key (out-fd 1))
   "Execute du according to CONFIG; returns exit status."
   ;; Boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((files-from (du-config-files0-from config))
-         (inputs (if files-from
-                     (%read-files0 files-from)
-                     (du-config-files config)))
-         (state (make-walk-state
-                 :config config
-                 :hash-all (or (not (null files-from))
-                               (> (length inputs) 1)
-                               (eq (du-config-symlink-mode config) :logical))
-                 :quote-style (%terminal-quoting-style config out-fd)
-                 :out-fd out-fd)))
-    (loop for input in inputs
-          for index of-type fixnum from 1
-          do (%walk-argument state files-from (cstr input) index))
+  (let ((files-from (du-config-files0-from config))
+        (state (%new-state config out-fd))
+        (*out* (make-array (* 2 +out-limit+) :element-type '(unsigned-byte 8)
+                                             :adjustable t :fill-pointer 0)))
+    (%tzset)
+    (if files-from
+        (%walk-files0 state files-from)
+        (loop for name in (du-config-files config)
+              for index of-type fixnum from 1
+              do (%walk-argument state nil name index)))
     (when (du-config-total config)
-      (%print-du-line config (walk-state-tot-dui state) "total" nil out-fd))
+      (%emit-line state (walk-state-tot-dui state) "total" nil))
+    (%flush state)
     (if (walk-state-ok state) 0 1)))
 
 ;;; driver.cl ends here

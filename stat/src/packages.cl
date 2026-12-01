@@ -20,6 +20,7 @@
   (:nicknames #:stat)
   (:use #:cl #:stat.api)
   (:import-from #:consutils.common
+   #:argmatch-message
    #:*help-header*
    #:define-main
    #:*invocation-name*

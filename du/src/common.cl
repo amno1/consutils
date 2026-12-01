@@ -16,29 +16,13 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (stat, lstat, fnmatch, isatty, write, localtime_r, tzset,
-;;; strftime, setlocale), diagnostics, quoting helpers, and byte helpers.
+;;; The settings of a du run, and where its output goes.
 
 ;;; Code:
 
 (in-package :du.api)
 
 (declaim (optimize (speed 3) (safety 1)))
-
-(defvar *invocation-name* "du"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(defconstant +sizeof-stat+ 144)
-(defconstant +sizeof-tm+ 56)
-
-(declaim (inline %fnmatch))
-(sb-alien:define-alien-routine ("fnmatch" %fnmatch) sb-alien:int
-  (pattern sb-alien:c-string)
-  (string sb-alien:c-string)
-  (flags sb-alien:int))
-
-(declaim (type (or null stream) *out-stream*))
-(defvar *out-stream* nil)
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (du-config (:copier nil))

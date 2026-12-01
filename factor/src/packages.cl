@@ -23,6 +23,8 @@
    #:*help-header*
    #:define-main
    #:with-cli-args
+   #:*invocation-name*
+   #:maybe-exit
    #:quote-arg
    #:print-version-info
    #:with-help-and-version)
@@ -32,7 +34,6 @@
    #:with-cstrings
    #:%isatty
    #:%read
-   #:*invocation-name*
    #:*program-name*
    #:diag
    #:diag-errno

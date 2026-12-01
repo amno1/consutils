@@ -36,15 +36,16 @@
 
 (defun %lstat-raw (path)
   "Call lstat(PATH). Returns (values exists-p errno)."
-  (let ((st-buf
-         (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
-    (sb-sys:with-pinned-objects (st-buf)
-      (clear-errno)
-      (if (zerop (%lstat path (sb-sys:vector-sap st-buf)))
-          (values t 0)
-          (values nil (errno))))))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (with-file-status (status path nil)
+        t)
+      (values t 0)
+      (values nil (errno))))
 
+(declaim (inline %portable-char-p))
 (defun %portable-char-p (c)
+  (declare (type character c))
   (let ((code (char-code c)))
     (or (and (>= code (char-code #\A)) (<= code (char-code #\Z)))
         (and (>= code (char-code #\a)) (<= code (char-code #\z)))
@@ -53,6 +54,14 @@
         (= code (char-code #\.))
         (= code (char-code #\_))
         (= code (char-code #\-)))))
+
+(defun %byte-length (string &optional (start 0) (end (length string)))
+  "Return how many bytes STRING from START to END is to the system."
+  (declare (type cstring string)
+           (type fixnum start end))
+  ;; The bytes are made anew.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (length (system-octets (subseq string start end))))
 
 (defun %no-leading-hyphen-p (file)
   (with-cstrings (file)
@@ -65,44 +74,48 @@
                  (return-from %no-leading-hyphen-p nil))
       t)))
 
+(defun %character-length (octets)
+  "Return how many of OCTETS the character they begin with takes, 1 if they
+begin with none."
+  (declare (type (simple-array (unsigned-byte 8) (*)) octets))
+  ;; Sizes are raw words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; mbstate_t takes 8 bytes in glibc and 128 in the BSDs.
+  (sb-alien:with-alien ((state (array sb-alien:unsigned-char 128)))
+    (dotimes (i 128)
+      (setf (sb-alien:deref state i) 0))
+    (let ((r (sb-sys:with-pinned-objects (octets)
+               (%mbrlen (sb-sys:vector-sap octets) (length octets)
+                        (sb-alien:alien-sap state)))))
+      (if (<= 1 r (min 16 (length octets))) r 1))))
+
 (defun %portable-chars-only-p (file)
-  (with-cstrings (file)
-    (let* ((len (length file))
-           (bad (position-if-not #'%portable-char-p file)))
-      (unless bad
-        (return-from %portable-chars-only-p t))
-      (let* ((tail (subseq file bad))
-             (octets (string-bytes tail))
-             (ps (make-array 8 :element-type '(unsigned-byte 8)
-                             :initial-element 0))
-             (charlen 1))
-        (declare (type (integer 1 16) charlen))
-        (sb-sys:with-pinned-objects (octets ps)
-          (let ((r (min 17 (%mbrlen (sb-sys:vector-sap octets) (length octets)
-                                    (sb-sys:vector-sap ps)))))
-            (declare (type (integer 0 17) r))
-            (when (<= 1 r 16)
-              (setf charlen r))))
-        (diag "non-portable character ~a in file name ~a"
-              (quote-arg (subseq file bad (min len (+ bad charlen))))
-              (quoteaf-arg file))
-        nil))))
+  (declare (type cstring file))
+  ;; Positions in a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((bad (position-if-not #'%portable-char-p file)))
+    (or (not bad)
+        (let ((tail (system-octets (subseq file bad))))
+          (diag "non-portable character ~a in file name ~a"
+                (quote-string tail :locale 0 (%character-length tail))
+                (quoteaf-arg file))
+          nil))))
 
 (defun %component-start (file idx)
-  (declare (type fixnum idx))
-  (with-cstrings (file)
-    (let ((len (length file)))
-      (loop while (and (< idx len) (char= (char file idx) #\/))
-            do (incf idx))
-      idx)))
+  (declare (type cstring file)
+           (type fixnum idx))
+  (let ((len (length file)))
+    (loop while (and (< idx len) (char= (char file idx) #\/))
+          do (incf idx))
+    idx))
 
 (defun %component-end (file start)
-  (declare (type fixnum start))
-  (with-cstrings (file)
-    (let ((len (length file)))
-      (loop while (and (< start len) (char/= (char file start) #\/))
-            do (incf start))
-      start)))
+  (declare (type cstring file)
+           (type fixnum start))
+  (let ((len (length file)))
+    (loop while (and (< start len) (char/= (char file start) #\/))
+          do (incf start))
+    start))
 
 (defun %existence (file)
   "Return true if FILE exists, false if it may yet, or :ERROR, diagnosed."
@@ -139,7 +152,7 @@
   (declare (type cstring file))
   ;; Limits are generic integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((length (length file)))
+  (let ((length (%byte-length file)))
     (if (not (or basic-p (and (not exists) (<= +posix-path-max+ length))))
         t
         (let ((limit (if basic-p +posix-path-max+ (%path-max file))))
@@ -156,7 +169,7 @@
   (loop with i of-type fixnum = (%component-start file 0)
         while (< i (length file))
         do (let ((end (%component-end file i)))
-             (when (< +posix-name-max+ (- end i))
+             (when (< +posix-name-max+ (%byte-length file i end))
                (return t))
              (setf i (%component-start file end)))))
 
@@ -185,7 +198,7 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
            (type fixnum i)
            (type fixnum name-max))
   (let* ((end (%component-end file i))
-         (length (- end i)))
+         (length (%byte-length file i end)))
     (cond ((< name-max length)
            (diag "limit ~d exceeded by length ~d of file name component ~a"
                  name-max length (quote-arg (subseq file i end)))
@@ -217,7 +230,6 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
   "Validate FILE according to BASIC-PORTABILITY-P (-p) and EXTRA-PORTABILITY-P
 (-P). Returns T if valid, NIL otherwise (emitting diagnostics to stderr)."
   (with-cstrings (file)
-    (%setlocale +lc-all+ "")
     (cond
       ((and extra-portability-p (not (%no-leading-hyphen-p file))) nil)
       ((and (or basic-portability-p extra-portability-p) (zerop (length file)))

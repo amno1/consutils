@@ -30,7 +30,8 @@
    #:diag-errno
    #:lookup-pwuid
    #:lookup-pwnam
-   #:lookup-grgid
+   #:group-name
+   #:order-group-ids
    #:user-groups
    #:process-groups
    #:*out-stream*
@@ -40,6 +41,8 @@
    #:flush-output-buffer)
   (:export
    #:group-name
+   #:group-label
+   #:group-ids
    #:lookup-user
    #:process-groups
    #:user-groups

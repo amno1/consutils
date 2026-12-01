@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign I/O bindings, atomic pipe/TTY line buffering, diagnostics,
-;;; and quoting helpers for factor.
+;;; The output buffer of factor.
 
 ;;; Code:
 
@@ -27,10 +26,8 @@
 
 (defconstant +factor-pipe-buf+ 4096)
 
-(defvar *invocation-name* "factor"
-  "argv[0] as typed, which getopt-style diagnostics and usage use.")
-
-;;; Atomic line-buffered output matching factor.c's lbuf_* for parallel runs
+;;; Output in whole lines, as factor.c's lbuf_*, so that the lines of factors
+;;; run side by side into one pipe are not cut.
 (declaim (type (simple-array (unsigned-byte 8) (*)) *lbuf*)
          (type fixnum *lbuf-len*))
 (defvar *lbuf* (make-array (* 2 +factor-pipe-buf+)
@@ -73,8 +70,10 @@
         (lbuf-flush)
         (setf pos 0)
         (when (>= (1+ n) cap)
-          (let ((err (write-string-fd 1 (concatenate 'string line
-                                                     (string #\Newline)))))
+          (let ((err (write-all 1 (string-bytes
+                                   (concatenate 'string line
+                                                (string #\Newline)))
+                                0 nil *out-stream*)))
             (when err
               (diag-errno err "write error")
               (maybe-exit +exit-failure+)))

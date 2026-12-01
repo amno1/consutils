@@ -34,8 +34,13 @@
 (declaim (inline clamp-ulong))
 
 (defun clamp-ulong (n)
+  "Return N brought into the range of an unsigned long."
   (declare (type integer n))
-  (if (typep n '(unsigned-byte 64)) n +ulong-max+))
+  ;; The integer is of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond ((minusp n) 0)
+        ((typep n '(unsigned-byte 64)) n)
+        (t +ulong-max+)))
 
 (declaim
  (ftype (function ((or null string)) (values (unsigned-byte 64) &optional))
@@ -66,20 +71,51 @@
                       (t 0)))
               0)))))
 
+(defun %mask-count (mask size)
+  "Ask for the affinity mask in the SIZE bytes at MASK.
+
+Returns the number of CPUs in it, or NIL and the errno."
+  (declare (type sb-sys:system-area-pointer mask)
+           (type (integer 8 1048576) size))
+  ;; The count and errno are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (dotimes (i (floor size 8))
+    (setf (sb-sys:sap-ref-64 mask (* 8 i)) 0))
+  (if (zerop (%sched-getaffinity 0 size mask))
+      (values (loop for i of-type fixnum below (floor size 8)
+                    sum (logcount (sb-sys:sap-ref-64 mask (* 8 i)))
+                      of-type fixnum)
+              nil)
+      (values nil (errno))))
+
+(defun %large-affinity-count ()
+  "AFFINITY-COUNT where the mask takes more than 128 bytes."
+  ;; The mask is passed as a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for size of-type (integer 256 2097152) = 256 then (* 2 size)
+        while (<= size 1048576)
+        do (let ((mask (make-array (floor size 8)
+                                   :element-type '(unsigned-byte 64))))
+             (multiple-value-bind (count err)
+                 (sb-sys:with-pinned-objects (mask)
+                   (%mask-count (sb-sys:vector-sap mask) size))
+               (when count (return count))
+               (unless (eql err sb-posix:einval) (return 0))))
+        finally (return 0)))
+
+(declaim (ftype (function () (values (integer 0 8388608) &optional))
+                affinity-count))
+
 (defun affinity-count ()
   "The number of CPUs in the affinity mask of the process, or 0."
-  (loop for size of-type (integer 1 4194304) = 128 then (* 2 size)
-        while (<= size (* 1024 1024))
-        for mask = (make-array size :element-type '(unsigned-byte 8)
-                               :initial-element 0)
-        for rc = (sb-sys:with-pinned-objects (mask)
-                   (%sched-getaffinity 0 size (sb-sys:vector-sap mask)))
-        do (cond ((zerop rc)
-                  (return (loop for b of-type (unsigned-byte 8) across mask
-                                sum (logcount b) of-type fixnum)))
-                 ((/= (errno) sb-posix:einval)
-                  (return 0)))
-        finally (return 0)))
+  ;; The mask is passed as a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:with-alien ((mask (array (sb-alien:unsigned 64) 16)))
+    (multiple-value-bind (count err)
+        (%mask-count (sb-alien:alien-sap mask) 128)
+      (cond (count count)
+            ((eql err sb-posix:einval) (%large-affinity-count))
+            (t 0)))))
 
 (declaim (ftype (function (string) (values (or null cstring) &optional))
                 %read-file-line))
@@ -93,6 +129,8 @@
 (declaim
  (ftype (function () (values (or null cstring) &optional)) %cgroup2-mount))
 (defun %cgroup2-mount ()
+  ;; The lines are strings of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (values
     (if (probe-file "/sys/fs/cgroup/cgroup.controllers")
         "/sys/fs/cgroup"
@@ -100,21 +138,12 @@
          (with-open-file (in "/proc/self/mounts" :external-format :latin-1)
            (loop for line = (read-line in nil nil)
                  while line
-                 do (let* ((fields (split-fields line)))
-                      (declare (type list fields))
-                      (when
-                          (and (>= (length fields) 3)
-                               (string= (the cstring (third fields)) "cgroup2"))
-                        (return (second fields))))))))))
-
-(declaim (ftype (function (string) (values list &optional)) split-fields))
-(defun split-fields (line)
-  (with-cstrings (line)
-    (loop with start = 0
-          for end = (position #\Space line :start start)
-          collect (subseq line start end)
-          while end
-          do (setf start (1+ end)))))
+                 when (search " cgroup2 " line)
+                   do (multiple-value-bind (device directory type)
+                          (parse-mount-line line)
+                        (declare (ignore device))
+                        (when (equal type "cgroup2")
+                          (return (cstr directory))))))))))
 
 (declaim (ftype (function () (values (or null cstring) &optional)) %own-cgroup))
 (defun %own-cgroup ()
@@ -128,56 +157,67 @@
                   (when (and (>= (length line) 4) (string= "0::/" line :end2 4))
                     (return (subseq line 3)))))))))
 
-(declaim
- (ftype
-  (function () (values (or null (integer 1 #.most-positive-fixnum)) &optional))
-  cgroup-cpu-quota))
+(defun %parse-quota (line)
+  "Return the quota and the period that LINE of cpu.max gives, or NIL."
+  (declare (type string line))
+  ;; The numbers are of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (flet ((blank-p (c) (char= c #\Space)))
+    (let* ((q-start (position-if-not #'blank-p line))
+           (q-end (and q-start (position-if #'blank-p line :start q-start)))
+           (p-start (and q-end
+                         (position-if-not #'blank-p line :start q-end)))
+           (p-end (and p-start
+                       (or (position-if #'blank-p line :start p-start)
+                           (length line)))))
+      (when p-end
+        (flet ((number-between (start end)
+                 (multiple-value-bind (n stop)
+                     (parse-integer line :start start :end end
+                                         :junk-allowed t)
+                   (and n (= stop end) (typep n '(signed-byte 64)) n))))
+          (values (number-between q-start q-end)
+                  (number-between p-start p-end)))))))
+
+(defun %quota-at (directory)
+  "Return the CPUs, as a ratio, that the cpu.max of DIRECTORY allows, or NIL."
+  (declare (type string directory))
+  ;; The ratio is of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((line (%read-file-line (concatenate 'string directory "/cpu.max"))))
+    ;; "max" does not parse as a number.
+    (when line
+      (multiple-value-bind (quota period) (%parse-quota line)
+        (and quota period (plusp period) (>= quota 0)
+             (/ quota period))))))
+
+(defun %parent-cgroup (cgroup)
+  "Return the cgroup above CGROUP, or NIL if it is the top one."
+  (declare (type string cgroup))
+  ;; The positions are of a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((slash (position #\/ cgroup :from-end t)))
+    (cond ((null slash) nil)
+          ((and (zerop slash) (> (length cgroup) 1)) "/")
+          (t (let ((parent (subseq cgroup 0 slash)))
+               (and (plusp (length parent)) parent))))))
+
 (defun cgroup-cpu-quota ()
   "The lowest CPU quota (as a number of CPUs, at least 1) along the cgroup
-   v2 hierarchy of this process, or NIL if there is none."
-  (let ((cgroup (%own-cgroup))
-        (mount (and (%own-cgroup) (%cgroup2-mount)))
-        (quota nil))
-    (declare (type (or null cstring) cgroup mount)
-             (type (or null (integer 1 #.most-positive-fixnum)) quota))
-    (when (and cgroup mount)
-      (loop while (plusp (length cgroup))
-            do (let ((line (%read-file-line
-                            (format nil "~a~a/cpu.max" mount cgroup))))
-                 (when (and line (not (and (>= (length line) 3)
-                                           (string= "max" line :end2 3))))
-                   (let*
-                       ((fields (remove "" (split-fields line) :test #'string=))
-                        (f1 (first fields))
-                        (f2 (second fields)))
-                     (declare (type list fields))
-                     (when (and f1 f2)
-                       (multiple-value-bind (q qend)
-                           (parse-integer (the cstring f1) :junk-allowed t)
-                         (multiple-value-bind (p pend)
-                             (parse-integer (the cstring f2) :junk-allowed t)
-                           (declare (type fixnum qend pend))
-                           (when (and q p
-                                      (= qend (length (the cstring f1)))
-                                      (= pend (length (the cstring f2)))
-                                      (typep q 'fixnum)
-                                      (typep p 'fixnum)
-                                      (plusp p)
-                                      (>= q 0))
-                             (let ((ncpus (/ (float q 1d0) (float p 1d0))))
-                               (declare (type (double-float 0d0 1d18) ncpus))
-                               (when
-                                   (or (null quota) (< ncpus (float quota 1d0)))
-                                 (setf quota
-                                       (max 1 (the (integer
-                                                    0 #.most-positive-fixnum)
-                                                   (floor (+ ncpus 0.5d0)))))
-                                 (when (= quota 1) (setf cgroup "")))))))))))
-               (let ((slash (position #\/ cgroup :from-end t)))
-                 (cond ((null slash) (return))
-                       ((and (zerop slash) (> (length cgroup) 1))
-                        (setf cgroup "/"))
-                       (t (setf cgroup (subseq cgroup 0 slash)))))))
+v2 hierarchy of this process, or NIL if there is none."
+  ;; The quotas are ratios of any size.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((cgroup (%own-cgroup))
+         (mount (and cgroup (%cgroup2-mount)))
+         (quota nil))
+    (when mount
+      (loop for group = cgroup then (%parent-cgroup group)
+            while group
+            do (let ((cpus (%quota-at (concatenate 'string mount group))))
+                 (when (and cpus (or (null quota) (< cpus quota)))
+                   (setf quota (max 1 (min most-positive-fixnum
+                                           (floor (+ cpus 1/2)))))))
+            until (eql quota 1)))
     quota))
 
 (defun %cpu-quota ()
@@ -186,14 +226,16 @@
     ((-1 1 2 6) nil)                    ; error, FIFO, RR, DEADLINE
     (t (cgroup-cpu-quota))))
 
+(declaim (ftype (function (t) (values (integer 1 8388608) &optional))
+                %available))
+
 (defun %available (query)
   (ecase query
     (:current
      (let ((n (affinity-count)))
        (if (> n 0)
            n
-           (let ((n (the fixnum (%sysconf +sc-nprocessors-onln+))))
-             (if (> n 0) n 1)))))
+           (online-processors))))
     (:all
      (let ((n (the fixnum (%sysconf +sc-nprocessors-conf+))))
        (when (or (= n 1) (= n 2))
@@ -206,6 +248,9 @@
 (defun num-processors (query &key (environment #'sb-ext:posix-getenv))
   "QUERY is :ALL, :CURRENT or :CURRENT-OVERRIDABLE."
   (let ((limit +ulong-max+))
+    (declare (type (unsigned-byte 64) limit))
+    ;; An unsigned long is not always a fixnum.
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
     (when (eq query :current-overridable)
       (let ((threads
              (parse-omp-threads (funcall environment "OMP_NUM_THREADS")))

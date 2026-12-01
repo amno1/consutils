@@ -67,21 +67,21 @@ for details about the options it supports.
   (multiple-value-bind (style problem) (match-quoting-style string)
     (if problem
         ;; GNU's argmatch exits 1, not with the status of other usage errors.
-        (usage-fail
-         *program-name* *invocation-name* 1
-         "~a argument '~a' for '~a'~%Valid arguments are:~{~%  - '~a'~}"
-         (if (eq problem :ambiguous) "ambiguous" "invalid")
-         string option (mapcar #'car *quoting-styles*))
+        (usage-fail *program-name* *invocation-name* 1 "~a"
+                    (argmatch-message problem string option
+                                      (mapcar #'car *quoting-styles*)))
         style)))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without the program name).  Acts on --help and --version
    and exits with status 2 on a usage error."
-  (let ((config (make-printenv-config)))
+  (let ((*usage-exit-code* +exit-trouble+)
+        (config (make-printenv-config)))
     (setf (printenv-config-variables config)
           (with-cli-args (args :long *long-options*
                                :short "+0"
                                :fail #'usage-failure
+                               :diag-long-arg-p t
                                :value value)
             (#\0 (setf (printenv-config-null-terminate config) t
                        (printenv-config-quoting-style config) :literal

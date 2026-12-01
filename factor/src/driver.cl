@@ -63,7 +63,8 @@
                 (let ((err (errno)))
                   (lbuf-flush)
                   (diag-errno err "error reading input")
-                  (sb-ext:exit :code +exit-failure+ :abort t)))))))
+                  (maybe-exit +exit-failure+)
+                  (return nil)))))))
 
 (defun %tok-string (tok)
   "Convert byte vector TOK up to its first NUL byte into a byte-string,

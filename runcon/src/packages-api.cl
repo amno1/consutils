@@ -28,12 +28,7 @@
    #:clear-errno
    #:quote-arg
    #:quoteaf-arg
-   #:with-c-argv
-   #:%dlopen
-   #:%dlsym
-   #:%execvp
    #:*program-name*
-   #:string-bytes
    #:diag
    #:diag-errno
    #:*exit-on-error*
@@ -42,7 +37,16 @@
    #:maybe-exit
    #:+exit-canceled+
    #:+exit-cannot-invoke+
-   #:+exit-enoent+)
+   #:+exit-enoent+
+   #:exec-command)
+  (:import-from #:consutils.selinux
+   #:+enotsup+
+   #:selinux-function
+   #:selinux-enabled-p
+   #:free-context
+   #:file-context)
+  (:import-from #:consutils.io
+   #:null-sap)
   (:export
    #:selinux-enabled-p
    #:get-current-context

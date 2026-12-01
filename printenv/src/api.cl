@@ -30,35 +30,20 @@
 
 ;;; The environment
 
-(defun format-entry (octets quote-style)
-  "print_envvar: OCTETS (NAME=value) for the listing of everything, as a byte
-   string.  With a quoting style the name and the value are quoted separately
-   (an empty value stays empty)."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets))
-  (if (null quote-style)
-      (byte-string octets)
-      (flet ((quoted (start end)
-               (quote-string octets quote-style start end :escape-space nil)))
-        (let ((eq (position 61 octets))
-              (len (length octets)))
-          (if eq
-              (concatenate 'string
-                           (quoted 0 eq) "="
-                           (if (< (1+ eq) len) (quoted (1+ eq) len) ""))
-              (quoted 0 len))))))
+(defconstant +exit-trouble+ 2)
 
 (defun lookup-variable (name environment)
   "The values of every entry of ENVIRONMENT (a list of \"NAME=value\"
-   strings) whose name is NAME, in order.  A NAME that contains `=' matches
-   nothing."
-  (with-cstrings (name)
-    (unless (find #\= name)
-      (let ((prefix-length (length name)))
-        (loop for entry0 in environment
-              for entry = (cstr entry0)
-              when (and (> (length entry) prefix-length)
-                        (char= (char entry prefix-length) #\=)
-                        (string= name entry :end2 prefix-length))
-                collect (subseq entry (1+ prefix-length)))))))
+strings) whose name is NAME, in order.  A NAME that contains `=' matches
+nothing."
+  ;; The entries are strings of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (unless (find #\= name)
+    (let ((end (length name)))
+      (loop for entry of-type string in environment
+            when (and (> (length entry) end)
+                      (char= (char entry end) #\=)
+                      (string= name entry :end2 end))
+              collect (subseq entry (1+ end))))))
 
 ;;; api.cl ends here

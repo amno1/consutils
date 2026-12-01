@@ -77,14 +77,15 @@ Exit status:
            (with-cli-args (args :long *long-options*
                                 :short "+"
                                 :prefix *invocation-name*
-                                :exit-code fail-code)
+                                :exit-code fail-code
+                                :diag-long-arg-p t)
              (:help (setf (nohup-config-action config) :help)
                     (return-from parse-cli-args config))
              (:version (setf (nohup-config-action config) :version)
                        (return-from parse-cli-args config)))))
     (when (null rest-args)
-      (usage-fail *program-name* *invocation-name* fail-code
-                  "missing operand"))
+      (let ((*usage-exit-code* fail-code))
+        (program-usage-failure "missing operand")))
     (setf (nohup-config-command config) rest-args)
     config))
 

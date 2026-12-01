@@ -25,6 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("pinky" :error-code +exit-failure+)
+  (use-byte-output)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (pinky-config-action config)
       (run config))))

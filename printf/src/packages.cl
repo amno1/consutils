@@ -24,12 +24,13 @@
    #:define-main
    #:%setlocale
    #:print-version-info
-   #:usage-fail)
+   #:*invocation-name*
+   #:program-usage-failure
+   #:+lc-numeric+)
   (:import-from #:printf.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:diag)
   (:export

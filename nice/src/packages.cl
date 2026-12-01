@@ -25,22 +25,26 @@
    #:with-cli-args
    #:quote-arg
    #:print-version-info
-   #:usage-fail
+   #:*invocation-name*
+   #:program-usage-failure
+   #:string-bytes
+   #:*out*
+   #:out-byte
+   #:out-octets
+   #:flush-output-buffer
    #:with-help-and-version)
   (:import-from #:nice.api
    #:cstr
    #:cstring
    #:with-cstrings
    #:c-isdigit-p
-   #:*invocation-name*
    #:*program-name*
    #:+exit-canceled+
    #:+exit-cannot-invoke+
    #:+exit-enoent+
    #:+nzero+
    #:diag
-   #:diag-errno
-   #:write-string-fd)
+   #:diag-errno)
   (:export
    #:parse-adjustment
    #:get-niceness
@@ -50,7 +54,6 @@
    #:make-nice-config
    #:nice-config-action
    #:nice-config-adjustment
-   #:nice-config-adjustment-given-p
    #:nice-config-command
    #:parse-cli-args
    #:print-help

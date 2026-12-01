@@ -25,24 +25,9 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defparameter +month-abbrevs+
-  #("" "Jan" "Feb" "Mar" "Apr" "May" "Jun"
-    "Jul" "Aug" "Sep" "Oct" "Nov" "Dec"))
-
 (defvar *idle-now* nil
   "Cached current Unix timestamp for idle-string, mirroring pinky.c's static
 now.")
-
-(defun hard-locale-time-p ()
-  "Return T iff effective LC_TIME resolves to a non-C/POSIX locale (including
-C.UTF-8)."
-  (%setlocale +lc-all+ "")
-  (let ((loc (let ((l (%setlocale +lc-time+ nil))) (and l (cstr l)))))
-    (declare (type (or null cstring) loc))
-    (not (or (null loc)
-             (zerop (length loc))
-             (string= loc "C")
-             (string= loc "POSIX")))))
 
 (defun create-fullname (gecos-name user-name)
   "Expand each '&' in GECOS-NAME to USER-NAME with its first character
@@ -87,64 +72,25 @@ capitalized."
 (defun time-string (unix-seconds iso-p)
   "Format UNIX-SECONDS as `%Y-%m-%d %H:%M' if ISO-P, else `%b %e %H:%M'."
   (declare (type (signed-byte 62) unix-seconds))
-  ;; Calendar fields come from DECODE-UNIVERSAL-TIME and are formatted
-  ;; generically.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (sec min hour date month year)
-      (decode-universal-time (+ unix-seconds +unix-to-universal+))
-    (declare (ignore sec))
-    (if iso-p
-        (format nil "~4,'0d-~2,'0d-~2,'0d ~2,'0d:~2,'0d" year month date hour
-                min)
-        (format nil "~a ~2d ~2,'0d:~2,'0d"
-                (aref +month-abbrevs+ month) date hour min))))
+  (format-local-time unix-seconds
+                     (if iso-p "%Y-%m-%d %H:%M" "%b %e %H:%M")))
 
-(defun %stat-tty (ut-line)
-  ;; stat results come from sb-posix.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (ut-line)
-    (let* ((space (position #\Space ut-line))
-           (line (if space (subseq ut-line (1+ space)) ut-line))
-           (path (if (and (plusp (length line)) (char= (char line 0) #\/))
-                     line
-                     (concatenate 'string "/dev/" line))))
-      (handler-case
-          (sb-posix:stat path)
-        (sb-posix:syscall-error () nil)))))
+(defvar *fullnames* nil
+  "NIL, or a table of the full names found so far, by user name.")
 
-(defun %canon-host (host)
-  "Attempt forward-verified reverse DNS lookup via sb-bsd-sockets, or return
-NIL."
-  (handler-case
-      (let* ((ent1 (sb-bsd-sockets:get-host-by-name host))
-             (addr1 (sb-bsd-sockets:host-ent-address ent1))
-             (rev (sb-bsd-sockets:get-host-by-address addr1))
-             (name (sb-bsd-sockets:host-ent-name rev))
-             (ent2 (sb-bsd-sockets:get-host-by-name name))
-             (addr2 (sb-bsd-sockets:host-ent-address ent2)))
-        (when (equalp addr1 addr2)
-          name))
-    (error () nil)))
-
-(defun %pad-left-or-full (str width)
-  (declare (type fixnum width))
-  ;; Strings are padded with FORMAT.
+(defun %user-fullname (user)
+  "Return the full name of USER, or NIL if there is no such user."
+  ;; sb-posix returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let ((n (length str)))
-      (if (< n width)
-          (format nil "~va" width str)
-          str))))
-
-(defun %pad-trunc (str width)
-  (declare (type fixnum width))
-  ;; Strings are padded with FORMAT.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let ((n (length str)))
-      (cond ((= n width) str)
-            ((> n width) (subseq str 0 width))
-            (t (format nil "~va" width str))))))
+  (multiple-value-bind (name found)
+      (if *fullnames* (gethash user *fullnames*) (values nil nil))
+    (if found
+        name
+        (let* ((pw (lookup-pwnam user))
+               (fullname (and pw (%gecos-fullname pw))))
+          (when *fullnames*
+            (setf (gethash user *fullnames*) fullname))
+          fullname))))
 
 (defun print-heading (config iso-p)
   (let ((time-width (if iso-p 16 12)))
@@ -159,72 +105,66 @@ NIL."
       (format t " ~a" "Where"))
     (terpri)))
 
+(defun %print-where (config host)
+  "Print the ut_host HOST after a blank."
+  (declare (type string host))
+  ;; The host is a string of any length.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (machine display)
+      (split-host host (pinky-config-do-lookup-p config))
+    (format t " ~a~@[:~a~]" machine display)))
+
 (defun print-short-entry (config entry iso-p)
   ;; Entries are formatted from strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((user (utmp-entry-ut-user entry))
          (line (utmp-entry-ut-line entry))
-         (st (%stat-tty line))
+         (st (utmp-line-status line))
          (mesg (if st
                    (if (plusp (logand (sb-posix:stat-mode st) #o020)) #\Space
                        #\*)
                    #\?))
-         (last-change (if st (sb-posix:stat-atime st) 0)))
-    (write-string (%pad-left-or-full user 8))
+         (last-change (if st (sb-posix:stat-atime st) 0))
+         (host (utmp-entry-ut-host entry)))
+    (format t "~8a" user)
     (when (pinky-config-include-fullname-p config)
-      (let ((pw (lookup-pwnam user)))
-        (if pw
-            (format t " ~a" (%pad-trunc (%gecos-fullname pw) 19))
+      (let ((fullname (%user-fullname user)))
+        (if fullname
+            (format t " ~19a" (subseq fullname 0 (min 19 (length fullname))))
             (format t " ~19@a" "        ???"))))
-    (write-char #\Space)
-    (write-char mesg)
-    (write-string (%pad-left-or-full line 8))
+    (format t " ~c~8a" mesg line)
     (when (pinky-config-include-idle-p config)
       (format t " ~6a" (if (zerop last-change)
-                            "?????"
-                            (idle-string last-change))))
+                           "?????"
+                           (idle-string last-change))))
     (format t " ~a" (time-string (utmp-entry-ut-tv-sec entry) iso-p))
-    (when (and (pinky-config-include-where-p config)
-               (plusp (length (utmp-entry-ut-host entry))))
-      (let* ((raw (utmp-entry-ut-host entry))
-             (colon (position #\: raw))
-             (host-part (if colon (subseq raw 0 colon) raw))
-             (display (when colon (subseq raw (1+ colon))))
-             (host (if (and (plusp (length host-part))
-                            (pinky-config-do-lookup-p config))
-                       (or (%canon-host host-part) host-part)
-                       host-part)))
-        (write-char #\Space)
-        (write-string host)
-        (when display
-          (write-char #\:)
-          (write-string display))))
+    (when (and (pinky-config-include-where-p config) (plusp (length host)))
+      (%print-where config host))
     (terpri)))
 
 (defun %cat-dotfile (header home file)
-  ;; The file is copied through a raw pointer.
+  "If the file FILE of the directory HOME opens, print HEADER and the file."
+  ;; Names and contents are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (file)
-    (let ((path (if (and (plusp (length home))
-                         (char= (char home (1- (length home))) #\/))
-                    (concatenate 'string home file)
-                    (concatenate 'string home "/" file))))
-      (handler-case
-          (with-open-file
-              (in path :direction :input :element-type '(unsigned-byte 8))
-            (write-string header)
-            (finish-output)
-            (let ((buf (make-array 4096 :element-type '(unsigned-byte 8))))
-              (loop for n = (read-sequence buf in)
-                    while (plusp n)
-                    do (sb-posix:write 1 (sb-sys:vector-sap buf) n))))
-        (error () nil)))))
+  (let ((path (concatenate 'string home "/" file)))
+    (handler-case
+        (with-open-file
+            (in (sb-ext:parse-native-namestring path)
+                :external-format (list (name-external-format)
+                                       :replacement #\?))
+          (write-string header)
+          (let ((buffer (make-string 4096)))
+            (loop for n = (read-sequence buffer in)
+                  while (plusp n)
+                  do (write-string buffer *standard-output* :end n))))
+      ;; As pinky, say nothing of a file that cannot be read.
+      ((or file-error stream-error) () nil))))
 
 (defun print-long-entry (config name)
   ;; Entries are formatted from strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((pw (lookup-pwnam name)))
-    (format t "Login name: ~aIn real life: " (%pad-left-or-full name 28))
+    (format t "Login name: ~28aIn real life: " name)
     (unless pw
       (format t " ???~%")
       (return-from print-long-entry nil))
@@ -232,8 +172,7 @@ NIL."
     (let ((dir (sb-posix:passwd-dir pw))
           (shell (sb-posix:passwd-shell pw)))
       (when (pinky-config-include-home-shell-p config)
-        (format t "Directory: ~aShell:  ~a~%"
-                (%pad-left-or-full dir 29) shell))
+        (format t "Directory: ~29aShell:  ~a~%" dir shell))
       (when (pinky-config-include-project-p config)
         (%cat-dotfile "Project: " dir ".project"))
       (when (pinky-config-include-plan-p config)

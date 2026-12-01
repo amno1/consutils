@@ -24,33 +24,40 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defun %print-all (fmt args)
+  "Print FMT as often as it takes ARGS; return the exit status."
+  (declare (type octets fmt)
+           (type simple-vector args))
+  ;; The positions are sums of fixnums.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((start 0))
+    (declare (type fixnum start))
+    (loop
+      (let ((used (print-formatted fmt args start)))
+        (incf start used)
+        (unless (and (> used 0) (< start (length args)))
+          (return))))
+    (when (< start (length args))
+      (diag "warning: ignoring excess arguments, starting with ~a"
+            (quote-arg (the octets (aref args start)))))
+    *exit-status*))
+
 (defun run (format-string arguments)
   "Print FORMAT-STRING with ARGUMENTS (lists of strings) like printf.
-   Returns the exit status."
+Returns the exit status."
   (declare (type string format-string)
            (type list arguments))
-  (setf *exit-status* 0
-        *posixly-correct* (and (sb-ext:posix-getenv "POSIXLY_CORRECT") t)
-        (fill-pointer *out*) 0)
-  (let ((status
-          (catch 'printf-exit
-            (let ((fmt (system-octets format-string))
-                  (args (map 'simple-vector #'system-octets arguments)))
-              (declare (type octets fmt)
-                       (type simple-vector args))
-              (loop
-                (let ((used (print-formatted fmt args)))
-                  (declare (type fixnum used))
-                  (setf args (subseq args used))
-                  (unless (and (> used 0) (> (length args) 0))
-                    (return))))
-              (when (> (length args) 0)
-                (diag "warning: ignoring excess arguments, starting with ~a"
-                      (quote-arg (the octets (aref args 0)))))
-              *exit-status*))))
+  (setf (fill-pointer *out*) 0)
+  (let* ((*exit-status* 0)
+         (*posixly-correct* (and (sb-ext:posix-getenv "POSIXLY_CORRECT") t))
+         (*point* (list nil))
+         (status (catch 'printf-exit
+                   (%print-all (system-octets format-string)
+                               (map 'simple-vector #'system-octets
+                                    arguments)))))
     ;; whatever the reason for stopping, what was printed is written
     (let ((e (flush-output-buffer)))
-      (cond (e (diag "write error: ~a" (strerror e)) 1)
+      (cond (e (diag-errno e "write error") 1)
             (t status)))))
 
 ;;; driver.cl ends here

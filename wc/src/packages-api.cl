@@ -31,6 +31,7 @@
   (:import-from #:consutils.common
    #:cstring
    #:errno
+   #:strerror
    #:cstr
    #:with-cstrings)
   (:shadow #:debug)

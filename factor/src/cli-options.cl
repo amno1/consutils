@@ -66,7 +66,8 @@ Exits 1 on invalid option."
           (with-cli-args (args :long *long-options*
                                :short "h"
                                :prefix *invocation-name*
-                               :exit-code +exit-failure+)
+                               :exit-code +exit-failure+
+                               :diag-long-arg-p t)
             ((#\h :exponents) (setf (factor-config-exponents-p config) t))
             (:debug (setf (factor-config-debug-p config) t))
             (:help (setf (factor-config-action config) :help)

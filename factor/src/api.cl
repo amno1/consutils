@@ -29,24 +29,28 @@
 
 ;;; Precomputed small primes (up to 10007)
 
-(defconstant +small-prime-limit+ 10007)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +small-prime-limit+ 10007)
 
-(defun %build-small-primes (limit)
-  (let ((composite (make-array (1+ limit) :element-type 'bit
-                                          :initial-element 0)))
-    (loop for p from 2 to (isqrt limit)
-          when (zerop (sbit composite p))
-            do (loop for m from (* p p) to limit by p
-                     do (setf (sbit composite m) 1)))
-    (let ((primes (loop for p from 2 to limit
-                        when (zerop (sbit composite p))
-                          collect p)))
-      (make-array (length primes)
-                  :element-type '(unsigned-byte 16)
-                  :initial-contents primes))))
+  (defun %build-small-primes (limit)
+    (declare (type (integer 2 65535) limit))
+    ;; Run while compiling.
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (let ((composite (make-array (1+ limit) :element-type 'bit
+                                            :initial-element 0)))
+      (loop for p from 2 to (isqrt limit)
+            when (zerop (sbit composite p))
+              do (loop for m from (* p p) to limit by p
+                       do (setf (sbit composite m) 1)))
+      (let ((primes (loop for p from 2 to limit
+                          when (zerop (sbit composite p))
+                            collect p)))
+        (make-array (length primes)
+                    :element-type '(unsigned-byte 16)
+                    :initial-contents primes)))))
 
 (declaim (type (simple-array (unsigned-byte 16) (*)) *small-primes*))
-(defparameter *small-primes* (%build-small-primes +small-prime-limit+)
+(defparameter *small-primes* #.(%build-small-primes +small-prime-limit+)
   "Odd and even primes up to +SMALL-PRIME-LIMIT+.")
 
 (declaim (type simple-vector *mr-deterministic-bases*))
@@ -142,18 +146,18 @@ Returns non-negative integer on success, or NIL if invalid."
 (defun %exact-isqrt (n)
   "Return (isqrt N) when N is a perfect square, otherwise NIL."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((sq (isqrt n)))
-    (when (= (* sq sq) n)
-      sq)))
+  ;; A square ends in 0, 1, 4 or 9 in base 16, which most numbers do not.
+  (case (logand n 15)
+    ((0 1 4 9) (let ((sq (isqrt n)))
+                 (when (= (* sq sq) n)
+                   sq)))))
 
 (defun %split-pow2 (k)
   "Return (values odd-part s) such that K = odd-part * 2^s for positive K."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with s = 0
-        while (evenp k)
-        do (setf k (ash k -1))
-           (incf s)
-        finally (return (values k s))))
+  ;; The lowest set bit says how many times 2 divides.
+  (let ((s (1- (integer-length (logand k (- k))))))
+    (values (ash k (- s)) s)))
 
 (defun %jacobi-symbol (a n)
   "Jacobi symbol (A / N) for odd N > 1."
@@ -265,53 +269,79 @@ found."
      alist)
     (t (cons (car alist) (%insert-factor (cdr alist) prime exp)))))
 
-(declaim (inline %pb-step))
-(defun %pb-step (y c n)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (mod (+ (* y y) c) n))
+;; Pollard-Brent over N.  STEP names the function giving the next value after
+;; Y, and ACCUMULATE the one multiplying into Q the difference of X and Y.
+;; Both work modulo N on values of TYPE.
+(defmacro %brent-attempt (n type step accumulate)
+  "Run Brent's cycle search for a factor of N; return one, or NIL."
+  `(let ((y 2) (q 1) (r 1))
+     (declare (type ,type y q)
+              (type (integer 1 #.(ash 1 50)) r))
+     (loop
+       (let ((x y) (ys y) (g 1))
+         ;; Brent compares only past the first R steps of a round.
+         (dotimes (i r)
+           (setf y (,step y)))
+         (loop for k of-type (integer 0 #.(ash 1 50)) from 0 below r by 128
+               do (setf ys y)
+                  (dotimes (j (min 128 (- r k)))
+                    (setf y (,step y)
+                          q (,accumulate q x y)))
+                  (setf g (gcd q ,n))
+               until (> g 1))
+         (setf r (* 2 r))
+         (when (= g ,n)
+           ;; Q had no factor of N in common before this batch, so one of the
+           ;; batch's differences has one and this ends.
+           (loop (setf ys (,step ys)
+                       g (gcd (abs (- x ys)) ,n))
+                 (when (> g 1)
+                   (return))))
+         (when (> g 1)
+           (return (and (< g ,n) g)))))))
 
-(defun %pb-advance (y r c n)
-  "Advance Pollard-Brent state Y by R steps modulo N with constant C."
+(declaim (inline %mulmod))
+(defun %mulmod (a b n)
+  "Return A times B modulo N, for A and B below N, without consing."
+  (declare (type (unsigned-byte 64) a b n))
+  ;; Words out of the full range are boxed where this is not inlined.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (dotimes (i r y)
-    (setf y (%pb-step y c n))))
+  (multiple-value-bind (high low) (sb-bignum:%multiply a b)
+    (nth-value 1 (sb-bignum:%bigfloor high low n))))
 
-(defun %pb-scan-batches (x y q r c n)
-  "Scan up to R steps from Y in batches of 128; return (values g y q ys)."
+(defun %pb-try-word (n c)
+  "%PB-TRY-C where N fits in a word."
+  (declare (type (unsigned-byte 64) n c))
+  ;; The factor is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with m = 128
-        for k from 0 below r by m
-        for ys = y
-        do (dotimes (j (min m (- r k)))
-             (setf y (%pb-step y c n)
-                   q (mod (* q (abs (- x y))) n)))
-           (let ((g (gcd q n)))
-             (when (> g 1)
-               (return (values g y q ys))))
-        finally (return (values 1 y q y))))
+  (flet ((next (y)
+           (declare (type (unsigned-byte 64) y))
+           (let ((square (%mulmod y y n)))
+             (if (>= square (- n c))
+                 (- square (- n c))
+                 (+ square c))))
+         (times-difference (q x y)
+           (declare (type (unsigned-byte 64) q x y))
+           (%mulmod q (if (> x y) (- x y) (- y x)) n)))
+    (declare (inline next times-difference))
+    (%brent-attempt n (unsigned-byte 64) next times-difference)))
 
-(defun %pb-backtrack (x ys c n)
-  "Step YS individually from batch start until (gcd |X - YS| N) > 1."
+(defun %pb-try-big (n c)
+  "%PB-TRY-C for a number of any size."
+  ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop for z = (%pb-step ys c n) then (%pb-step z c n)
-        for g = (gcd (abs (- x z)) n)
-        when (> g 1) return g))
+  (flet ((next (y) (mod (+ (* y y) c) n))
+         ;; The sign of the difference makes none to the gcd.
+         (times-difference (q x y) (mod (* q (- x y)) n)))
+    (%brent-attempt n integer next times-difference)))
 
 (defun %pb-try-c (n c)
   "Run one Pollard-Brent attempt on N with constant C; return factor or NIL."
+  ;; The number is of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with y = (mod 2 n)
-        with q = 1
-        with r = 1
-        for x = y
-        do (setf y (%pb-advance y r c n))
-           (multiple-value-bind (g new-y new-q ys)
-               (%pb-scan-batches x y q r c n)
-             (setf y new-y q new-q r (* r 2))
-             (when (= g n)
-               (setf g (%pb-backtrack x ys c n)))
-             (when (> g 1)
-               (return (when (< g n) g))))))
+  (if (typep n '(unsigned-byte 64))
+      (%pb-try-word n c)
+      (%pb-try-big n c)))
 
 (defun %pollard-brent (n)
   "Find a non-trivial factor of odd composite N > 3."
@@ -340,6 +370,7 @@ factors of N >= 0."
   (when (< n 2)
     (return-from factorize nil))
   (let ((acc nil))
+    ;; The small primes come in order, so each goes at the front.
     (loop for p across *small-primes*
           for e = 0
           while (<= (* p p) n)
@@ -349,7 +380,8 @@ factors of N >= 0."
                 (unless (zerop r) (return))
                 (setf n q)
                 (incf e)))
-            (setf acc (%insert-factor acc p e)))
+            (push (cons p e) acc))
+    (setf acc (nreverse acc))
     (cond
       ((<= n 1) acc)
       ((< n (* +small-prime-limit+ +small-prime-limit+))

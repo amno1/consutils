@@ -40,6 +40,7 @@
 (defun run-cli-main (mode default-name)
   "Run the applet MODE (:base64, :base32 or :basenc) and exit the process."
   (sb-ext:disable-debugger)
+  (consutils.common:close-substitute-descriptor)
   (consutils.common:restore-sigpipe)
   (consutils.common:initialize-program-name default-name)
   (setf *program-name* consutils.common:*program-name*)

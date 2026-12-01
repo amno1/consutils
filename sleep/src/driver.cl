@@ -24,22 +24,27 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun run (config)
-  "Validate all intervals in CONFIG, sum them, and sleep; returns 0 or 1."
+(defun run (intervals)
+  "Validate the strings INTERVALS, sum them and sleep; return 0 or 1."
+  ;; The operands are a list of any length.
+  (declare (type list intervals))
   (let ((seconds 0.0d0)
         (ok t))
     (declare (type double-float seconds))
+    (when (null intervals)
+      (program-usage-failure "missing operand"))
     (sb-int:with-float-traps-masked (:overflow :underflow :invalid
                                                :divide-by-zero :inexact)
-      (dolist (arg (sleep-config-operands config))
+      (dolist (arg intervals)
         (let ((s (parse-duration arg)))
           (if s
+              ;; Rounded up again for every operand, the first too, as GNU does.
               (setf seconds (dtimespec-bound (+ seconds s) 0))
               (progn
                 (diag "invalid time interval ~a" (quote-arg arg))
                 (setf ok nil))))))
     (unless ok
-      (write-try-help *invocation-name*)
+      (write-try-help)
       (return-from run +exit-failure+))
     (let ((err (xnanosleep seconds)))
       (when err

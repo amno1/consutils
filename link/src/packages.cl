@@ -21,26 +21,22 @@
   (:use #:cl #:link.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
    #:define-main
-   #:with-cli-args
+   #:parse-standard-args
+   #:program-usage-failure
    #:quote-arg
    #:quoteaf-arg
    #:print-version-info
-   #:usage-fail
    #:with-help-and-version)
   (:import-from #:link.api
    #:cstr
    #:cstring
    #:with-cstrings
-   #:*invocation-name*
    #:*program-name*
    #:diag-errno)
   (:export
    #:link-file
-   #:link-config
-   #:make-link-config
-   #:link-config-file1
-   #:link-config-file2
    #:parse-cli-args
    #:print-help
    #:print-version

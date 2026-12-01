@@ -29,9 +29,10 @@
   (multiple-value-bind (op err) (scan-arg arg)
     (cond
       ((eq err :invalid)
-       (operand-failure "invalid floating point argument: ~a" (quote-arg arg)))
+       (program-usage-failure "invalid floating point argument: ~a"
+                              (quote-arg arg)))
       ((eq err :nan)
-       (operand-failure "invalid ~a argument: ~a"
+       (program-usage-failure "invalid ~a argument: ~a"
                         (quote-arg "not-a-number")
                         (quote-arg arg)))
       (t op))))
@@ -73,7 +74,7 @@
                 ((null c) (values x one y))
                 (t
                  (when (eql (seq-operand-value y) 0)
-                   (operand-failure "invalid Zero increment value: ~a"
+                   (program-usage-failure "invalid Zero increment value: ~a"
                                     (quote-arg b)))
                  (values x y (%parse-or-die c))))))))))
 
@@ -137,7 +138,8 @@
          (separator (cstr (seq-config-separator config)))
          (fast-p (and (not equal-width)
                       (null format)
-                      (= (length separator) 1))))
+                      (= (length separator) 1)
+                      (< (char-code (char separator 0)) 256))))
     ;; Fast non-negative integer check before scan-arg
     (if (and fast-p (%digit-operands-p ops))
         (%run-digit-fast ops (char separator 0))
