@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("sleep" :error-code +exit-failure+)
+(define-main ("sleep")
   (%setlocale +lc-all+ "")
   (multiple-value-bind (operands terminal)
       (parse-standard-args (rest sb-ext:*posix-argv*))

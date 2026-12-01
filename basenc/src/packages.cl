@@ -24,6 +24,8 @@
   (:use #:cl #:basenc.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
+   #:diag
    #:cstring
    #:cstr
    #:with-cstrings

@@ -19,6 +19,18 @@
 (defpackage #:date.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:+sizeof-timespec+
+   #:+clock-realtime+
+   #:%clock-gettime
+   #:%clock-getres
+   #:%clock-settime
+   #:%gmtime-r
+   #:%mktime
+   #:%timegm
+   #:%nl-langinfo
+   #:with-file-status
+   #:st-mtime-sec
+   #:st-mtime-nsec
    #:write-time-format
    #:+sizeof-stat+
    #:+sizeof-tm+
@@ -41,6 +53,9 @@
    #:+lc-all+
    #:quotef-arg)
   (:export
+   #:*rfc-email-format*
+   #:*rfc-3339-specs*
+   #:*iso-specs*
    #:current-time
    #:time-resolution
    #:set-system-time

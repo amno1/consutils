@@ -160,19 +160,34 @@ NOTINLINE where that code size is not wanted."
 
 ;;; Base16
 
+(defun %make-hex-pairs ()
+  "For every byte, its two hex digits as one little-endian 16-bit word."
+  ;; Run once, while loading.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((table (make-array 256 :element-type '(unsigned-byte 16))))
+    (dotimes (b 256 table)
+      (setf (aref table b)
+            (logior (aref +base16-alphabet-bytes+ (ash b -4))
+                    (ash (aref +base16-alphabet-bytes+ (logand b 15)) 8))))))
+
+(declaim (type (simple-array (unsigned-byte 16) (256)) +hex-pairs+))
+(sb-ext:define-load-time-global +hex-pairs+ (%make-hex-pairs))
+
 (defun encode-base16 (input)
   (declare (type (simple-array (unsigned-byte 8) (*)) input))
+  ;; Digits are stored through a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (length input))
-         (out (make-array (* n 2) :element-type '(unsigned-byte 8))))
-    (dotimes (i n)
-      (let ((b (aref input i)))
-        (setf (aref out (* i 2))
-              (aref +base16-alphabet-bytes+ (ash b -4))
-              (aref out (1+ (* i 2)))
-              (aref +base16-alphabet-bytes+ (logand b #x0F)))))
+         (out (make-array (* n 2) :element-type '(unsigned-byte 8)))
+         (pairs +hex-pairs+))
+    (sb-sys:with-pinned-objects (out)
+      (let ((sap (sb-sys:vector-sap out)))
+        (dotimes (i n)
+          (setf (sb-sys:sap-ref-16 sap (* 2 i))
+                (aref pairs (aref input i))))))
     out))
 
-
+
 ;;; Base2
 
 (defun %make-bit-words (msb-first)

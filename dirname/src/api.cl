@@ -19,13 +19,8 @@
 
 ;;; Commentary:
 
-;;; Pure dirname API:
-;;; - LAST-COMPONENT-START — index where the final path component begins.
-;;; - DIR-LEN              — length of the directory prefix of a path.
-;;; - DIRNAME              — full POSIX operation, pure (no I/O).
-;;;
-;;; None of these append a terminator, quote output, or touch any stream;
-;;; use OUTPUT-DIRNAME / DIRNAME-BATCH for I/O.
+;;; DIRNAME, the whole operation without any I/O; the work is done by DIR-NAME
+;;; of consutils.common.  OUTPUT-DIRNAME and DIRNAME-BATCH write what it gives.
 
 ;;; Code:
 

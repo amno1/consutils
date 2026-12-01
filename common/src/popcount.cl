@@ -1,4 +1,4 @@
-;;; kernels/popcount.cl
+;;; popcount.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,54 +16,52 @@
 
 ;;; Commentary:
 
-;;; LOGCOUNT of a 64-bit word is a full call into a generic assembly
-;;; routine in SBCL; there is no inline POPCNT.  The line-number counting
-;;; kernels do two of them per 64 bytes, so give the compiler a VOP
-;;; that is just the instruction (the same device wordcount uses).  POPCNT
-;;; is on every x86-64 CPU since 2008.  Elsewhere POPCOUNT64 is LOGCOUNT.
+;;; LOGCOUNT of a 64-bit word is a full call into a generic assembly routine
+;;; in SBCL, so FPOPCOUNT is given VOPs that are just the instruction.  POPCNT
+;;; is on every x86-64 CPU since 2008.  Elsewhere FPOPCOUNT is LOGCOUNT.
 
 ;;; Code:
 
-#+x86-64 (in-package "SB-C")
+(in-package :consutils.common)
 
-#+x86-64
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defknown cat.api::fpopcount ((unsigned-byte 64)) (integer 0 64)
-      (flushable movable)
+  (sb-c:defknown fpopcount ((unsigned-byte 64)) (integer 0 64)
+      (sb-c:flushable sb-c:movable)
     :overwrite-fndb-silently t))
 
 #+x86-64 (in-package "SB-VM")
 
 #+x86-64
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (define-vop (cat.api::fpopcount)
+  (define-vop (consutils.common::fpopcount-unboxed)
     (:policy :fast-safe)
-    (:translate cat.api::fpopcount)
+    (:translate consutils.common:fpopcount)
     (:args (x :scs (unsigned-reg)))
     (:arg-types unsigned-num)
     (:results (r :scs (unsigned-reg)))
     (:result-types unsigned-num)
-    (:generator 1
-      (inst popcnt r x))))
+    (:generator 2
+      (inst popcnt r x)))
 
-(in-package :cat.api)
+  (define-vop (consutils.common::fpopcount-boxed)
+    (:policy :fast-safe)
+    (:translate consutils.common:fpopcount)
+    (:args (x :scs (unsigned-reg)))
+    (:arg-types unsigned-num)
+    (:results (r :scs (any-reg)))
+    (:result-types fixnum)
+    (:generator 2
+      (inst popcnt r x)
+      (inst shl r 1))))
+
+(in-package :consutils.common)
 
 (declaim (optimize (speed 3) (safety 1)))
 
 ;; The out-of-line copy, for calls the compiler does not open-code.
-#+x86-64
 (defun fpopcount (x)
-  "The number of one bits in X."
-  ;; Under a debug policy the call below would not become the instruction,
-  ;; and the function would call itself for ever.
-  (declare (type (unsigned-byte 64) x)
-           (optimize (speed 3) (safety 1) (debug 0)))
-  (fpopcount x))
-
-(declaim (inline popcount64))
-(defun popcount64 (x)
+  "Return the number of one bits in X."
   (declare (type (unsigned-byte 64) x))
-  #+x86-64 (fpopcount x)
-  #-x86-64 (logcount x))
+  (logcount x))
 
-;;; kernels/popcount.cl ends here
+;;; popcount.cl ends here

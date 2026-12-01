@@ -24,9 +24,9 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline %cancel))
-(defun %cancel ()
-  "Exit with the status runcon uses for its own failures."
+(defun %need-selinux ()
+  "Complain that there is no SELinux, and fail."
+  (diag "~a may be used only on a SELinux kernel" *program-name*)
   (maybe-exit +exit-canceled+))
 
 (defun %function (name)
@@ -34,8 +34,6 @@
   ;; Addresses are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (selinux-function name)
-      (progn
-        (diag "~a may be used only on a SELinux kernel" *program-name*)
-        (%cancel))))
+      (%need-selinux)))
 
 ;;; common.cl ends here

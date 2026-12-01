@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("pathchk" :error-code +exit-failure+)
+(define-main ("pathchk")
   (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (pathchk-config-action config)

@@ -25,32 +25,11 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun %output-octets (name style)
-  "Return the bytes that print NAME, quoted in STYLE if there is one."
-  (if style
-      (string-bytes (quote-string (system-octets name) style 0 nil
-                                  :escape-space nil))
-      (system-octets name)))
-
-(defun %write-line (octets delimiter out-fd)
-  "Write OCTETS and the byte DELIMITER, if any, to OUT-FD; NIL or an errno."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets)
-           (type (or null (unsigned-byte 8)) delimiter))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (out-octets octets)
-  (when delimiter
-    (out-byte delimiter))
-  (flush-output-buffer out-fd))
-
 (defun run (config &key (out-fd 1))
   "Execute readlink on CONFIG; returns the exit status (0 on success, 1 on
 failure)."
   (let* ((zero (readlink-config-zero config))
-         (quote-output (and (not zero)
-                            (isatty-p out-fd)
-                            (let ((style (default-quoting-style)))
-                              (if (eq style :literal) nil style))))
+         (style (and (not zero) (listing-quoting-style nil out-fd)))
          (delimiter (cond ((readlink-config-no-newline config) nil)
                           (zero 0)
                           (t 10)))
@@ -65,8 +44,11 @@ failure)."
               (read-symlink file))
         (cond
           (val
-           (let ((werr (%write-line (%output-octets val quote-output)
-                                    delimiter out-fd)))
+           (out-name val style)
+           (when delimiter
+             (out-byte delimiter))
+           ;; Line by line, so that errors come in their place.
+           (let ((werr (flush-output-buffer out-fd)))
              (when werr
                (diag-errno werr "write error")
                (return-from run 1))))

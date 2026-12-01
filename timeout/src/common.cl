@@ -27,7 +27,6 @@
 
 (defconstant +exit-timedout+ 124)
 
-(defconstant +clock-realtime+ 0)
 (defconstant +sig-block+ 0)
 (defconstant +sig-unblock+ 1)
 (defconstant +sig-setmask+ 2)

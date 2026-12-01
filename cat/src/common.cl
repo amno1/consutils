@@ -66,43 +66,9 @@
 ;;; raw foreign memory and these bindings move it, just like read(2) and
 ;;; full_write() in cat.c.
 
-(declaim (inline %pread))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("pread" %pread) sb-alien:long
-    (fd sb-alien:int)
-    (buf sb-sys:system-area-pointer)
-    (count sb-alien:unsigned-long)
-    (offset sb-alien:long)))
-
-(declaim (inline %copy-file-range))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("copy_file_range" %copy-file-range)
-      sb-alien:long
-    (fd-in sb-alien:int)
-    (off-in sb-sys:system-area-pointer)
-    (fd-out sb-alien:int)
-    (off-out sb-sys:system-area-pointer)
-    (len sb-alien:unsigned-long)
-    (flags sb-alien:unsigned-int)))
-
-(declaim (inline %posix-fadvise))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("posix_fadvise" %posix-fadvise)
-      sb-alien:int
-    (fd sb-alien:int)
-    (offset sb-alien:long)
-    (len sb-alien:long)
-    (advice sb-alien:int)))
-
 (defconstant +posix-fadv-sequential+ 2)
 
-(defconstant +sc-nprocessors-onln+ 84)
 
-(defun ncpus ()
-  (let ((n (the fixnum (%sysconf +sc-nprocessors-onln+))))
-    (if (< n 1) 1 n)))
-
-
 ;;; Whole-buffer I/O
 
 (defun full-pread (fd sap n offset)

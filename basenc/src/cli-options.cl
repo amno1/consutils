@@ -30,7 +30,7 @@
   "The text of GNU `--help'."
   (let ((name
          (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))))
-    (format stream "Usage: ~a [OPTION]... [FILE]~%" *program-name*)
+    (format stream "Usage: ~a [OPTION]... [FILE]~%" *invocation-name*)
     (format stream "~a~%"
             (ecase mode
               (:base64
@@ -115,18 +115,15 @@
    stream))
 
 
-;;; Errors, worded as GNU's error() and getopt do
-
-(defun fail-with (fmt &rest args)
-  "Print `PROGRAM: message' and exit with status 1."
-  (format *error-output* "~a: " *program-name*)
-  (apply #'format *error-output* fmt args)
-  (terpri *error-output*)
-  (finish-output *error-output*)
-  (sb-ext:exit :code 1 :abort t))
-
-
 ;;; Parser: what getopt_long does, including abbreviated long options
+
+(defun %reject-wrap-size (arg)
+  "Exit, saying that ARG is no wrap size."
+  (declare (type string arg))
+  ;; The argument is quoted into a new string.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (diag "invalid wrap size: ~a" (quote-arg arg))
+  (sb-ext:exit :code 1 :abort t))
 
 (defun %digits-from-p (string start)
   "True if STRING holds only decimal digits, at least one, from START on."
@@ -152,11 +149,11 @@ else.  A negative or malformed number is an error, one too large for a signed
                         (t i))
                       i)))
       (unless (%digits-from-p arg start)
-        (fail-with "invalid wrap size: ~a" (quote-arg arg)))
+        (%reject-wrap-size arg))
       (let ((value (parse-integer arg :start start)))
         (declare (type integer value))
         (when (and negative (not (eql value 0)))
-          (fail-with "invalid wrap size: ~a" (quote-arg arg)))
+          (%reject-wrap-size arg))
         ;; No line gets as long as a fixnum, but a wrap size that large still
         ;; ends the output with a newline.
         (if (typep value '(signed-byte 64))
@@ -181,11 +178,17 @@ else.  A negative or malformed number is an error, one too large for a signed
     ("help" nil :help)
     ("version" nil :version)))
 
+(declaim (type list *single-encoding-options*))
+(defparameter *single-encoding-options*
+  (remove-if (lambda (o) (member (third o) +all-encodings+))
+             +long-options+)
+  "The long options of base64 and base32, which choose no encoding.")
+
 (defun long-options-for (mode)
+  "Return the long options of the program MODE names."
   (if (eq mode :basenc)
       +long-options+
-      (remove-if (lambda (o) (member (third o) +all-encodings+))
-                 +long-options+)))
+      *single-encoding-options*))
 
 (defun parse-cli-args (args mode)
   "Parse ARGS (list after argv[0]) for MODE.  Returns BASENC-CONFIG; at --help

@@ -32,6 +32,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
+(declaim (inline same-inode-p))
 (defun same-inode-p (st1 st2)
   "Return T iff ST1 and ST2 refer to the same device+inode."
   ;; Device and inode numbers are boxed words.
@@ -181,7 +182,6 @@ The working directory is the same afterwards. Use only when getcwd(2) fails."
     (unwind-protect (%walk-to-root)
       (sb-posix:fchdir origin)
       (sb-posix:close origin))))
-
 
 
 ;;; Physical

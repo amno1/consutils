@@ -19,6 +19,7 @@
 (defpackage #:timeout.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:+clock-realtime+
    #:signal-number
    #:sig-to-str
    #:cstring

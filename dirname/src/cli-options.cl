@@ -31,41 +31,30 @@
   (names nil :type list)
   (zero nil :type boolean))
 
-(defvar *program-name* "dirname"
-  "Name shown in usage messages, set from argv[0].")
-
-
 ;;; Help / version
 
 (defun print-help (&optional (stream *standard-output*))
-  (format stream "Usage: ~a [OPTION] NAME...~%" *program-name*)
-  (format stream
-          "Output each NAME with its last non-slash component and trailing ~
-           slashes~%~
-                  removed; if NAME contains no /'s, output '.' (meaning the ~
-           current directory).~%~%~
-                  Mandatory arguments to long options are mandatory for short ~
-           options too.~%~
-                    -z, --zero             end each output line with NUL, not ~
-           newline~%~
-                        --help             display this help and exit~%~
-                        --version          output version information and ~
-           exit~%~%~
-                  Examples:~%~
-                    ~a /usr/bin/          -> \"/usr\"~%~
-                    ~a dir1/str dir2/str  -> \"dir1\" followed by \"dir2\"~%~
-                    ~a stdio.h            -> \".\"
-~%~?"
-          *program-name* *program-name* *program-name*
-          *help-header* '("dirname")))
+  (format stream "Usage: ~a [OPTION] NAME...
+Output each NAME with its last non-slash component and trailing slashes
+removed; if NAME contains no /'s, output '.' (meaning the current directory).
+
+  -z, --zero
+         end each output line with NUL, not newline
+      --help
+         display this help and exit
+      --version
+         output version information and exit
+
+Examples:
+  ~:*~a /usr/bin/          -> \"/usr\"
+  ~:*~a dir1/str dir2/str  -> \"dir1\" followed by \"dir2\"
+  ~:*~a stdio.h            -> \".\"
+~%~?" *invocation-name* *help-header* '("dirname")))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "dirname" "David MacKenzie and Jim Meyering" stream))
 
-(defun print-help-and-quit (format-string &rest args)
-  (apply #'usage-fail *program-name* *program-name* 1 format-string args))
 
-
 ;;; Parser
 ;;;
 ;;; getopt_long(argc, argv, "z", ...) allows options to be intermixed with
@@ -83,20 +72,21 @@
          (names (with-cli-args (argv :long *long-options*
                                      :short "z"
                                      :diag-long-arg-p t
-                                     :prefix *program-name*
-                                     :help-name *program-name*
+                                     :fail #'usage-failure
                                      :key key)
                   ((#\z :zero)
                    (setf (dirname-config-zero config) t))
                   (:help
                    (print-help)
+                   (finish-output)
                    (sb-ext:exit :code 0 :abort t))
                   (:version
                    (print-version)
+                   (finish-output)
                    (sb-ext:exit :code 0 :abort t)))))
     (unless names
-      (print-help-and-quit "missing operand"))
-    (setf (dirname-config-names config) (mapcar #'cstr names))
+      (program-usage-failure "missing operand"))
+    (setf (dirname-config-names config) names)
     config))
 
 ;;; cli-options.cl ends here

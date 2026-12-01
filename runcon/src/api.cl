@@ -50,8 +50,7 @@ failure."
 (defun %require-selinux ()
   "Exit unless SELinux is there."
   (unless (selinux-enabled-p)
-    (diag "~a may be used only on a SELinux kernel" *program-name*)
-    (%cancel)))
+    (%need-selinux)))
 
 (defun %file-context-or-exit (path)
   "Return the context of the file PATH, or exit."
@@ -62,7 +61,7 @@ failure."
     (unless context
       (diag-errno err "failed to get security context of ~a"
                   (quoteaf-arg path))
-      (%cancel))
+      (maybe-exit +exit-canceled+))
     context))
 
 (defun %process-class ()
@@ -77,7 +76,7 @@ failure."
                 "process")))
     (when (zerop class)
       (diag-errno (errno) "failed to compute a new context")
-      (%cancel))
+      (maybe-exit +exit-canceled+))
     class))
 
 (defun %compute-create (base file-context out)
@@ -95,7 +94,7 @@ failure."
                                (* sb-sys:system-area-pointer)))
                  base file-context class out))
       (diag-errno (errno) "failed to compute a new context")
-      (%cancel))))
+      (maybe-exit +exit-canceled+))))
 
 (defun %transition-context (base path)
   "Return the context BASE moves to when it runs the file PATH."
@@ -120,7 +119,7 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
       (multiple-value-bind (current err) (get-current-context)
         (unless current
           (diag-errno err "failed to get current context")
-          (%cancel))
+          (maybe-exit +exit-canceled+))
         (if compute-trans-p
             (%transition-context current cmd-path)
             current))))
@@ -139,7 +138,7 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
       (when (sb-sys:sap= context (null-sap))
         (diag-errno (errno) "failed to create security context: ~a"
                     (quote-arg string))
-        (%cancel))
+        (maybe-exit +exit-canceled+))
       context)))
 
 (defun %set-part (context function-name value label)
@@ -158,7 +157,7 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
                                  sb-alien:c-string))
                    context value))
         (diag-errno (errno) "failed to set new ~a: ~a" label (quote-arg value))
-        (%cancel)))))
+        (maybe-exit +exit-canceled+)))))
 
 (defun %context-string (context)
   "Return CONTEXT written out as a string, or exit."
@@ -174,7 +173,7 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
          context)
         (progn
           (diag-errno (errno) "failed to get context string")
-          (%cancel)))))
+          (maybe-exit +exit-canceled+)))))
 
 (defun %call-with-string (function-name string)
   "Pass STRING to the SELinux function FUNCTION-NAME; return result and errno."
@@ -198,11 +197,11 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
       (%call-with-string "security_check_context" string)
     (when (< result 0)
       (diag-errno err "invalid context: ~a" (quote-arg string))
-      (%cancel)))
+      (maybe-exit +exit-canceled+)))
   (multiple-value-bind (result err) (%call-with-string "setexeccon" string)
     (when (/= result 0)
       (diag-errno err "unable to set security context ~a" (quote-arg string))
-      (%cancel))))
+      (maybe-exit +exit-canceled+))))
 
 (defun %free-context-object (context)
   "Release the context object CONTEXT, if there is one."

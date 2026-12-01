@@ -41,18 +41,6 @@
   (discarded-set-datestr nil :type boolean)
   (posix-operand nil :type (or null string)))
 
-(defparameter *iso-specs*
-  '(("hours"    . "%Y-%m-%dT%H%:z")
-    ("minutes"  . "%Y-%m-%dT%H:%M%:z")
-    ("date"     . "%Y-%m-%d")
-    ("seconds"  . "%Y-%m-%dT%H:%M:%S%:z")
-    ("ns"       . "%Y-%m-%dT%H:%M:%S,%N%:z")))
-
-(defparameter *rfc-3339-specs*
-  '(("date"     . "%Y-%m-%d")
-    ("seconds"  . "%Y-%m-%d %H:%M:%S%:z")
-    ("ns"       . "%Y-%m-%d %H:%M:%S.%N%:z")))
-
 (declaim (type list *long-options*))
 (defparameter *long-options*
   '(("date" :required #\d)
@@ -118,14 +106,11 @@ Mandatory arguments to long options are mandatory for short options too.
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "date" "David MacKenzie" stream))
 
-(defun error-usage (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* 1 control args))
-
 (defun %argmatch-time-spec (value option specs)
   (declare (type list specs))
   (multiple-value-bind (meaning problem) (argmatch value specs)
     (if problem
-        (error-usage "~a" (argmatch-message problem value option
+        (program-usage-failure "~a" (argmatch-message problem value option
                                             (mapcar #'car specs)))
         meaning)))
 
@@ -150,7 +135,7 @@ Mandatory arguments to long options are mandatory for short options too.
     (:resolution
      (setf (date-config-get-resolution config) t))
     (#\R
-     (setf (date-config-format config) "%a, %d %b %Y %H:%M:%S %z"
+     (setf (date-config-format config) *rfc-email-format*
            (date-config-format-in-c-locale config) t))
     (:rfc-3339
      (setf (date-config-format config)
@@ -175,6 +160,7 @@ Mandatory arguments to long options are mandatory for short options too.
            (with-cli-args (args :long *long-options*
                                 :short "d:f:I::r:Rs:u"
                                 :fail #'usage-failure
+                                :diag-long-arg-p t
                                 :key key
                                 :value value)
              ((#\d #\f #\I #\r #\R #\s #\u :debug :resolution :rfc-3339 :help
@@ -186,10 +172,10 @@ Mandatory arguments to long options are mandatory for short options too.
                (if (date-config-reference config) 1 0)
                (if (date-config-get-resolution config) 1 0))))
       (when (> option-specified-date 1)
-        (error-usage
+        (program-usage-failure
          "the options to specify dates for printing are mutually exclusive"))
       (when (and (date-config-set-date config) (plusp option-specified-date))
-        (error-usage
+        (program-usage-failure
          "the options to print and set the time may not be used together"))
       (when (and (date-config-discarded-datestr config)
                  (date-config-debug config))
@@ -199,7 +185,8 @@ Mandatory arguments to long options are mandatory for short options too.
         (diag "only using last of multiple -s options"))
       (when operands
         (when (cdr operands)
-          (error-usage "extra operand ~a" (quote-arg (second operands))))
+          (program-usage-failure "extra operand ~a"
+                                 (quote-arg (second operands))))
         (let ((op (the cstring (first operands))))
           (cond
             ((and (plusp (length op)) (char= (char op 0) #\+))
@@ -208,7 +195,7 @@ Mandatory arguments to long options are mandatory for short options too.
                (sb-ext:exit :code 1 :abort t))
              (setf (date-config-format config) (subseq op 1)))
             ((or (date-config-set-date config) (plusp option-specified-date))
-             (error-usage "the argument ~a lacks a leading '+';~%~
+             (program-usage-failure "the argument ~a lacks a leading '+';~%~
                            when using an option to specify date(s), any ~
                            non-option~%~
                            argument must be a format string beginning with '+'"

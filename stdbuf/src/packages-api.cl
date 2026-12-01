@@ -19,6 +19,7 @@
 (defpackage #:stdbuf.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:split-string
    #:cstring
    #:errno
    #:cstr

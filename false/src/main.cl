@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("false" :error-code +exit-failure+)
+(define-main ("false")
   (run (parse-cli-args (rest sb-ext:*posix-argv*))))
 
 ;;; main.cl ends here

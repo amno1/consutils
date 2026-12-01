@@ -32,7 +32,7 @@
     (cond
       (err (diag-errno err "cannot get niceness") +exit-canceled+)
       (t (setf (fill-pointer *out*) 0)
-         (out-octets (string-bytes (write-to-string n :base 10 :radix nil)))
+         (out-octets (integer-octets n))
          (out-byte 10)
          (let ((werr (flush-output-buffer)))
            (cond (werr (diag-errno werr "write error") +exit-canceled+)

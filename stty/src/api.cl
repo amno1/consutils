@@ -41,6 +41,7 @@
   (bits 0 :type (unsigned-byte 32))
   (mask 0 :type (unsigned-byte 32)))
 
+(declaim (inline %m))
 (defun %m (name type flags bits mask)
   (make-mode-entry :name name :type type :flags flags :bits bits :mask mask))
 
@@ -145,6 +146,7 @@
   (saneval 0 :type (unsigned-byte 8))
   (offset 0 :type fixnum))
 
+(declaim (inline %c))
 (defun %c (name saneval offset)
   (make-control-entry :name name :saneval saneval :offset offset))
 
@@ -169,12 +171,14 @@
    (%c "min"     1          +vmin+)
    (%c "time"    0          +vtime+)))
 
+(declaim (inline mode-info))
 (defun mode-info ()
   "Return the terminal mode descriptor table.
 Exposed as a function so callers use a stable accessor rather than coupling
 directly to *MODE-INFO* (allowing lazy initialization or filtering)."
   *mode-info*)
 
+(declaim (inline control-info))
 (defun control-info ()
   "Return the control character descriptor table.
 Exposed as a function so callers use a stable accessor rather than coupling
@@ -273,6 +277,19 @@ Also accepts \"exta\" and \"extb\".  Returns an integer, or NIL if invalid."
                 (not (and (> dstart start) (= dstart end)))
                 speed)))))))
 
+(defun %hex-start (str start)
+  "Return where the digits of the hex number at START of STR begin, past the +
+and 0x that strtoul allows."
+  (declare (type cstring str)
+           (type fixnum start))
+  (let ((i (if (and (< start (length str)) (char= (char str start) #\+))
+               (1+ start)
+               start)))
+    (if (and (< (1+ i) (length str)) (string-equal "0x" str :start2 i
+                                                          :end2 (+ i 2)))
+        (+ i 2)
+        i)))
+
 (defun %parse-hex-token (str start delim-char limit-val)
   "Parse base-16 token at START followed by DELIM-CHAR, or end of string.
 Returns (values val next-pos) or (values nil nil)."
@@ -280,36 +297,19 @@ Returns (values val next-pos) or (values nil nil)."
   ;; generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (str)
-    (let ((len (length str))
-          (i start))
-      (when (>= i len)
-        (return-from %parse-hex-token (values nil nil)))
-      ;; Match strtoul(s, p, 16) leading whitespace + optional +/0x?  No,
-      ;; stty -g is pure hex digits
-      ;; without spaces, though strtoul accepts leading 0x or +.  Match
-      ;; stty.c strtoul_tcflag_t.
-      (let ((val 0)
-            (digits 0))
-        (when (char= (char str i) #\+) (incf i))
-        (when (and (< (+ i 1) len)
-                   (char= (char str i) #\0)
-                   (case (char str (1+ i)) ((#\x #\X) t)))
-          (incf i 2))
-        (loop while (< i len)
-              for d = (digit-char-p (char str i) 16)
-              while d
-              do (setf val (+ (* val 16) d))
-                 (incf digits)
-                 (incf i))
-        (when (or (zerop digits) (> val limit-val))
-          (return-from %parse-hex-token (values nil nil)))
-        (if delim-char
-            (if (and (< i len) (char= (char str i) delim-char))
-                (values val (1+ i))
-                (values nil nil))
-            (if (= i len)
-                (values val i)
-                (values nil nil)))))))
+    (let* ((len (length str))
+           (from (%hex-start str start))
+           (end (or (position-if-not (lambda (c) (digit-char-p c 16))
+                                     str :start (min from len))
+                    len))
+           (val (and (< from end)
+                     (parse-integer str :start from :end end :radix 16))))
+      (cond ((or (null val) (> val limit-val)) (values nil nil))
+            ((null delim-char)
+             (if (= end len) (values val end) (values nil nil)))
+            ((and (< end len) (char= (char str end) delim-char))
+             (values val (1+ end)))
+            (t (values nil nil))))))
 
 (defun recover-mode (arg mode)
   "Parse -g recoverable hex tuple into MODE.
@@ -671,93 +671,93 @@ Returns T on success, NIL on invalid format."
           (unless fancy
             (setf *current-col* 0))))))
 
+(declaim (inline %end-line))
+(defun %end-line ()
+  "End the line of settings being written."
+  (out-push-byte 10)
+  (setf *current-col* 0))
+
+(defun %print-control-chars (mode changed-only)
+  "Print the control characters of MODE, only those not at their sane value if
+CHANGED-ONLY; return true if any was printed."
+  (declare (type termios-buf mode))
+  (let ((printed nil))
+    (dolist (ci *control-info* printed)
+      (let ((name (control-entry-name ci)))
+        (when (string= name "min")
+          (return printed))
+        (let ((value (tm-cc mode (control-entry-offset ci))))
+          (when (and (string/= name "flush")
+                     (or (not changed-only)
+                         (/= value (control-entry-saneval ci))))
+            (setf printed t)
+            (%wrapf "~a = ~a;" name (%visible-cc value))))))))
+
+(defun %print-flag (mi mode changed-only)
+  "Print the flag MI as MODE has it, if it is to be shown; return true if it
+was.  CHANGED-ONLY shows only what differs from sane."
+  (declare (type mode-entry mi)
+           (type termios-buf mode))
+  (let* ((flags (mode-entry-flags mi))
+         (value (the u32 (%get-flag (mode-entry-type mi) mode)))
+         (mask (if (zerop (mode-entry-mask mi))
+                   (mode-entry-bits mi)
+                   (mode-entry-mask mi)))
+         (on (= (logand value mask) (mode-entry-bits mi)))
+         (differs (if on +sane-unset+ (logior +sane-set+ +rev+))))
+    (when (if changed-only
+              (if on
+                  (logtest flags differs)
+                  (= (logand flags differs) differs))
+              (or on (logtest flags +rev+)))
+      (%wrapf (if on "~a" "-~a") (mode-entry-name mi))
+      t)))
+
+(defun %print-flags (mode changed-only)
+  "Print the flags of MODE, a line or more for each kind, only those that
+differ from sane if CHANGED-ONLY."
+  (declare (type termios-buf mode))
+  (let ((type :control)
+        (printed nil))
+    (dolist (mi *mode-info*)
+      (unless (or (logtest (mode-entry-flags mi) +omit+)
+                  (eq (mode-entry-type mi) :combination))
+        (unless (eq (mode-entry-type mi) type)
+          (when (or printed (not changed-only))
+            (%end-line)
+            (setf printed nil))
+          (setf type (mode-entry-type mi)))
+        (when (%print-flag mi mode changed-only)
+          (setf printed t))))
+    (when (or printed (not changed-only))
+      (%end-line))
+    (setf *current-col* 0)))
+
 (defun %display-changed (mode)
   (declare (type termios-buf mode))
   (%display-speed mode t)
   #+linux (%wrapf "line = ~d;" (tm-line mode))
-  (out-push-byte 10)
-  (setf *current-col* 0)
-  (let ((empty-line t))
-    (dolist (ci *control-info*)
-      (let ((name (control-entry-name ci)))
-        (when (string= name "min") (return))
-        (let ((val (tm-cc mode (control-entry-offset ci))))
-          (when (and (/= val (control-entry-saneval ci))
-                     (string/= name "flush"))
-            (setf empty-line nil)
-            (%wrapf "~a = ~a;" name (%visible-cc val))))))
-    (if (zerop (logand (tm-lflag mode) +icanon+))
-        (%wrapf "min = ~d; time = ~d;~%"
-                (tm-cc mode +vmin+) (tm-cc mode +vtime+))
-        (unless empty-line
-          (out-push-byte 10)))
+  (%end-line)
+  (let ((printed (%print-control-chars mode t)))
+    (cond ((zerop (logand (tm-lflag mode) +icanon+))
+           (%wrapf "min = ~d; time = ~d;~%"
+                   (tm-cc mode +vmin+) (tm-cc mode +vtime+)))
+          (printed (out-push-byte 10)))
     (setf *current-col* 0))
-  (let ((empty-line t)
-        (prev-type :control))
-    (dolist (mi *mode-info*)
-      (let ((flags (mode-entry-flags mi)))
-        (when (and (zerop (logand flags +omit+))
-                   (not (eq (mode-entry-type mi) :combination)))
-          (unless (eq (mode-entry-type mi) prev-type)
-            (unless empty-line
-              (out-push-byte 10)
-              (setf *current-col* 0
-                    empty-line t))
-            (setf prev-type (mode-entry-type mi)))
-          (let* ((bitsp (the u32 (%get-flag (mode-entry-type mi) mode)))
-                 (mask (if (zerop (mode-entry-mask mi))
-                           (mode-entry-bits mi)
-                           (mode-entry-mask mi))))
-            (cond
-              ((= (logand bitsp mask) (mode-entry-bits mi))
-               (when (plusp (logand flags +sane-unset+))
-                 (%wrapf "~a" (mode-entry-name mi))
-                 (setf empty-line nil)))
-              ((= (logand flags (logior +sane-set+ +rev+))
-                  (logior +sane-set+ +rev+))
-               (%wrapf "-~a" (mode-entry-name mi))
-               (setf empty-line nil)))))))
-    (unless empty-line
-      (out-push-byte 10))
-    (setf *current-col* 0)))
+  (%print-flags mode t))
 
 (defun %display-all (mode device-name)
   (declare (type termios-buf mode))
   (%display-speed mode t)
   (%display-window-size t device-name)
   #+linux (%wrapf "line = ~d;" (tm-line mode))
-  (out-push-byte 10)
-  (setf *current-col* 0)
-  (dolist (ci *control-info*)
-    (let ((name (control-entry-name ci)))
-      (when (string= name "min") (return))
-      (when (string/= name "flush")
-        (%wrapf "~a = ~a;" name
-                (%visible-cc (tm-cc mode (control-entry-offset ci)))))))
+  (%end-line)
+  (%print-control-chars mode nil)
   (%wrapf "min = ~d; time = ~d;" (tm-cc mode +vmin+) (tm-cc mode +vtime+))
   (when (/= *current-col* 0)
     (out-push-byte 10))
   (setf *current-col* 0)
-  (let ((prev-type :control))
-    (dolist (mi *mode-info*)
-      (let ((flags (mode-entry-flags mi)))
-        (when (and (zerop (logand flags +omit+))
-                   (not (eq (mode-entry-type mi) :combination)))
-          (unless (eq (mode-entry-type mi) prev-type)
-            (out-push-byte 10)
-            (setf *current-col* 0
-                  prev-type (mode-entry-type mi)))
-          (let* ((bitsp (the u32 (%get-flag (mode-entry-type mi) mode)))
-                 (mask (if (zerop (mode-entry-mask mi))
-                           (mode-entry-bits mi)
-                           (mode-entry-mask mi))))
-            (cond
-              ((= (logand bitsp mask) (mode-entry-bits mi))
-               (%wrapf "~a" (mode-entry-name mi)))
-              ((plusp (logand flags +rev+))
-               (%wrapf "-~a" (mode-entry-name mi))))))))
-    (out-push-byte 10)
-    (setf *current-col* 0)))
+  (%print-flags mode nil))
 
 (defun %display-recoverable (mode)
   (declare (type termios-buf mode))
@@ -789,6 +789,8 @@ Returns T on success, NIL on invalid format."
           :key #'control-entry-name :test #'string=)))
 
 (defun %usage-fail (control &rest args)
+  "Complain, point to --help and fail.  PROGRAM-USAGE-FAILURE would not do: it
+exits even where a library caller asked for a condition."
   (out-flush)
   (apply #'diag control args)
   (write-try-help *invocation-name*)

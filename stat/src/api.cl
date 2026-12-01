@@ -481,7 +481,7 @@ SPECIAL     is its letter when execute permission is set as well."
                (setf (car *decimal-point*) (cstr (decimal-point)))))))
 
 (defun %resolve-quoting-style ()
-  "The quoting style QUOTING_STYLE asks for, shell-escape by default."
+  "The quoting style, shell-escape by default."
   (or *active-quoting-style*
       (setf *active-quoting-style* (default-quoting-style))))
 
@@ -508,6 +508,7 @@ SPECIAL     is its letter when execute permission is set as well."
                         (list (cons device directory))))))
     (error () nil)))
 
+(declaim (inline %mounts))
 (defun %mounts ()
   "The entries of /proc/mounts, read once per run."
   (cond ((null *mounts*) (%read-mounts))
@@ -789,6 +790,7 @@ INT-LEN   is the number of bytes the whole seconds took."
             (when (plusp precision)
               (%emit-fraction dp frac precision width int-len))))))))
 
+(declaim (inline %read-symlink))
 (defun %read-symlink (filename size-hint)
   "Return the target of the link FILENAME, or NIL and the errno."
   ;; The size of the file is any unsigned long.
@@ -1027,15 +1029,14 @@ Returns the index of its last character and whether it failed."
                      (%print-stat-spec prefix mod fch filename data
                                        follow-links-p))))))))
 
-;; TODO: do we really need this? cl:format can already print octal, hex, dec ...
+(declaim (inline %digit-value-at))
 (defun %digit-value-at (format i radix)
   "Return the value of the digit of RADIX at I of FORMAT, or NIL."
   (declare (type cstring format)
            (type fixnum i)
            (type (member 8 16) radix))
   (and (< i (length format))
-       (let ((code (char-code (char format i))))
-         (if (= radix 8) (%octalp code) (%hexp code)))))
+       (digit-char-p (char format i) radix)))
 
 (defun %print-numeric-escape (format start radix max-digits)
   "Output the byte written in RADIX at START of FORMAT.
@@ -1141,6 +1142,7 @@ Exits 1 on invalid directive (flushing output emitted before the directive)."
       (format out "Context: %C~%"))
     (format out "Access: %x~%Modify: %y~%Change: %z~% Birth: %w~%")))
 
+(declaim (inline default-format))
 (defun default-format (fs-p terse-p device-p)
   (cond (fs-p (%default-fs-format terse-p))
         (terse-p (%default-terse-format))

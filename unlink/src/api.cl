@@ -32,6 +32,7 @@
 (defconstant +unlink-success+ 0)
 (defconstant +unlink-failure+ 1)
 
+(declaim (inline unlink-file))
 (defun unlink-file (path)
   "Call the unlink system function on PATH.
    Returns T on success, or signals SB-POSIX:SYSCALL-ERROR."

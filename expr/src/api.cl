@@ -171,13 +171,6 @@ or 0."
                          (system-octets str)))
         0)))
 
-;; TODO: another version of octets-to-string or string-to-octets?
-(defun %octets-text (octets start end)
-  "Return the string of the bytes of OCTETS from START to END."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets)
-           (type fixnum start end))
-  (system-string (subseq octets start end) (- end start)))
-
 (defun mbs-logical-substr (str pos len)
   "Extract substring of STR starting at 1-based POS for LEN logical chars."
   ;; POS and LEN are integers of any size.
@@ -202,7 +195,7 @@ or 0."
                       octets)
           (if (< index pos)
               ""
-              (%octets-text octets start end))))))
+              (system-string octets end start))))))
 
 (defun mbs-offset-to-chars (str ofs)
   "Count logical characters in STR within the first OFS bytes."
@@ -272,7 +265,7 @@ or 0."
     (make-str-value (if (minusp e1)
                         ""
                         ;; The offsets count bytes.
-                        (%octets-text (system-octets s) s1 e1)))))
+                        (system-string (system-octets s) e1 s1)))))
 
 (defun %free-regex-state (buf-sap regs-sap compiled)
   "Free glibc re_registers arrays and compiled pattern buffer if initialized."

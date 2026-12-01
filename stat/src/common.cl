@@ -25,7 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
 (defconstant +at-no-automount+ #x800)
 (defconstant +at-empty-path+ #x1000)
 (defconstant +at-statx-force-sync+ #x2000)

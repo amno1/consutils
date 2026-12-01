@@ -26,8 +26,12 @@
    #:with-cstrings
    #:strerror
    #:quote-arg
-   #:with-c-argv
-   #:%execvp
+   #:exec-command
+   #:split-string
+   #:c-isspace-p
+   #:%setgroups
+   #:%canonicalize-file-name
+   #:*invocation-name*
    #:*program-name*
    #:diag
    #:diag-errno

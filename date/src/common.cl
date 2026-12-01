@@ -16,9 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (clock_gettime, clock_getres, clock_settime, stat,
-;;; localtime_r, gmtime_r, mktime, timegm, tzset, strftime, setlocale,
-;;; nl_langinfo, write), output helpers, and diagnostics for date.
+;;; Constants and the named output formats.
 
 ;;; Code:
 
@@ -26,48 +24,23 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "date"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(defconstant +clock-realtime+ 0)
 (defconstant +nl-date-fmt+ #x2006c)
 
-(defconstant +sizeof-timespec+ 16)
+(defparameter *iso-specs*
+  '(("hours"    . "%Y-%m-%dT%H%:z")
+    ("minutes"  . "%Y-%m-%dT%H:%M%:z")
+    ("date"     . "%Y-%m-%d")
+    ("seconds"  . "%Y-%m-%dT%H:%M:%S%:z")
+    ("ns"       . "%Y-%m-%dT%H:%M:%S,%N%:z"))
+  "The formats of --iso-8601.")
 
-(declaim (inline %clock-gettime))
-(sb-alien:define-alien-routine ("clock_gettime" %clock-gettime) sb-alien:int
-  (clk-id sb-alien:int)
-  (tp sb-sys:system-area-pointer))
+(defparameter *rfc-3339-specs*
+  '(("date"     . "%Y-%m-%d")
+    ("seconds"  . "%Y-%m-%d %H:%M:%S%:z")
+    ("ns"       . "%Y-%m-%d %H:%M:%S.%N%:z"))
+  "The formats of --rfc-3339.")
 
-(declaim (inline %clock-getres))
-(sb-alien:define-alien-routine ("clock_getres" %clock-getres) sb-alien:int
-  (clk-id sb-alien:int)
-  (res sb-sys:system-area-pointer))
-
-(declaim (inline %clock-settime))
-(sb-alien:define-alien-routine ("clock_settime" %clock-settime) sb-alien:int
-  (clk-id sb-alien:int)
-  (tp sb-sys:system-area-pointer))
-
-(declaim (inline %gmtime-r))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("gmtime_r" %gmtime-r)
-      sb-sys:system-area-pointer
-    (timep sb-sys:system-area-pointer)
-    (result sb-sys:system-area-pointer)))
-
-(declaim (inline %mktime))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("mktime" %mktime) sb-alien:long
-    (tm sb-sys:system-area-pointer)))
-
-(declaim (inline %timegm))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("timegm" %timegm) sb-alien:long
-    (tm sb-sys:system-area-pointer)))
-
-(declaim (inline %nl-langinfo))
-(sb-alien:define-alien-routine ("nl_langinfo" %nl-langinfo) sb-alien:c-string
-  (item sb-alien:int))
+(defparameter *rfc-email-format* "%a, %d %b %Y %H:%M:%S %z"
+  "The format of --rfc-email.")
 
 ;;; common.cl ends here

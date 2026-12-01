@@ -24,13 +24,6 @@
 (in-package :uname)
 
 (declaim (optimize (speed 3) (safety 1)))
-;; TODO: do we need this detect-mode? Isn't it the same as initialize-program-name?
-(defun detect-mode (argv0)
-  (declare (type (or null string) argv0))
-  (let ((base (if (and argv0 (plusp (length argv0)))
-                  (program-basename argv0)
-                  "uname")))
-    (if (string= base "arch") :arch :uname)))
 
 (defun %output (config)
   "Print what CONFIG asks for; return the exit status."
@@ -43,7 +36,7 @@
   0)
 
 (define-main ("uname")
-  (let* ((mode (detect-mode *invocation-name*))
+  (let* ((mode (if (equal *program-name* "arch") :arch :uname))
          (config (parse-cli-args (rest sb-ext:*posix-argv*) :mode mode)))
     (case (uname-config-action config)
       (:help    (print-help :mode mode) 0)

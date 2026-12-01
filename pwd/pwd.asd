@@ -27,7 +27,7 @@
                 :serial t
                 :components ((src "packages-api")
                              (src "api")
-                             (src "pwd-driver")))))
+                             (src "driver")))))
 
 (defsystem :pwd
   :description "Pwd program"

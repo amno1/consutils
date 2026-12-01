@@ -123,27 +123,6 @@ Exit status:
 Assaf Gordon"
                       stream))
 
-;; TODO: don't we already have something similar elsewhere?
-(declaim (inline error-usage))
-(defun error-usage (control &rest args)
-  (apply #'usage-fail *program-name* *invocation-name* +exit-canceled+ control
-         args))
-
-;; TODO: don't we have some similar split string function elsewhere?
-(defun %split-commas (str)
-  (with-cstrings (str)
-    (let ((res nil)
-          (len (length str))
-          (i 0))
-      (loop while (< i len)
-            do (loop while (and (< i len) (char= (char str i) #\,)) do (incf i))
-               (when (< i len)
-                 (let ((end (position #\, str :start i)))
-                   (if end
-                       (progn (push (subseq str i end) res) (setf i end))
-                       (progn (push (subseq str i) res) (setf i len))))))
-      (nreverse res))))
-
 (defun %parse-signal-action (config arg default-p)
   (declare (type (or null string) arg))
   (let ((modes (env-config-signal-modes config)))
@@ -152,10 +131,10 @@ Assaf Gordon"
         (loop for i from 1 to +signum-bound+
               do (setf (aref modes i)
                        (if default-p :default-noerr :ignore-noerr)))
-        (dolist (tok (%split-commas arg))
+        (dolist (tok (split-string arg #\,))
           (let ((sig (parse-signal-spec tok)))
             (unless sig
-              (error-usage "~a: invalid signal" (quote-arg tok)))
+              (program-usage-failure "~a: invalid signal" (quote-arg tok)))
             (setf (aref modes sig) (if default-p :default :ignore)))))))
 
 (defun %check-blockable (sig)
@@ -187,10 +166,10 @@ Assaf Gordon"
        (fill uset nil)))
     (setf (env-config-sig-mask-changed config) t)
     (when arg
-      (dolist (tok (%split-commas arg))
+      (dolist (tok (split-string arg #\,))
         (let ((sig (parse-signal-spec tok)))
           (unless sig
-            (error-usage "~a: invalid signal" (quote-arg tok)))
+            (program-usage-failure "~a: invalid signal" (quote-arg tok)))
           (when block-p
             (%check-blockable sig))
           (if block-p

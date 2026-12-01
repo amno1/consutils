@@ -22,9 +22,3 @@ steps of `INCREMENT`, supporting arbitrary-precision integer ranges (`inf` and
 make
 sh tests/test-gnu.sh ../bin/seq
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc FFI for
-`setlocale`, `localeconv`, `snprintf`, `write`, diagnostics, quoting), `api.cl`
-(operand scanning, fast arbitrary-precision integer emitter `seq-fast`, exact
-rational / fixed-point / `snprintf` sequence printing), `cli-options.cl`,
-`driver.cl`, `main.cl`.

@@ -78,6 +78,7 @@ Exit status:
            (with-cli-args (args :long *long-options* :stop-at-operand t
                                 :prefix *invocation-name*
                                 :exit-code +exit-canceled+
+                                :diag-long-arg-p t
                                 :value value)
              (:groups (setf (chroot-config-groups config) value))
              (:userspec

@@ -85,4 +85,18 @@
     (sb-ext:define-load-time-global +b64url-lookup+
       (bytes->u8.64 (lambda (i) (aref +base64url-alphabet-bytes+ i))))))
 
+#+avx512vbmi
+(declaim (inline low-bits-mask))
+
+#+avx512vbmi
+(defun low-bits-mask (k)
+  "A mask with the K lowest of 64 bits set."
+  (declare (type (integer 0 64) k)
+           (optimize (speed 3) (safety 1))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (avx512bw:m8.64
+   (if (= k 64)
+       #xffffffffffffffff
+       (the (unsigned-byte 64) (1- (the (unsigned-byte 64) (ash 1 k)))))))
+
 ;;; kernels/common.cl ends here

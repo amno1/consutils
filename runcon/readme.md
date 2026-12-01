@@ -20,8 +20,3 @@ Tested by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/runcon
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (`execv`/`execvp`,
-`dlopen`/`dlsym`, diagnostics, quoting), `api.cl` (optional runtime `libselinux.so.1`
-loading with non-SELinux `ENOTSUP` / `is_selinux_enabled() == 0` parity, context
-computation and `execv`/`execvp`), `cli-options.cl`, `driver.cl`, `main.cl`.

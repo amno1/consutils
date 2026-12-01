@@ -28,43 +28,61 @@
 
 (defun %show-date-line
     (format use-c-locale sec nsec tzstring debug &optional (out-fd 1))
+  "Print the time (SEC, NSEC) as FORMAT says."
   (when debug
     (diag "output format: ~a" (quote-arg format)))
-  (let* ((text (or (format-date format sec nsec tzstring use-c-locale) ""))
-         (werr (write-all out-fd (system-octets (format nil "~a~%" text)))))
-    (when werr
-      (diag-errno werr "write error")
-      (sb-ext:exit :code 1 :abort t))
+  (let ((text (or (format-date format sec nsec tzstring use-c-locale) "")))
+    (out-octets (system-octets text))
+    (out-byte 10)
+    (let ((werr (flush-output-buffer out-fd)))
+      (when werr
+        (diag-errno werr "write error")
+        (maybe-exit 1)))
     t))
 
+(defun %open-date-file (filename)
+  "Return a stream of the lines of FILENAME, or diagnose and return NIL."
+  (declare (type string filename))
+  ;; The descriptor and the errno are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case
+      (let ((fd (sb-posix:open filename sb-posix:o-rdonly)))
+        (cond ((sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:fstat fd)))
+               (sb-posix:close fd)
+               (diag-errno sb-posix:eisdir "~a: read error"
+                           (quotef-arg filename))
+               nil)
+              (t (sb-sys:make-fd-stream
+                  fd :input t :auto-close nil
+                     :external-format (name-external-format)))))
+    (sb-posix:syscall-error (e)
+      (diag-errno (sb-posix:syscall-errno e) "~a" (quotef-arg filename))
+      nil)))
+
+(defun %convert-lines (stream format use-c-locale tzstring debug)
+  "Print the date each line of STREAM describes; return false if one was none."
+  (let ((ok t))
+    (loop for line = (read-line stream nil nil)
+          while line
+          do (multiple-value-bind (sec nsec valid)
+                 (parse-datetime line tzstring)
+               (if valid
+                   (%show-date-line format use-c-locale sec nsec tzstring debug)
+                   (progn (diag "invalid date ~a" (quote-arg line))
+                          (setf ok nil)))))
+    ok))
+
 (defun %batch-convert (filename format use-c-locale tzstring debug)
+  "Convert the lines of the file FILENAME, or standard input if \"-\"; return
+true if all of it could be done."
   (with-cstrings (filename)
-    (let ((in-stdin (string= filename "-"))
-          (ok t))
-      (let ((stream (if in-stdin
-                        *standard-input*
-                        (handler-case
-                            (open filename
-                                  :direction :input
-                                  :external-format (name-external-format))
-                          (error ()
-                            (diag-errno sb-posix:enoent "~a"
-                                        (quotef-arg filename))
-                            (sb-ext:exit :code 1 :abort t))))))
-        (unwind-protect
-             (loop for line = (read-line stream nil nil)
-                   while line
-                   do (multiple-value-bind (sec nsec valid)
-                          (parse-datetime line tzstring)
-                        (if valid
-                            (%show-date-line format use-c-locale sec nsec
-                                             tzstring debug)
-                            (progn
-                              (diag "invalid date ~a" (quote-arg line))
-                              (setf ok nil)))))
-          (unless in-stdin
-            (ignore-errors (close stream)))))
-      ok)))
+    (if (string= filename "-")
+        (%convert-lines *standard-input* format use-c-locale tzstring debug)
+        (let ((stream (%open-date-file filename)))
+          (and stream
+               (unwind-protect
+                    (%convert-lines stream format use-c-locale tzstring debug)
+                 (sb-posix:close (sb-sys:fd-stream-fd stream))))))))
 
 (defun run (config &key (out-fd 1))
   "Execute date according to CONFIG; returns exit status."

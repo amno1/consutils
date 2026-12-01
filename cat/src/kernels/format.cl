@@ -96,26 +96,39 @@
           do (setf e (logior e (ash b shift))))
     e))
 
+(defun %escape-entry (b vmode tabs)
+  "Return the table entry of the byte B under -v if VMODE and -T if TABS."
+  (declare (type (unsigned-byte 8) b))
+  (cond
+    ((= b 9) (if tabs (%emit-entry 94 73) 0))
+    ((or (not vmode) (= b 10) (<= 32 b 126)) 0)
+    ((< b 32) (%emit-entry 94 (+ b 64)))
+    ((= b 127) (%emit-entry 94 63))
+    ((< b 160) (%emit-entry 77 45 94 (+ (- b 128) 64)))
+    ((< b 255) (%emit-entry 77 45 (- b 128)))
+    (t (%emit-entry 77 45 94 63))))
+
+(defun %make-escape-tables ()
+  "Return the tables of the four ways -v and -T combine."
+  ;; Run once, while loading.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((tables (make-array 1024 :element-type '(unsigned-byte 64))))
+    (dotimes (i 1024 tables)
+      (setf (aref tables i)
+            (%escape-entry (logand i 255) (logbitp 9 i) (logbitp 8 i))))))
+
+(declaim (type (simple-array (unsigned-byte 64) (1024)) +escape-tables+))
+(sb-ext:define-load-time-global +escape-tables+ (%make-escape-tables))
+
 (defun %fill-tables (fmt)
+  "Copy into FMT the table that its options ask for."
+  ;; The table is raw memory.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((etab (fmt-etab fmt))
-        (vmode (fmt-vmode fmt))
-        (tabs (fmt-tabs fmt)))
+        (tables +escape-tables+)
+        (start (+ (if (fmt-vmode fmt) 512 0) (if (fmt-tabs fmt) 256 0))))
     (dotimes (b 256)
-      (let ((entry nil))
-        (cond
-          (vmode
-           (setf entry
-                 (cond ((= b 10) nil)
-                       ((= b 9) (and tabs (%emit-entry 94 73)))
-                       ((< b 32) (%emit-entry 94 (+ b 64)))
-                       ((< b 127) nil)
-                       ((= b 127) (%emit-entry 94 63))
-                       ((< b 160) (%emit-entry 77 45 94 (+ (- b 128) 64)))
-                       ((< b 255) (%emit-entry 77 45 (- b 128)))
-                       (t (%emit-entry 77 45 94 63)))))
-          (tabs
-           (when (= b 9) (setf entry (%emit-entry 94 73)))))
-        (setf (sb-sys:sap-ref-64 etab (* 8 b)) (or entry 0))))))
+      (setf (sb-sys:sap-ref-64 etab (* 8 b)) (aref tables (+ start b))))))
 
 (defun %allocate-fmt (fmt)
   "Give FMT its own counter, table and output buffer.  If one cannot be had,
@@ -580,9 +593,9 @@ release what FMT holds."
            (the fixnum
                 (+ (if nonblank
                        0
-                       (popcount64 (logandc2 (logand m p1)
+                       (fpopcount (logandc2 (logand m p1)
                                              (if squeeze p2 0))))
-                   (popcount64 (logandc2 (logand p1 ,valid) m)))))
+                   (fpopcount (logandc2 (logand p1 ,valid) m)))))
      (setf prev2 (if (>= ,vn 2)
                      (ldb (byte 1 0) (ash m (- 2 ,vn)))
                      prev1)

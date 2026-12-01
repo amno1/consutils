@@ -92,16 +92,11 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "timeout" "Padraig Brady" stream))
 
-;; TODO: why do we need this? Why are we "trying" help???
-(declaim (inline %try-help))
-(defun %try-help ()
-  (try-help-and-exit +exit-canceled+))
-
 (defun %parse-duration-or-fail (str)
   (let ((d (parse-duration str)))
     (unless d
       (diag "invalid time interval ~a" (quote-arg str))
-      (%try-help))
+      (try-help-and-exit +exit-canceled+))
     d))
 
 (defun parse-cli-args (args)
@@ -127,7 +122,7 @@ Exit status:
                                                         value)))
              ((#\s :signal)
               (let ((sig (operand-to-sig value)))
-                (unless sig (%try-help))
+                (unless sig (try-help-and-exit +exit-canceled+))
                 (setf (timeout-config-term-signal config) sig)))
              (:help
               (setf (timeout-config-action config) :help)
@@ -136,7 +131,7 @@ Exit status:
               (setf (timeout-config-action config) :version)
               (return-from parse-cli-args config)))))
     (when (< (length rest-args) 2)
-      (%try-help))
+      (try-help-and-exit +exit-canceled+))
     (setf (timeout-config-duration config) (%parse-duration-or-fail
                                             (first rest-args))
           (timeout-config-command config) (rest rest-args))

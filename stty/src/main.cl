@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("stty" :error-code +exit-failure+)
+(define-main ("stty")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (ecase (stty-config-action config)
       (:help

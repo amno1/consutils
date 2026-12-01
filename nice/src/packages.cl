@@ -27,7 +27,7 @@
    #:print-version-info
    #:*invocation-name*
    #:program-usage-failure
-   #:string-bytes
+   #:integer-octets
    #:*out*
    #:out-byte
    #:out-octets

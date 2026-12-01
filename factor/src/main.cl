@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("factor" :error-code +exit-failure+)
+(define-main ("factor")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (factor-config-action config)
       (run config))))

@@ -119,7 +119,7 @@ are below NDIGITS."
          (type (simple-array (unsigned-byte 8) (256)) +from-gmp-digits+))
 
 (sb-ext:define-load-time-global +gmp-digits+
-    (alphabet-bytes
+    (string-bytes
      "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv"))
 
 ;; Run once, while loading.
@@ -191,7 +191,8 @@ them are 0, and more follow."
           do (setf (aref text (- i ones)) (aref +gmp-digits+ (aref digits i))))
     (with-mpz (z)
       (sb-sys:with-pinned-objects (text)
-        (%mpz-set-str z (sb-sys:vector-sap text) 58))
+        (unless (zerop (%mpz-set-str z (sb-sys:vector-sap text) 58))
+          (error 'invalid-input)))
       (let* ((size (ceiling (%mpz-digits z 2) 8))
              (bytes (make-array (+ ones size) :element-type '(unsigned-byte 8)
                                               :initial-element 0)))

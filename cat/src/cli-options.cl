@@ -99,8 +99,8 @@ Richard M. Stallman"
                                           #\Page)))
                    (typep n 'fixnum)
                    (<= min n max))
-        (usage-failure "invalid argument '~a' for '--~a' (expected ~d to ~d)"
-                       string option min max))
+        (usage-failure "invalid argument ~a for '--~a' (expected ~d to ~d)"
+                       (quote-arg string) option min max))
       n)))
 
 (defun %apply-option (config key value)
@@ -127,10 +127,9 @@ Richard M. Stallman"
                  ((string-equal value "avx2") :avx2)
                  ((string-equal value "avx512") :avx512)
                  (t (usage-failure
-                     "invalid argument '~a' for '--implementation'~%~
-                                    Valid arguments are: auto, generic, avx2, ~
-                      avx512"
-                     value)))))
+                     "invalid argument ~a for '--implementation'~%~
+                      Valid arguments are: auto, generic, avx2, avx512"
+                     (quote-arg value))))))
     (:threads
      (setf (cat-config-threads config)
            (%parse-integer-option "threads" value 1 +max-threads+)))
@@ -146,7 +145,8 @@ Richard M. Stallman"
   (let ((config (make-cat-config)))
     (setf (cat-config-files config)
           (with-cli-args (args :long *long-options* :short *short-options*
-                               :fail #'usage-failure :key key :value value)
+                               :fail #'usage-failure :key key :value value
+                               :diag-long-arg-p t)
             ((#\A #\b #\e #\E #\n #\s #\t #\T #\u #\v
               :implementation :threads :chunk-size)
              (%apply-option config key value))

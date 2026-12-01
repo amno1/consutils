@@ -21,9 +21,8 @@
   (:use #:cl #:readlink.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:string-bytes
-   #:system-octets
-   #:default-quoting-style
+   #:out-name
+   #:listing-quoting-style
    #:define-main
    #:with-cli-args
    #:print-version-info
@@ -31,11 +30,8 @@
    #:program-usage-failure
    #:diag-errno
    #:out-byte
-   #:out-octets
    #:flush-output-buffer
    #:*out*)
-  (:import-from #:consutils.terminal
-   #:isatty-p)
   (:import-from #:readlink.api
    #:cstr
    #:cstring

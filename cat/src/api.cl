@@ -32,18 +32,16 @@
   "True when this binary has the AVX-512 kernels and the CPU it is
    running on can execute them (checked at run time, so a binary built
    on one machine still starts on another)."
-  ;; The SIMD probe functions are looked up by name at run time.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (and (not (sb-ext:posix-getenv "CAT_NO_SIMD"))
-       (funcall (intern "AVX512F-SUPPORTED-P" "SB-SIMD-INTERNALS"))
-       (funcall (intern "AVX512BW-SUPPORTED-P" "SB-SIMD-INTERNALS"))))
+       (sb-simd-internals:avx512f-supported-p)
+       (sb-simd-internals:avx512bw-supported-p)
+       t))
 
 #+avx2
 (defun avx2-usable-p ()
-  ;; The SIMD probe functions are looked up by name at run time.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (and (not (sb-ext:posix-getenv "CAT_NO_SIMD"))
-       (funcall (intern "AVX2-SUPPORTED-P" "SB-SIMD-INTERNALS"))))
+       (sb-simd-internals:avx2-supported-p)
+       t))
 
 (defun available-implementations ()
   "Kernels this binary has and this CPU can run, the slowest first."
@@ -117,11 +115,11 @@ IN is a foreign buffer of BLOCK-SIZE bytes."
     (incf (sink-length sink))))
 
 (defun %sink-result (sink)
-  "Return the bytes collected in SINK."
+  "Return the bytes collected in SINK, which is not to be used afterwards."
   (declare (type sink sink))
-  (if (= (sink-length sink) (length (sink-octets sink)))
-      (sink-octets sink)
-      (subseq (sink-octets sink) 0 (sink-length sink))))
+  ;; The new length is a boxed word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-kernel:%shrink-vector (sink-octets sink) (sink-length sink)))
 
 (defun %format-with-config (config src bsize implementation newlines line)
   "Format SRC in blocks of BSIZE as CONFIG says, starting from the state

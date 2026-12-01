@@ -22,8 +22,12 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
-   #:usage-fail
-   #:write-names
+   #:program-usage-failure
+   #:usage-failure
+   #:*invocation-name*
+   #:write-name-lines
+   #:listing-quoting-style
+   #:quote-arg
    #:with-cli-args
    #:print-version-info)
   (:import-from #:basename.api

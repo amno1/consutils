@@ -105,26 +105,6 @@
   (apply #'diag-errno errno control args)
   (setf (walk-state-ok state) nil))
 
-(defun %out-text (string)
-  "Add the bytes of STRING to the output buffer."
-  (declare (type string string))
-  ;; The string is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (every (lambda (c) (< (char-code c) 128)) string)
-      (loop for c across string
-            do (out-byte (char-code c)))
-      (out-octets (system-octets string))))
-
-(defun %out-path (path style)
-  "Add PATH to the output buffer, quoted as STYLE says if there is one."
-  (declare (type string path))
-  ;; Quoting gives back a string of bytes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if style
-      (out-octets (string-bytes (quote-string (system-octets path) style 0 nil
-                                              :escape-space nil)))
-      (%out-text path)))
-
 (defun %emit-line (state dui path style)
   "Print the line for PATH with the totals DUI, quoted as STYLE says."
   (declare (type walk-state state)
@@ -133,18 +113,18 @@
   ;; Sizes and times are boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((config (walk-state-config state)))
-    (%out-text (human-readable (if (du-config-inodes config)
+    (out-name (human-readable (if (du-config-inodes config)
                                    (duinfo-inodes dui)
                                    (duinfo-size dui))
                                (du-config-human-opts config)
                                (du-config-block-size config)))
     (out-byte 9)
     (when (du-config-show-time config)
-      (%out-text (%format-local-time (du-config-time-format config)
+      (out-name (%format-local-time (du-config-time-format config)
                                      (duinfo-tmax-sec dui)
                                      (duinfo-tmax-nsec dui)))
       (out-byte 9))
-    (%out-path path style)
+    (out-name path style)
     (out-byte (if (du-config-null-terminate config) 0 10))
     (when (or (walk-state-line-buffered state)
               (>= (length *out*) +out-limit+))
@@ -578,9 +558,7 @@ start of one.  Returns INDEX plus the number of names."
   "Return how to quote names, if they go to a terminal on OUT-FD."
   (and (not *out-stream*)
        (not (du-config-null-terminate config))
-       (= (%isatty out-fd) 1)
-       (let ((style (default-quoting-style)))
-         (if (eq style :literal) nil style))))
+       (listing-quoting-style nil out-fd)))
 
 (defun %new-state (config out-fd)
   "Return the state with which to walk as CONFIG says, printing to OUT-FD."

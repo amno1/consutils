@@ -53,13 +53,13 @@ Returns NIL on success or errno on clock failure."
     (sb-alien:with-alien ((ts (array sb-alien:long 2)))
       (setf (sb-alien:deref ts 0) sec
             (sb-alien:deref ts 1) nsec)
-      (let ((sap (sb-alien:alien-sap ts)))
-        (loop
-          (clear-errno)
-          (when (zerop (%nanosleep sap sap))
-            (return nil))
-          (let ((err (errno)))
-            (unless (or (= err sb-posix:eintr) (zerop err))
-              (return err))))))))
+      (loop
+       with sap = (sb-alien:alien-sap ts) do
+       (clear-errno)
+       (when (zerop (%nanosleep sap sap))
+         (return nil))
+       (let ((err (errno)))
+         (unless (or (= err sb-posix:eintr) (zerop err))
+           (return err)))))))
 
 ;;; api.cl ends here

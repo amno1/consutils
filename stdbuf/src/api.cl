@@ -167,19 +167,6 @@ STRING without its leading blanks."
                 (t (parse-size text)))
         (values mode problem text)))))
 
-(defun %split-path (path-str)
-  (with-cstrings (path-str)
-  (let ((result nil)
-        (start 0)
-        (len (length path-str)))
-    (declare (type fixnum start len))
-    (loop for pos = (position #\: path-str :start start)
-          do (let ((dir (subseq path-str start (or pos len))))
-               (push (if (zerop (length dir)) "." dir) result))
-             (unless pos (return))
-             (setf start (1+ pos)))
-    (nreverse result))))
-
 (defun %accessible-p (path mode)
   "True when access(2) grants MODE on PATH."
   (handler-case (progn (sb-posix:access path mode) t)
@@ -196,8 +183,11 @@ STRING without its leading blanks."
         (return-from find-program-path (dir-name self))))
     (let ((path-env (%getenv "PATH")))
       (when path-env
-        (dolist (dir (%split-path path-env))
-          (let ((candidate (format nil "~a/~a" dir invocation-name)))
+        (dolist (dir (split-string path-env #\: t))
+          ;; An empty entry stands for the current directory.
+          (let ((candidate (format nil "~a/~a"
+                                   (if (string= dir "") "." dir)
+                                   invocation-name)))
             (when (%accessible-p candidate sb-posix:x-ok)
               (return-from find-program-path (dir-name candidate)))))))
     (first *fallback-lib-dirs*)))

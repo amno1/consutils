@@ -20,6 +20,12 @@
   (:nicknames #:env)
   (:use #:cl #:env.api)
   (:import-from #:consutils.common
+   #:split-string
+   #:usage-fail
+   #:program-usage-failure
+   #:out-octets
+   #:out-byte
+   #:flush-output-buffer
    #:%sigemptyset
    #:%sigaddset
    #:clear-errno
@@ -31,12 +37,10 @@
    #:stop-finalizer-thread
    #:*invocation-name*
    #:define-main
-   #:usage-fail
    #:with-cli-args
    #:quote-arg
    #:quoteaf-arg
    #:print-version-info
-   #:write-try-help
    #:try-help-and-exit)
   (:import-from #:env.api
    #:cstr
@@ -47,8 +51,7 @@
    #:+signum-bound+
    #:diag
    #:diag-errno
-   #:string-bytes
-   #:write-all)
+   #:string-bytes)
   (:export
    #:+exit-canceled+
    #:+exit-cannot-invoke+

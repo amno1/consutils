@@ -319,12 +319,20 @@ string or signals an error diagnostic and exits 1."
 
 ;;; Fast arbitrary-precision integer emitter (seq-fast)
 
-(defun %trim-leading-zeros (digits-str)
-  (with-cstrings (digits-str)
-    (let ((nz (position-if (lambda (c) (char/= c #\0)) digits-str)))
-      (if nz
-          (subseq digits-str nz)
-          "0"))))
+(defun %digit-bytes (digits)
+  "Return the bytes of the decimal number DIGITS without its leading zeros."
+  (declare (type string digits))
+  (with-cstrings (digits)
+    (let* ((len (length digits))
+           ;; The last digit stays, were it a zero.
+           (start (loop for i of-type fixnum from 0 below (1- len)
+                        while (char= (char digits i) #\0)
+                        count t))
+           (bytes (make-array (- len start) :element-type '(unsigned-byte 8))))
+      (loop for i of-type fixnum from start below len
+            for j of-type fixnum from 0
+            do (setf (aref bytes j) (char-code (char digits i))))
+      bytes)))
 
 (defun %seq-cmp (a b)
   (declare (type (simple-array (unsigned-byte 8) (*)) a b))
@@ -356,18 +364,21 @@ the vector holding the sum."
     (if (zerop carry)
         digits
         ;; The sum is longer than the number was.
-        (concatenate 'octets (%integer-octets carry) digits))))
+        (concatenate 'octets (integer-octets carry) digits))))
+
+(defun %check-write (err)
+  "Complain and fail if ERR, what a write returned, is an errno."
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when err
+    (diag-errno err "write error")
+    (maybe-exit +exit-failure+)))
 
 (defun %write-bytes (octets count)
   "Write the first COUNT bytes of OCTETS to the output."
   (declare (type octets octets)
            (type fixnum count))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((err (write-all 1 octets 0 count *out-stream*)))
-    (when err
-      (diag-errno err "write error")
-      (maybe-exit +exit-failure+))))
+  (%check-write (write-all 1 octets 0 count *out-stream*)))
 
 (defun seq-fast (start-str end-str-or-inf step-int sep-byte)
   "Fast path matching seq.c's seq_fast for non-negative integers up to inf."
@@ -375,9 +386,8 @@ the vector holding the sum."
            (type (integer 0 #.(ash 1 40)) step-int)
            (type (unsigned-byte 8) sep-byte))
   (let* ((inf-p (string-equal end-str-or-inf "inf"))
-         (cur (string-bytes (%trim-leading-zeros start-str)))
-         (lim (unless inf-p
-                (string-bytes (%trim-leading-zeros end-str-or-inf))))
+         (cur (%digit-bytes start-str))
+         (lim (unless inf-p (%digit-bytes end-str-or-inf)))
          (out (make-array 8192 :element-type '(unsigned-byte 8)))
          (pos 0))
     (declare (type octets cur out)
@@ -400,7 +410,6 @@ the vector holding the sum."
     (when (plusp pos)
       (setf (aref out (1- pos)) 10)
       (%write-bytes out pos))))
-
 
 
 ;;; General formatting and sequence printing
@@ -436,75 +445,49 @@ the vector holding the sum."
      (if (minusp val) +neg-zero-dbl+ 0.0d0))
     (t (coerce val 'double-float))))
 
-;;; Output buffer
+;;; Output buffer, the one of consutils.common
 
 ;; Decimals past this many are zeros: no operand has more of them.
 (defconstant +exact-decimals+ 16500)
 
-(defstruct (seq-out (:copier nil))
-  "The bytes waiting to be written, and room for what snprintf makes."
-  (buffer (make-array 8192 :element-type '(unsigned-byte 8)) :type octets)
-  (fill 0 :type (integer 0 8192))
-  (scratch (make-array 128 :element-type '(unsigned-byte 8)) :type octets))
+(defconstant +out-limit+ 8192
+  "How many bytes are gathered before they are written.")
 
-(defun %out-flush (out)
-  (declare (type seq-out out))
-  (%write-bytes (seq-out-buffer out) (seq-out-fill out))
-  (setf (seq-out-fill out) 0))
+(declaim (inline %flush-if-full))
+(defun %flush-if-full ()
+  "Write what is gathered, if that is enough to be worth it."
+  (when (>= (length *out*) +out-limit+)
+    (%check-write (flush-output-buffer))))
 
-(defun %out-octets (out octets &optional (start 0) (end (length octets)))
-  "Add the bytes of OCTETS from START to END to OUT."
-  (declare (type seq-out out)
-           (type octets octets)
-           (type (integer 0 #.(ash 1 40)) start end))
-  (loop while (< start end)
-        do (let* ((fill (seq-out-fill out))
-                  (n (min (- end start) (- 8192 fill))))
-             (replace (seq-out-buffer out) octets
-                      :start1 fill :start2 start :end2 (+ start n))
-             (setf (seq-out-fill out) (+ fill n))
-             (incf start n)
-             (when (= (seq-out-fill out) 8192)
-               (%out-flush out)))))
-
-(defun %out-repeat (out byte count)
-  "Add BYTE to OUT COUNT times, however large COUNT is."
-  (declare (type seq-out out)
-           (type (unsigned-byte 8) byte)
+(defun %out-padding (byte count)
+  "Add BYTE COUNT times, writing as it goes however large COUNT is."
+  (declare (type (unsigned-byte 8) byte)
            (type fixnum count))
   (loop while (plusp count)
-        do (let* ((fill (seq-out-fill out))
-                  (n (min count (- 8192 fill))))
-             (fill (seq-out-buffer out) byte :start fill :end (+ fill n))
-             (setf (seq-out-fill out) (+ fill n))
+        do (let ((n (min count +out-limit+)))
+             (out-repeat byte n)
              (decf count n)
-             (when (= (seq-out-fill out) 8192)
-               (%out-flush out)))))
-
+             (%flush-if-full))))
 
 ;;; Numbers
 
-(defun %integer-octets (n)
-  "Return the decimal digits of the non-negative integer N as bytes."
-  ;; The integer is of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (string-bytes (write-to-string n :base 10 :radix nil)))
-
-(defun %emit-snprintf (out c-fmt val minus-zero-p)
-  "Add VAL to OUT as the printf format C-FMT writes it."
+(defun %emit-snprintf (scratch c-fmt val minus-zero-p)
+  "Add VAL as the printf format C-FMT writes it, formatted in the vector
+SCRATCH.  Returns the vector to use next time, a larger one if needed."
+  (declare (type octets scratch))
   ;; Operands are exact rationals of any size: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((dbl (%val-to-double val minus-zero-p)))
     (loop
-      (let* ((buf (seq-out-scratch out))
-             (needed (sb-sys:with-pinned-objects (buf)
-                       (%snprintf-dbl (sb-sys:vector-sap buf) (length buf)
-                                      c-fmt dbl))))
+      (let ((needed (sb-sys:with-pinned-objects (scratch)
+                      (%snprintf-dbl (sb-sys:vector-sap scratch)
+                                     (length scratch) c-fmt dbl))))
         (when (< needed 0)
           (error "snprintf formatting failed"))
-        (when (< needed (length buf))
-          (return (%out-octets out buf 0 needed)))
-        (setf (seq-out-scratch out)
+        (when (< needed (length scratch))
+          (out-octets scratch :end needed)
+          (return scratch))
+        (setf scratch
               (make-array (1+ needed) :element-type '(unsigned-byte 8)))))))
 
 ;; What stays the same from one number in fixed notation to the next.
@@ -527,60 +510,57 @@ ZERO-WIDTH if that is not NIL."
                       :zero-width zero-width
                       :point (string-bytes decimal-point))))
 
-(defun %emit-infinity (out negative-p zero-width)
-  "Add an infinity to OUT, padded with blanks to ZERO-WIDTH."
-  (declare (type seq-out out)
-           (type (or null fixnum) zero-width))
+(defun %emit-infinity (negative-p zero-width)
+  "Add an infinity to the output, padded with blanks to ZERO-WIDTH."
+  (declare (type (or null fixnum) zero-width))
   ;; The padding is computed from a width of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((text (string-bytes (if negative-p "-inf" "inf"))))
     (when zero-width
-      (%out-repeat out 32 (- zero-width (length text))))
-    (%out-octets out text)))
+      (%out-padding 32 (- zero-width (length text))))
+    (out-octets text)))
 
-(defun %emit-digits (out style digits)
-  "Add to OUT the number whose digits, scaled by STYLE, are DIGITS."
-  (declare (type seq-out out)
-           (type fixed-style style)
+(defun %emit-digits (style digits)
+  "Add the number whose digits, scaled by STYLE, are DIGITS."
+  (declare (type fixed-style style)
            (type octets digits))
   (let* ((exact (fixed-style-exact style))
          (n (length digits))
          (whole (- n exact)))
     (cond
-      ((zerop exact) (%out-octets out digits))
+      ((zerop exact) (out-octets digits))
       ((plusp whole)
-       (%out-octets out digits 0 whole)
-       (%out-octets out (fixed-style-point style))
-       (%out-octets out digits whole n))
+       (out-octets digits :end whole)
+       (out-octets (fixed-style-point style))
+       (out-octets digits :start whole :end n))
       (t
-       (%out-repeat out 48 1)
-       (%out-octets out (fixed-style-point style))
-       (%out-repeat out 48 (- whole))
-       (%out-octets out digits)))
-    (%out-repeat out 48 (fixed-style-zeros style))))
+       (out-byte 48)
+       (out-octets (fixed-style-point style))
+       (%out-padding 48 (- whole))
+       (out-octets digits)))
+    (%out-padding 48 (fixed-style-zeros style))))
 
-(defun %emit-fixed (out style val minus-zero-p)
-  "Add VAL to OUT in the fixed notation STYLE."
+(defun %emit-fixed (style val minus-zero-p)
+  "Add VAL in the fixed notation STYLE."
   ;; Operands are exact rationals of any size: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (or (eq val :pos-inf) (eq val :neg-inf))
-      (%emit-infinity out (eq val :neg-inf) (fixed-style-zero-width style))
+      (%emit-infinity (eq val :neg-inf) (fixed-style-zero-width style))
       (let* ((negative-p (or (minusp val) (and (zerop val) minus-zero-p)))
-             (digits (%integer-octets
+             (digits (integer-octets
                       (round (* (abs val) (fixed-style-scale style)))))
              (exact (fixed-style-exact style))
              (width (fixed-style-zero-width style)))
         (when negative-p
-          (%out-repeat out 45 1))
+          (out-byte 45))
         (when width
           (let ((body (+ (max (length digits) (1+ exact))
                          (if (zerop exact)
                              0
                              (length (fixed-style-point style)))
                          (fixed-style-zeros style))))
-            (%out-repeat out 48 (- width (if negative-p 1 0) body))))
-        (%emit-digits out style digits))))
-
+            (%out-padding 48 (- width (if negative-p 1 0) body))))
+        (%emit-digits style digits))))
 
 ;;; Sequence printing
 
@@ -596,8 +576,9 @@ P1 and P3 that of the first and last operands."
     (when (and (zerop p1) (plusp prec)) (incf fw))
     (max fw lw)))
 
-(defun %emitter (out first-op step-op last-op format-str equal-width-p)
-  "Return a function adding to OUT a number and whether it is minus zero."
+(defun %emitter (first-op step-op last-op format-str equal-width-p)
+  "Return a function adding to the output a number and whether it is minus
+zero."
   ;; The precisions are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((p1 (seq-operand-precision first-op))
@@ -611,10 +592,12 @@ P1 and P3 that of the first and last operands."
                          (%equal-width first-op last-op prec p1 p3))
                        (if *locale-ok* (decimal-point) "."))))
           (lambda (x minus-zero-p)
-            (%emit-fixed out style x minus-zero-p)))
-        (let ((c-fmt (or format-str "%g")))
+            (%emit-fixed style x minus-zero-p)))
+        (let ((c-fmt (or format-str "%g"))
+              (scratch (make-array 128 :element-type '(unsigned-byte 8))))
           (lambda (x minus-zero-p)
-            (%emit-snprintf out c-fmt x minus-zero-p))))))
+            (setf scratch
+                  (%emit-snprintf scratch c-fmt x minus-zero-p)))))))
 
 (defun %separator-octets (separator)
   "Return the bytes to write for SEPARATOR."
@@ -635,19 +618,22 @@ P1 and P3 that of the first and last operands."
     (flet ((past-last-p (value)
              (if (%num< step 0) (%num< value last) (%num< last value))))
       (unless (past-last-p x)
-        (let* ((out (make-seq-out))
-               (emit (%emitter out first-op step-op last-op
-                               format-str equal-width-p))
-               (between (%separator-octets separator))
-               (minus-zero-p (seq-operand-minus-zero-p first-op)))
+        (let ((*out* (make-array (* 2 +out-limit+)
+                                 :element-type '(unsigned-byte 8)
+                                 :adjustable t :fill-pointer 0))
+              (emit (%emitter first-op step-op last-op
+                              format-str equal-width-p))
+              (between (%separator-octets separator))
+              (minus-zero-p (seq-operand-minus-zero-p first-op)))
           (loop
             (funcall emit x minus-zero-p)
             (setf minus-zero-p nil
                   x (%num+ x step))
             (when (past-last-p x)
               (return))
-            (%out-octets out between))
-          (%out-repeat out 10 1)
-          (%out-flush out))))))
+            (out-octets between)
+            (%flush-if-full))
+          (out-byte 10)
+          (%check-write (flush-output-buffer)))))))
 
 ;;; api.cl ends here

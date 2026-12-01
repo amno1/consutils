@@ -31,7 +31,7 @@
    #:with-help-and-version
    #:c-isdigit-p
    #:diag-errno
-   #:string-bytes
+   #:integer-octets
    #:*out*
    #:out-byte
    #:out-octets

@@ -310,26 +310,23 @@ when NEWROOT is `/'. Returns the child exit status."
          (%chroot-become ids userspec groups)
          (sb-ext:exit :code (chroot.api:exec-command command) :abort t))))))
 
+(defun %date-spec (name specs)
+  "Return the format that NAME, a string or symbol, stands for in SPECS."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (cdr (assoc (string name) specs :test #'string-equal))
+      (error "date: invalid format name ~s" name)))
+
 (defun %date-resolve-format (format iso-8601 rfc-email rfc-3339 resolution)
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     (format format)
-    (rfc-email "%a, %d %b %Y %H:%M:%S %z")
-    (iso-8601
-     (ecase (if (eq iso-8601 t) :date
-                (intern (string-upcase (string iso-8601)) :keyword))
-       (:date "%Y-%m-%d")
-       (:hours "%Y-%m-%dT%H%:z")
-       (:minutes "%Y-%m-%dT%H:%M%:z")
-       (:seconds "%Y-%m-%dT%H:%M:%S%:z")
-       (:ns "%Y-%m-%dT%H:%M:%S,%N%:z")))
-    (rfc-3339
-     (ecase (intern (string-upcase (string rfc-3339)) :keyword)
-       (:date "%Y-%m-%d")
-       (:seconds "%Y-%m-%d %H:%M:%S%:z")
-       (:ns "%Y-%m-%d %H:%M:%S.%N%:z")))
+    (rfc-email date.api:*rfc-email-format*)
+    (iso-8601 (%date-spec (if (eq iso-8601 t) :date iso-8601)
+                          date.api:*iso-specs*))
+    (rfc-3339 (%date-spec rfc-3339 date.api:*rfc-3339-specs*))
     (resolution "%s.%N")
     (t (date.api:default-date-format))))
 

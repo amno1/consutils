@@ -18,6 +18,7 @@
 
 (defpackage #:swar
   (:use #:cl)
+  (:import-from #:consutils.common #:fpopcount)
   (:export #:fpopcount
            #:null-byte-count
            #:new-line-count
@@ -29,6 +30,7 @@
 (defpackage #:wordcount.api
   (:use #:cl #+avx2 #:sb-simd-avx2)
   (:import-from #:consutils.common
+   #:fpopcount
    #:cstring
    #:errno
    #:strerror

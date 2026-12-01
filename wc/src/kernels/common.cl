@@ -145,7 +145,7 @@
   (declare (type (unsigned-byte 64) m)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (the (unsigned-byte 64) (wordcount.api::fpopcount m)))
+  (the (unsigned-byte 64) (fpopcount m)))
 
 #+avx512
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

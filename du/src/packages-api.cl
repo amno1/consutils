@@ -19,6 +19,8 @@
 (defpackage #:du.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:out-name
+   #:listing-quoting-style
    #:+at-fdcwd+
    #:+at-symlink-nofollow+
    #:+sizeof-stat+

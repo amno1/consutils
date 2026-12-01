@@ -20,8 +20,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *program-name* "basenc")
-
 (defstruct (basenc-config (:copier nil))
   (action :run :type (member :run :help :version))
   (mode :basenc :type (member :base64 :base32 :basenc))
@@ -75,26 +73,19 @@
   "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 
 ;;; Precomputed byte-vector versions, used by the encoders.
-(defun alphabet-bytes (alphabet)
-  (with-cstrings (alphabet)
-    (let ((v (make-array (length alphabet) :element-type '(unsigned-byte 8))))
-      (loop for c across alphabet for i from 0
-            do (setf (aref v i) (char-code c)))
-      v)))
-
 (declaim (type (simple-array (unsigned-byte 8) (*))
                +base64-alphabet-bytes+ +base64url-alphabet-bytes+
                +base32-alphabet-bytes+
                +base32hex-alphabet-bytes+ +base16-alphabet-bytes+
                +z85-alphabet-bytes+
                +base58-alphabet-bytes+))
-(defparameter +base64-alphabet-bytes+    (alphabet-bytes +base64-alphabet+))
-(defparameter +base64url-alphabet-bytes+ (alphabet-bytes +base64url-alphabet+))
-(defparameter +base32-alphabet-bytes+    (alphabet-bytes +base32-alphabet+))
-(defparameter +base32hex-alphabet-bytes+ (alphabet-bytes +base32hex-alphabet+))
-(defparameter +base16-alphabet-bytes+    (alphabet-bytes +base16-alphabet+))
-(defparameter +z85-alphabet-bytes+       (alphabet-bytes +z85-alphabet+))
-(defparameter +base58-alphabet-bytes+    (alphabet-bytes +base58-alphabet+))
+(defparameter +base64-alphabet-bytes+    (string-bytes +base64-alphabet+))
+(defparameter +base64url-alphabet-bytes+ (string-bytes +base64url-alphabet+))
+(defparameter +base32-alphabet-bytes+    (string-bytes +base32-alphabet+))
+(defparameter +base32hex-alphabet-bytes+ (string-bytes +base32hex-alphabet+))
+(defparameter +base16-alphabet-bytes+    (string-bytes +base16-alphabet+))
+(defparameter +z85-alphabet-bytes+       (string-bytes +z85-alphabet+))
+(defparameter +base58-alphabet-bytes+    (string-bytes +base58-alphabet+))
 
 (defun encoding-has-padding-p (encoding-type)
   (case encoding-type

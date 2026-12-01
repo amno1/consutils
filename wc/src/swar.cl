@@ -28,37 +28,6 @@
 (in-package #:swar)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (sb-c:defknown swar::fpopcount ((unsigned-byte 64)) fixnum
-      (sb-c:flushable sb-c:movable)
-    :overwrite-fndb-silently t))
-
-(in-package "SB-VM")
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (define-vop (swar::fpopcount-unboxed)
-    (:policy :fast-safe)
-    (:translate swar::fpopcount)
-    (:args (x :scs (unsigned-reg)))
-    (:arg-types unsigned-num)
-    (:results (r :scs (unsigned-reg)))
-    (:result-types unsigned-num)
-    (:generator 2
-      (inst popcnt r x)))
-
-  (define-vop (swar::fpopcount-boxed)
-    (:policy :fast-safe)
-    (:translate swar::fpopcount)
-    (:args (x :scs (unsigned-reg)))
-    (:arg-types unsigned-num)
-    (:results (r :scs (any-reg)))
-    (:result-types fixnum)
-    (:generator 2
-      (inst popcnt r x)
-      (inst shl r 1))))
-
-(in-package #:swar)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
   (pushnew :popcnt sb-c:*backend-subfeatures*))
 
 (defmacro gen-white-space-mask (chunk)
@@ -88,7 +57,7 @@
             (transitions (logand shifted (lognot ,c) #x8080808080808080)))
        (declare (type (unsigned-byte 64) ,c shifted transitions)
                 (type (unsigned-byte 8) ,p))
-       (sb-c::%primitive swar::fpopcount-boxed transitions))))
+       (sb-c::%primitive consutils.common::fpopcount-boxed transitions))))
 
 (defmacro new-line-count (chunk)
   (let ((c (gensym "CHUNK")))
@@ -98,7 +67,7 @@
                       (- (logior x #x8080808080808080) #x0101010101010101)))
             (r (logandc2 #x8080808080808080 (logior sub x))))
        (declare (type (unsigned-byte 64) ,c x sub r))
-       (sb-c::%primitive swar::fpopcount-boxed r))))
+       (sb-c::%primitive consutils.common::fpopcount-boxed r))))
 
 (defmacro null-byte-count (chunk)
   (let ((c (gensym "CHUNK")))
@@ -107,14 +76,15 @@
                       (- (logior ,c #x8080808080808080) #x0101010101010101)))
             (r (logandc2 #x8080808080808080 (logior sub ,c))))
        (declare (type (unsigned-byte 64) ,c sub r))
-       (sb-c::%primitive swar::fpopcount-boxed r))))
+       (sb-c::%primitive consutils.common::fpopcount-boxed r))))
 
 (defmacro utf8-count-fast (chunk)
   (let ((c (gensym "CHUNK")))
     `(let* ((,c ,chunk)
             (shifted (ldb (byte 64 0) (ash ,c 1)))
             (cont-mask (logand ,c (lognot shifted) #x8080808080808080))
-            (cont-count (sb-c::%primitive swar::fpopcount-unboxed cont-mask)))
+            (cont-count (sb-c::%primitive
+                         consutils.common::fpopcount-unboxed cont-mask)))
        (declare (type (unsigned-byte 64) ,c shifted cont-mask)
                 (type fixnum cont-count))
        (the fixnum (- 8 cont-count)))))
@@ -134,6 +104,8 @@
                       valid-starts)
                 (type (unsigned-byte 8) ,p)
                 (ignorable ,p))
-       (values (sb-c::%primitive swar::fpopcount-boxed valid-starts) 0))))
+       (values (sb-c::%primitive consutils.common::fpopcount-boxed
+                                 valid-starts)
+               0))))
 
 ;;; swar.cl ends here

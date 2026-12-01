@@ -17,10 +17,6 @@ whether there is one with `-s`/`--silent`/`--quiet`. Output, diagnostics and exi
 GNU tty 9.12 by `tests/test-gnu.sh` (42 checks, including real terminals through `script(1)`; a fake `tty`
 that always exits 0 fails all of them).
 
-Structure follows the other utilities: `packages.cl`, `common.cl` (the libc calls, exit statuses),
-`api.cl` (`terminal-p`, `terminal-name`, `tty-status`: the decision, with no output), `cli-options.cl`,
-`driver.cl`, `main.cl`.
-
 ```
 make
 sh tests/test-gnu.sh ../bin/tty

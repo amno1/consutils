@@ -20,6 +20,12 @@
   (:nicknames #:date)
   (:use #:cl #:date.api)
   (:import-from #:consutils.common
+   #:program-usage-failure
+   #:*invocation-name*
+   #:maybe-exit
+   #:out-octets
+   #:out-byte
+   #:flush-output-buffer
    #:argmatch-message
    #:*help-header*
    #:define-main
@@ -37,7 +43,6 @@
    #:cstring
    #:with-cstrings
    #:%setlocale
-   #:*invocation-name*
    #:*program-name*
    #:+lc-all+
    #:diag

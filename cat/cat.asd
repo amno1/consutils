@@ -45,8 +45,7 @@
                              (src "common")
                              (:module "kernels"
                               :serial t
-                              :components ((src "popcount")
-                                           (src "format")))
+                              :components ((src "format")))
                              (src "api")
                              (src "copy")
                              (src "stream")

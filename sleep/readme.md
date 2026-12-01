@@ -21,8 +21,3 @@ and C-locale decimal syntax. Checked against GNU `sleep` 9.12 by
 make
 sh tests/test-gnu.sh ../bin/sleep
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc FFI for
-`setlocale`, `strtod`, `nanosleep`, `pause`, diagnostics, `quote-arg`), `api.cl`
-(`cl-strtod`, `dtimespec-bound`, `apply-suffix`, `parse-interval`, `xnanosleep`),
-`cli-options.cl`, `driver.cl`, `main.cl`.

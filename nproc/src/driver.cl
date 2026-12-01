@@ -31,9 +31,7 @@
   (let* ((n (num-processors (nproc-config-mode config)))
          (ignore (nproc-config-ignore config)))
     (setf (fill-pointer *out*) 0)
-    (out-octets (string-bytes (write-to-string
-                               (if (< ignore n) (- n ignore) 1)
-                               :base 10 :radix nil)))
+    (out-octets (integer-octets (if (< ignore n) (- n ignore) 1)))
     (out-byte 10)
     (let ((e (flush-output-buffer out-fd)))
       (cond (e (diag-errno e "write error") 1)

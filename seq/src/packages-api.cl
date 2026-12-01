@@ -19,6 +19,12 @@
 (defpackage #:seq.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:integer-octets
+   #:*out*
+   #:out-byte
+   #:out-octets
+   #:out-repeat
+   #:flush-output-buffer
    #:%hexp
    #:cstring
    #:errno

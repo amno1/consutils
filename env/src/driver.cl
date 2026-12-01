@@ -80,46 +80,19 @@
         ((env-config-chdir config) "must specify command with --chdir (-C)")
         ((env-config-argv0 config) "must specify command with --argv0 (-a)")))
 
-;; TODO: don't we have something similar to print help and exit elsewhere?
-(defun %refuse (message)
-  "Diagnose MESSAGE, point to --help and return the exit status."
-  (diag message)
-  (write-try-help *invocation-name*)
-  +exit-canceled+)
-
-;; TODO: why do we need special "environment octets" function? We have already
-;; octet strings printing elsewhere, can't we used what we have elsewhere?
-(defun %environment-octets (environment style end-byte)
-  "Return the bytes env prints for ENVIRONMENT.
-
-STYLE is how to quote the entries and END-BYTE what ends each."
-  ;; Entries are strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((entries
-           (mapcar (lambda (entry)
-                     (let ((octets (system-octets entry)))
-                       (if style
-                           (string-bytes (format-entry octets style))
-                           octets)))
-                   environment))
-         (out (make-array (loop for entry in entries
-                                sum (1+ (length entry)))
-                          :element-type '(unsigned-byte 8)))
-         (at 0))
-    (dolist (entry entries out)
-      (replace out entry :start1 at)
-      (incf at (length entry))
-      (setf (aref out at) end-byte)
-      (incf at))))
-
 (defun %print-environment (config environment style out-fd)
-  "Write ENVIRONMENT to OUT-FD; return the exit status."
-  ;; The errno is boxed.
+  "Write ENVIRONMENT to OUT-FD, quoted in STYLE if there is one; return the
+exit status."
+  ;; Entries are strings of any length, and the errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((err (write-all out-fd
-                        (%environment-octets
-                         environment style
-                         (if (env-config-null-terminate config) 0 10)))))
+  (let ((end (if (env-config-null-terminate config) 0 10)))
+    (dolist (entry environment)
+      (let ((octets (system-octets entry)))
+        (out-octets (if style
+                        (string-bytes (format-entry octets style))
+                        octets)))
+      (out-byte end)))
+  (let ((err (flush-output-buffer out-fd)))
     (if (not err)
         0
         (progn (diag-errno err "write error")
@@ -147,8 +120,7 @@ STYLE is how to quote the entries and END-BYTE what ends each."
             nil)))))
 
 (defun %command-arguments (config)
-  ;; TODO: what??? Is this Lord of the Rings? Why are you talking like Gandalf?
-  "Return the argument vector the command of CONFIG is to see."
+  "Return the arguments to run the command of CONFIG with, its name first."
   (let ((command (env-config-command config))
         (argv0 (env-config-argv0 config)))
     (cond (argv0 (vmsg "argv0:     ~a~%" (quote-arg argv0))
@@ -200,7 +172,7 @@ STYLE is how to quote the entries and END-BYTE what ends each."
          (style (%listing-style config out-fd program-p))
          (environment (%build-environment config environment))
          (conflict (%option-conflict config program-p)))
-    (cond (conflict (%refuse conflict))
+    (cond (conflict (program-usage-failure "~a" conflict))
           (program-p (%run-command config environment))
           (t (%print-environment config environment style out-fd)))))
 

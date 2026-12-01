@@ -27,21 +27,12 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun should-quote-output-p (zero)
-  "Mirror GNU dirname: quote only when stdout is a TTY, -z is not in
-   effect, and QUOTING_STYLE is not \"literal\"."
-  (and (not zero)
-       (plusp (the fixnum (sb-unix:unix-isatty 1)))
-       (let ((style (sb-ext:posix-getenv "QUOTING_STYLE")))
-         (not (and style (string-equal style "literal"))))))
-
 (define-main ("dirname")
   (let* ((config (parse-cli-args (rest sb-ext:*posix-argv*)))
-         (zero   (dirname-config-zero config))
-         (names  (dirname-config-names config))
-         (quote  (should-quote-output-p zero)))
-    (write-names
-     (with-output-to-string (out)
-       (dirname-batch names :zero zero :quote quote :stream out)))))
+         (zero (dirname-config-zero config)))
+    (write-name-lines (dirname-config-names config)
+                      #'dirname
+                      (if zero 0 10)
+                      (and (not zero) (listing-quoting-style nil 1)))))
 
 ;;; main.cl ends here

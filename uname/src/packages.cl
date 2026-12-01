@@ -23,7 +23,7 @@
    #:*help-header*
    #:define-main
    #:*invocation-name*
-   #:program-basename
+   #:*program-name*
    #:program-usage-failure
    #:quote-arg
    #:usage-failure

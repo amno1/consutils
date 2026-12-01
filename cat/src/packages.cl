@@ -29,6 +29,7 @@
   (:nicknames #:cat)
   (:use #:cl #:cat.api)
   (:import-from #:consutils.common
+   #:quote-arg
    #:*help-header*
    #:define-main
    #:cstring

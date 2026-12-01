@@ -25,20 +25,4 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
-(defvar *invocation-name* "chroot"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
-
-(declaim (inline %canonicalize-file-name))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine
-      ("canonicalize_file_name" %canonicalize-file-name)
-      sb-sys:system-area-pointer
-    (path sb-alien:c-string)))
-
-(declaim (inline %setgroups))
-(sb-alien:define-alien-routine ("setgroups" %setgroups) sb-alien:int
-  (size sb-alien:unsigned-long)
-  (list sb-sys:system-area-pointer))
-
 ;;; common.cl ends here

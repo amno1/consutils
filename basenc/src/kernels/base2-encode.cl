@@ -47,14 +47,15 @@ encoded."
         (bits (if msb-first +b2-bits-msb+ +b2-bits-lsb+))
         (one (avx512bw:u8.64 1))
         (zero-digit (avx512bw:u8.64 48))
-        (mask8 (low-bits-mask 8))
         (whole (logandc2 n 7)))
     (declare (type avx512bw:u8.64 spread bits one zero-digit))
     (loop for i of-type fixnum from 0 below whole by 8
           for o of-type (and fixnum unsigned-byte) from 0 by 64
           do (let ((copies (avx512vbmi:u8.64-permute
                             spread
-                            (avx512bw:u8.64-sap-ref-masked-z mask8 src i))))
+                            ;; The 8 bytes, over and over.
+                            (avx512bw:u8.64!
+                             (avx512bw:u64.8 (sb-sys:sap-ref-64 src i))))))
                (setf (avx512bw:u8.64-sap-ref dst o)
                      (avx512bw:u8.64+
                       zero-digit

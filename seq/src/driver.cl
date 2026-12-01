@@ -36,6 +36,7 @@
                         (quote-arg "not-a-number")
                         (quote-arg arg)))
       (t op))))
+
 (defun %digit-operands-p (ops)
   "Return true if OPS are digits only, with a step the fast path can take."
   ;; The step is an integer of any size.
@@ -78,18 +79,13 @@
                                     (quote-arg b)))
                  (values x y (%parse-or-die c))))))))))
 
-(defun %integral-p (operand)
-  "Return true if OPERAND was written without a fraction."
+(declaim (inline %no-decimals-p))
+(defun %no-decimals-p (operand)
+  "Return true if OPERAND was written without decimals."
   (declare (type seq-operand operand))
   ;; The precision is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (eql (seq-operand-precision operand) 0))
-
-(defun %natural-p (value)
-  "Return true if VALUE is a number that is not negative."
-  ;; Operands are exact rationals of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (and (rationalp value) (>= value 0)))
 
 (defun %integer-fast-p (first step last)
   "Return true if the fast path can count FIRST by STEP up to LAST."
@@ -100,16 +96,16 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((increment (seq-operand-value step))
         (limit (seq-operand-value last)))
-    (and (%integral-p first)
-         (%integral-p step)
-         (%integral-p last)
+    (and (%no-decimals-p first)
+         (%no-decimals-p step)
+         (%no-decimals-p last)
          (not (seq-operand-minus-zero-p first))
          (not (seq-operand-minus-zero-p last))
-         (%natural-p (seq-operand-value first))
+         (typep (seq-operand-value first) '(rational 0))
          (rationalp increment)
          (< 0 increment)
          (<= increment +seq-fast-step-limit+)
-         (or (eq limit :pos-inf) (%natural-p limit)))))
+         (typep limit '(or (rational 0) (eql :pos-inf))))))
 
 (defun %run-integer-fast (first step last separator)
   "Run the fast path on parsed operands that %INTEGER-FAST-P accepts."

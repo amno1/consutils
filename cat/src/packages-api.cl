@@ -22,6 +22,11 @@
 (defpackage #:cat.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:*invocation-name*
+   #:fpopcount
+   #:%pread
+   #:%copy-file-range
+   #:%posix-fadvise
    #:cstring
    #:errno
    #:cstr
@@ -29,9 +34,10 @@
    #:strerror
    #:quote-name
    #:%read
-   #:%sysconf
    #:*program-name*
    #:diag)
+  (:import-from #:consutils.pool
+   #:ncpus)
   (:import-from #:consutils.io
    #:%write
    #:%splice

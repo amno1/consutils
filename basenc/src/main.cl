@@ -43,7 +43,6 @@
   (consutils.common:close-substitute-descriptor)
   (consutils.common:restore-sigpipe)
   (consutils.common:initialize-program-name default-name)
-  (setf *program-name* consutils.common:*program-name*)
   (handler-case
       (let* ((config (parse-cli-args (rest sb-ext:*posix-argv*) mode))
              (status (%dispatch config mode)))

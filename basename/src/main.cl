@@ -27,23 +27,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun should-quote-output-p (zero)
-  "Mirror GNU basename: quote only when stdout is a TTY, -z is not in
-   effect, and QUOTING_STYLE is not \"literal\"."
-  (and (not zero)
-       (plusp (the fixnum (sb-unix:unix-isatty 1)))
-       (let ((style (sb-ext:posix-getenv "QUOTING_STYLE")))
-         (not (and style (string-equal style "literal"))))))
-
 (define-main ("basename")
   (let* ((config (parse-cli-args (rest sb-ext:*posix-argv*)))
-         (zero   (basename-config-zero config))
-         (suffix (basename-config-suffix config))
-         (names  (basename-config-names config))
-         (quote  (should-quote-output-p zero)))
-    (write-names
-     (with-output-to-string (out)
-       (basename-batch names :suffix suffix :zero zero :quote quote
-                             :stream out)))))
+         (zero (basename-config-zero config))
+         (suffix (basename-config-suffix config)))
+    (write-name-lines (basename-config-names config)
+                      (lambda (name) (basename name :suffix suffix))
+                      (if zero 0 10)
+                      (and (not zero) (listing-quoting-style nil 1)))))
 
 ;;; main.cl ends here

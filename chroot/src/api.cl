@@ -45,14 +45,12 @@
    Returns the integer or NIL."
   (with-cstrings (str)
     (let* ((len (length str))
-           (i 0))
-      (loop while (and (< i len)
-                       (case (char str i)
-                         ((#\Space #\Tab #\Newline #\Return) t)))
-            do (incf i))
+           (i (or (position-if-not #'c-isspace-p str) len)))
       (when (and (< i len) (char= (char str i) #\+))
         (incf i))
-      (when (and (< i len) (every #'digit-char-p (subseq str i)))
+      (when (and (< i len)
+                 (loop for k fixnum from i below len
+                       always (char<= #\0 (char str k) #\9)))
         (let ((n (parse-integer str :start i)))
           (when (typep n '(integer 0 4294967294))
             n))))))
@@ -117,34 +115,32 @@
               (setf err gerr))))
       (values uid gid err))))
 
-;; can we rewrite this without this big cascade of forms?
+(defun %parse-dotted (spec)
+  "Return the ids of SPEC read as USER.GROUP, or NIL if it is not that."
+  (declare (type cstring spec))
+  ;; Ids are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((dot (position #\. spec)))
+    (when dot
+      (multiple-value-bind (uid gid err) (%parse-with-separator spec dot)
+        (unless err
+          (values uid gid t))))))
+
 (defun parse-user-spec (spec)
   "Parse USER[:GROUP] (or legacy USER.GROUP) spec.
    Returns (VALUES UID GID ERROR-MSG WARN-P)."
+  ;; Ids are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (spec)
     (let ((colon (position #\: spec)))
       (multiple-value-bind (uid gid err) (%parse-with-separator spec colon)
-        (when (and (null colon) err)
-          (let ((dot (position #\. spec)))
-            (when dot
-              (multiple-value-bind (duid dgid derr)
-                  (%parse-with-separator spec dot)
-                (unless derr
-                  (return-from parse-user-spec
-                    (values duid dgid "warning: '.' should be ':'" t)))))))
+        ;; A user name may have a dot in it, so that comes second.
+        (when (and err (not colon))
+          (multiple-value-bind (dot-uid dot-gid found) (%parse-dotted spec)
+            (when found
+              (return-from parse-user-spec
+                (values dot-uid dot-gid "warning: '.' should be ':'" t)))))
         (values uid gid err nil)))))
-
-;; Neither Common Lisp nor SBCL has a public function that splits a string.
-;; UIOP:SPLIT-STRING exists, but keeps empty pieces and takes UIOP along.
-(defun %split-commas (str)
-  "Split STR on commas, skipping empty tokens (matching strtok(buf, \",\"))."
-  (with-cstrings (str)
-    (loop for start of-type fixnum = 0 then (1+ end)
-          for end = (position #\, str :start start)
-          for token = (subseq str start end)
-          when (plusp (length token))
-            collect token
-          while end)))
 
 (defun %lookup-group-token (tok)
   "Resolve supplementary group token TOK to (VALUES GID ERRNO)."
@@ -175,12 +171,13 @@
   "Parse comma-separated supplementary group names/IDs.
    Returns (VALUES GID-LIST OK-P)."
   (with-cstrings (groups-str)
-    (let* ((tokens (%split-commas groups-str))
+    (let* ((tokens (split-string groups-str #\,))
            (gids (loop for token in tokens
                        for gid = (%group-or-complain (cstr token) show-errors)
                        when gid
                          collect gid))
            (ok (= (length gids) (length tokens))))
+      (declare (type list tokens))
       (when (and ok (null gids))
         (setf ok nil)
         (when show-errors
@@ -202,13 +199,5 @@
                        (%setgroups n (sb-sys:vector-sap buf))))
               nil
               (errno))))))
-
-(declaim (inline exec-command))
-(defun exec-command (args)
-  "Replace current process via execvp(3) with ARGS list.
-   Only returns on failure, returning ERRNO."
-  (with-c-argv (ptrs args :utf-8)
-    (%execvp (first args) ptrs)
-    (errno)))
 
 ;;; api.cl ends here

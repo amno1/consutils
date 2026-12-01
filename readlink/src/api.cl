@@ -45,26 +45,6 @@
 
 ;;; Canonicalize (-f, -e, -m)
 
-(defun split-path (string)
-  "Split STRING by #\\/, omitting empty components."
-  (with-cstrings (string)
-    (let ((result nil)
-          (len (length string))
-          (start 0))
-      (loop while (< start len)
-            do (loop while (and (< start len) (char= (char string start) #\/))
-                     do (incf start))
-               (if (< start len)
-                   (let ((end (position #\/ string :start start)))
-                     (if end
-                         (progn
-                           (push (subseq string start end) result)
-                           (setf start end))
-                         (progn
-                           (push (subseq string start) result)
-                           (setf start len))))))
-      (nreverse result))))
-
 ;; Where the resolution of one path stands.
 (defstruct (walk (:copier nil) (:constructor make-walk (mode)))
   (mode :missing :type keyword)
@@ -132,7 +112,7 @@ errno or NIL."
        (when (char= (char target 0) #\/)
          (setf (walk-done walk) ""))
        (setf (walk-pending walk)
-             (append (split-path target) (walk-pending walk)))
+             (append (split-string target #\/) (walk-pending walk)))
        nil))))
 
 (defun %step-existing (walk candidate)
@@ -211,7 +191,7 @@ errno or NIL."
           (unless cwd
             (return-from canonicalize-path (values nil errno)))
           (setf (walk-done walk) cwd)))
-      (setf (walk-pending walk) (split-path path)
+      (setf (walk-pending walk) (split-string path #\/)
             (walk-trailing-slash-p walk)
             (char= (char path (1- (length path))) #\/))
       (loop while (walk-pending walk)

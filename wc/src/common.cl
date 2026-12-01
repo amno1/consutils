@@ -21,27 +21,7 @@
 
 ;;; Code:
 
-(in-package "SB-C")
-
 (declaim (optimize (speed 3) (safety 1)))
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defknown wordcount.api::fpopcount ((unsigned-byte 64)) (unsigned-byte 64)
-      (flushable movable)
-    :overwrite-fndb-silently t))
-
-(in-package "SB-VM")
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (define-vop (wordcount.api::fpopcount)
-    (:policy :fast-safe)
-    (:translate wordcount.api::fpopcount)
-    (:args (x :scs (unsigned-reg)))
-    (:arg-types unsigned-num)
-    (:results (r :scs (unsigned-reg)))
-    (:result-types unsigned-num)
-    (:generator 1
-      (inst popcnt r x))))
 
 (in-package :sb-posix)
 

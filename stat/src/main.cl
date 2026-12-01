@@ -24,7 +24,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(define-main ("stat" :error-code +exit-failure+)
+(define-main ("stat")
   (%setlocale +lc-all+ "")
   (%tzset)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
