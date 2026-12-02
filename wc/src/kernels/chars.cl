@@ -8,13 +8,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline count-chars-ascii count-chars-utf8 count-chars-utf8-strict
-                 count-chars-ascii-avx2 count-chars-utf8-avx2
-                 count-chars-utf8-strict-avx2
-                 #+avx512 count-chars-ascii-avx512
-                 #+avx512 count-chars-utf8-avx512
-                 #+avx512 count-chars-utf8-strict-avx512))
-
 
 ;;; Generic SWAR implementation
 
@@ -26,7 +19,7 @@
 
 (def-swar-kernel count-chars-utf8 (sap size) :chars t :utf8 t)
 
-(def-swar-kernel count-chars-utf8-strict (sap size &optional (ed-init-state 0))
+(def-swar-kernel count-chars-utf8-strict (sap size &optional (init-utf8-state 0))
   :chars t :utf8 'strict)
 
 
@@ -91,76 +84,40 @@
          (return (values nil nil (the fixnum (+ chars tail)))))))
 
 #+avx2
-(defun count-chars-utf8-strict-avx2 (sap size &optional (ed-init-state 0))
+(defun count-chars-utf8-strict-avx2 (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
-           (type (unsigned-byte 8) ed-init-state)
+           (type (unsigned-byte 10) init-utf8-state)
            (type sb-sys:system-area-pointer sap)
            (optimize (speed 3) (safety 1)))
-  (loop
-    with loop-end of-type fixnum = (logandc2 size 127)
-    for i of-type fixnum from 0 below loop-end by 128
-    with 0x0  of-type u8.32 = (u8.32 #x00)
-    with 0x80 of-type u8.32 = (u8.32 #x80)
-    with 0xED of-type u8.32 = (u8.32 #xED)
-    with a1 of-type u64.4 = (u64.4 0)
-    with a2 of-type u64.4 = (u64.4 0)
-    with a3 of-type u64.4 = (u64.4 0)
-    with a4 of-type u64.4 = (u64.4 0)
-    with ed-prev-chunk of-type u8.32 = (u8.32
-                                        (if (zerop ed-init-state) 0 #xFF))
-
-    for c1 = (u8.32-sap-ref sap (+ i 0))
-    for c2 = (u8.32-sap-ref sap (+ i 32))
-    for c3 = (u8.32-sap-ref sap (+ i 64))
-    for c4 = (u8.32-sap-ref sap (+ i 96))
-    do
-       (macrolet ((validate-and-count (curr prev)
-                    `(let* ((curr ,curr) (prev ,prev))
-                       (let* ((ascii (u8.32= (u8.32-and curr 0x80) 0x0))
-                              (vlead
-                               (u8.32= (u8.32-sat- (u8.32- curr 194) 50) 0x0))
-                              (ed    (u8.32= curr 0xED))
-                              (ed-prev (u8.32-alignr ed (u8.32-permute128
-                                                         prev ed #x21) 15))
-                              (follow (u8.32= (u8.32-sat- (u8.32- curr #xA0)
-                                                          31) 0x0))
-                              (bad-surr (u8.32-and ed-prev follow))
-                              (valid-start
-                               (u8.32-andc1 bad-surr (u8.32-or ascii vlead))))
-                         (values (u8.32-sad valid-start 0x0) ed)))))
-
-         (multiple-value-bind (cnt ed) (validate-and-count c1 ed-prev-chunk)
-           (setf a1 (u64.4+ a1 cnt) ed-prev-chunk ed))
-         (multiple-value-bind (cnt ed) (validate-and-count c2 ed-prev-chunk)
-           (setf a2 (u64.4+ a2 cnt) ed-prev-chunk ed))
-         (multiple-value-bind (cnt ed) (validate-and-count c3 ed-prev-chunk)
-           (setf a3 (u64.4+ a3 cnt) ed-prev-chunk ed))
-         (multiple-value-bind (cnt ed) (validate-and-count c4 ed-prev-chunk)
-           (setf a4 (u64.4+ a4 cnt) ed-prev-chunk ed)))
-    finally
-       (return
-         (loop for j from loop-end below size
-               with tail of-type fixnum = 0
-               with chars   = (sum-lanes (u64.4+ a1 a2 a3 a4))
-               with prev-ed = (logbitp 31 (u8.32-movemask ed-prev-chunk))
-               for byte    = (sb-sys:sap-ref-8 sap j)
-               for ascii   = (<= 0 byte 127)
-               for vlead   = (<= 194 byte 244)
-               for ed      = (= byte #xED)
-               for follow  = (<= #xA0 byte #xBF)
-               for bad     = (and prev-ed follow)
-               do
-                  (when (and (or ascii vlead) (not bad)) (incf tail))
-                  (setf prev-ed ed)
-               finally
-                  (return (values nil nil (the fixnum (+ chars tail))))))))
+  (let ((loop-end (logandc2 size 127))
+        (utf8-state (logand init-utf8-state #x3FF))
+        (chars 0))
+    (declare (type fixnum loop-end chars)
+             (type (unsigned-byte 10) utf8-state))
+    (macrolet ((chunk (off)
+                 `(multiple-value-bind (end1 end2 end3 end4 valid next-state)
+                      (utf8-validate-32 (u8.32-sap-ref sap (+ i ,off)) utf8-state)
+                    (declare (ignore end1 end2 end3 end4))
+                    (setf utf8-state next-state)
+                    (incf chars (fpopcount valid)))))
+      (loop for i of-type fixnum from 0 below loop-end by 128 do
+        (chunk 0)
+        (chunk 32)
+        (chunk 64)
+        (chunk 96)))
+    (loop for j of-type fixnum from loop-end below size
+          do (multiple-value-bind (end-len next-state)
+                 (utf8-step-byte (sb-sys:sap-ref-8 sap j) utf8-state)
+               (when (> end-len 0) (incf chars))
+               (setf utf8-state next-state)))
+    (values nil nil chars utf8-state)))
 
 #-avx2
 (progn
   (defun count-chars-utf8-avx2 (sap size)
     (count-chars-utf8 sap size))
-  (defun count-chars-utf8-strict-avx2 (sap size &optional (ed-init-state 0))
-    (count-chars-utf8-strict sap size ed-init-state)))
+  (defun count-chars-utf8-strict-avx2 (sap size &optional (init-utf8-state 0))
+    (count-chars-utf8-strict sap size init-utf8-state)))
 
 
 ;;; AVX-512 implementation
@@ -205,50 +162,51 @@
       (values nil nil (the fixnum chars)))))
 
 #+avx512
-(defun count-chars-utf8-strict-avx512 (sap size &optional (ed-init-state 0))
+(defun count-chars-utf8-strict-avx512 (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
-           (type (unsigned-byte 8) ed-init-state)
+           (type (unsigned-byte 10) init-utf8-state)
            (type sb-sys:system-area-pointer sap)
            (optimize (speed 3) (safety 1)))
   (let ((loop-end (logandc2 size 511))
-        (v80  +utf8-v80+)
-        (v0   +utf8-v0+)
-        (v194 +utf8-v194+)
-        (v244 +utf8-v244+)
-        (ved  +utf8-ved+)
-        (va0  +utf8-va0+)
-        (vbf  +utf8-vbf+)
-        (prev-was-ed (if (zerop ed-init-state) 0 1))
-        (ca0 0) (ca1 0) (ca2 0) (ca3 0))
+        (v7f +utf8-v7f+)
+        (v8f +utf8-v8f+)
+        (v9f +utf8-v9f+)
+        (vbf +utf8-vbf+)
+        (vc1 +utf8-vc1+)
+        (vdf +utf8-vdf+)
+        (vef +utf8-vef+)
+        (vf4 +utf8-vf4+)
+        (ve0 +utf8-ve0+)
+        (ved +utf8-ved+)
+        (vf0 +utf8-vf0+)
+        (utf8-state (logand init-utf8-state #x3FF))
+        (chars 0))
     (declare (type fixnum loop-end)
-             (type avx512bw:u8.64 v80 v0 v194 v244 ved va0 vbf)
-             (type (unsigned-byte 64) prev-was-ed)
-             (type (unsigned-byte 62) ca0 ca1 ca2 ca3))
-    (macrolet ((chunk (offset ca)
-                 `(multiple-value-bind (valid ed)
-                      (utf8-strict-bits-512
+             (type avx512bw:u8.64 v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
+             (type (unsigned-byte 10) utf8-state)
+             (type (unsigned-byte 62) chars))
+    (macrolet ((chunk (offset)
+                 `(multiple-value-bind (end1 end2 end3 end4 valid next-state)
+                      (utf8-validate-64
                        (avx512bw:u8.64-sap-ref sap (+ i ,offset))
-                       prev-was-ed v80 v0 v194 v244 ved va0 vbf)
-                    (setf prev-was-ed (ash ed -63))
-                    (incf ,ca (popcount64 valid)))))
+                       utf8-state v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
+                    (declare (ignore end1 end2 end3 end4))
+                    (setf utf8-state next-state)
+                    (incf chars (popcount64 valid)))))
       (loop for i of-type fixnum from 0 below loop-end by 512 do
-        (chunk 0   ca0)
-        (chunk 64  ca1)
-        (chunk 128 ca2)
-        (chunk 192 ca3)
-        (chunk 256 ca0)
-        (chunk 320 ca1)
-        (chunk 384 ca2)
-        (chunk 448 ca3)))
-    (let ((chars (+ ca0 ca1 ca2 ca3)))
-      (declare (type (unsigned-byte 64) chars))
-      (loop for j of-type fixnum from loop-end below size
-            for byte = (sb-sys:sap-ref-8 sap j)
-            for ascii = (<= 0 byte 127)
-            for vlead = (<= 194 byte 244)
-            for bad   = (and (= prev-was-ed 1) (<= #xA0 byte #xBF))
-            do (when (and (or ascii vlead) (not bad)) (incf chars))
-               (setf prev-was-ed (if (= byte #xED) 1 0)))
-      (values nil nil (the fixnum chars)))))
+        (chunk 0)
+        (chunk 64)
+        (chunk 128)
+        (chunk 192)
+        (chunk 256)
+        (chunk 320)
+        (chunk 384)
+        (chunk 448)))
+    (loop for j of-type fixnum from loop-end below size
+          do (multiple-value-bind (end-len next-state)
+                 (utf8-step-byte (sb-sys:sap-ref-8 sap j) utf8-state)
+               (when (> end-len 0) (incf chars))
+               (setf utf8-state next-state)))
+    (values nil nil (the fixnum chars) utf8-state)))
 
 ;;; kernels/chars.cl ends here

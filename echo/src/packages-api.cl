@@ -18,9 +18,10 @@
 
 (defpackage #:echo.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:hex-digit-char-p
+   #:octal-digit-char-p)
   (:import-from #:consutils.common
-   #:%hexp
-   #:%octalp
    #:c-escape-byte
    #:cstring
    #:errno

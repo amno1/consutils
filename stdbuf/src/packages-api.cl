@@ -18,6 +18,9 @@
 
 (defpackage #:stdbuf.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:split-string
    #:cstring
@@ -26,8 +29,6 @@
    #:with-cstrings
    #:strerror
    #:clear-errno
-   #:c-isspace-p
-   #:c-isdigit-p
    #:quote-arg
    #:exec-command
    #:%getenv

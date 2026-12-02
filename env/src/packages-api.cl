@@ -18,6 +18,11 @@
 
 (defpackage #:env.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:alphabetic-char-p
+   #:decimal-digit-char-p
+   #:whitespace-char-p
+   #:word-char-p)
   (:import-from #:consutils.common
    #:read-all-fd
    #:signal-number
@@ -28,8 +33,6 @@
    #:cstr
    #:with-cstrings
    #:strerror
-   #:c-isspace-p
-   #:c-isdigit-p
    #:utf8-locale-p
    #:to-octets
    #:byte-string

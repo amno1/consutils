@@ -64,15 +64,14 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "nice" "David MacKenzie" stream))
 
+;; Match nice.c's `s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] == '+')])'
 (defun %obsolete-adjustment-p (arg)
-  "Match nice.c's `s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] ==
-'+')])'."
   (with-cstrings (arg)
     (let ((len (length arg)))
       (when (and (>= len 2) (char= (char arg 0) #\-))
         (let* ((c1 (char arg 1))
                (idx (if (or (char= c1 #\-) (char= c1 #\+)) 2 1)))
-          (and (< idx len) (c-isdigit-p (char arg idx))))))))
+          (and (< idx len) (decimal-digit-char-p (char arg idx) :ascii)))))))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a NICE-CONFIG. Exits 125 on

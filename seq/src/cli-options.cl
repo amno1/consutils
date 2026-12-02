@@ -79,7 +79,7 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
     (and (>= (length arg) 2)
          (char= (char arg 0) #\-)
          (let ((c1 (char arg 1)))
-           (or (char= c1 #\.) (c-isdigit-p c1))))))
+           (or (char= c1 #\.) (decimal-digit-char-p c1 :ascii))))))
 
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a SEQ-CONFIG. Exits 1 on invalid usage."

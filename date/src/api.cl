@@ -280,10 +280,12 @@ NIL)."
          (main (if dot (subseq str 0 dot) str))
          (ss-str (if dot (subseq str (1+ dot)) nil)))
     (when (and ss-str
-               (or (/= (length ss-str) 2) (not (every #'digit-char-p ss-str))))
+               (or (/= (length ss-str) 2)
+                   (not (every (lambda (c) (decimal-digit-char-p c :ascii))
+                               ss-str))))
       (return-from %parse-posix-time (values nil nil nil)))
     (unless (and (case (length main) ((8 10 12) t))
-                 (every #'digit-char-p main))
+                 (every (lambda (c) (decimal-digit-char-p c :ascii)) main))
       (return-from %parse-posix-time (values nil nil nil)))
     (let* ((mm (parse-int main :start 0 :end 2))
            (dd (parse-int main :start 2 :end 4))
@@ -387,8 +389,10 @@ NIL)."
            (frac-part (if dot (subseq num (1+ dot)) "")))
       (when (or (zerop (length int-part))
                 (> (length int-part) 18)
-                (not (every #'digit-char-p int-part))
-                (not (every #'digit-char-p frac-part)))
+                (not (every (lambda (c) (decimal-digit-char-p c :ascii))
+                            int-part))
+                (not (every (lambda (c) (decimal-digit-char-p c :ascii))
+                            frac-part)))
         (return-from %parse-epoch-string (values nil nil nil)))
       (let* ((sec (the fixnum (parse-integer int-part)))
              (flen (length frac-part))
@@ -585,7 +589,7 @@ else."
            (type fixnum start end))
   (and (< start end)
        (loop for i of-type fixnum from start below end
-             always (digit-char-p (char str i)))))
+             always (decimal-digit-char-p (char str i) :ascii))))
 
 (defun %parse-iso-date-range (tok start end)
   "Parse YYYY-MM-DD or YYYYMMDD in TOK[START..END). Returns (VALUES Y M D) or
@@ -629,9 +633,10 @@ else."
              (p2 (if s2 (subseq tok (1+ s1) s2) (subseq tok (1+ s1))))
              (p3 (if s2 (subseq tok (1+ s2)) nil)))
         (when (and (plusp (length p1)) (plusp (length p2))
-                   (every #'digit-char-p p1) (every #'digit-char-p p2)
+                   (%all-digits-p p1 0 (length p1))
+                   (%all-digits-p p2 0 (length p2))
                    (or (null p3)
-                       (and (plusp (length p3)) (every #'digit-char-p p3))))
+                       (%all-digits-p p3 0 (length p3))))
           (let ((n1 (parse-int p1)) (n2 (parse-int p2)))
             (cond
               ((null p3)
@@ -660,8 +665,8 @@ else."
            (type fixnum i))
   (and (char= (char str i) #\,)
        (not (and (< 0 i (1- (length str)))
-                 (digit-char-p (char str (1- i)))
-                 (digit-char-p (char str (1+ i)))))))
+                 (decimal-digit-char-p (char str (1- i)) :ascii)
+                 (decimal-digit-char-p (char str (1+ i)) :ascii)))))
 
 (defun %iso-split-pos (str start end)
   "Return index of ISO 'T'/'t' separator in STR[START..END) if preceded by
@@ -674,7 +679,7 @@ a valid ISO date and followed by a digit, else NIL."
     (when (and tpos
                (>= (- tpos start) 8)
                (< (1+ tpos) end)
-               (digit-char-p (char str (1+ tpos)))
+               (decimal-digit-char-p (char str (1+ tpos)) :ascii)
                (%parse-iso-date-range str start tpos))
       tpos)))
 
@@ -692,8 +697,9 @@ a valid ISO date and followed by a digit, else NIL."
   (loop with out = nil
         for tok in tokens
         for half = (%meridian tok)
-        do (if (and half out (digit-char-p (char (first out)
-                                                 (1- (length (first out))))))
+        do (if (and half out (decimal-digit-char-p
+                              (char (first out) (1- (length (first out))))
+                              :ascii))
                (setf (first out) (concatenate 'cstring (first out) half))
                (push tok out))
         finally (return (nreverse out))))
@@ -702,7 +708,9 @@ a valid ISO date and followed by a digit, else NIL."
   "Return true if TOK is a time of day with no zone, am or pm."
   (declare (type string tok))
   (and (find #\: tok)
-       (every (lambda (c) (or (digit-char-p c) (find c ":.,"))) tok)))
+       (every (lambda (c)
+                (or (decimal-digit-char-p c :ascii) (find c ":.,")))
+              tok)))
 
 (defun %zone-digits-p (tok start)
   "Return true if TOK from START could be the digits of a zone offset."
@@ -710,7 +718,8 @@ a valid ISO date and followed by a digit, else NIL."
            (type (integer 0 1) start))
   (let ((end (length tok)))
     (and (< start end)
-         (every (lambda (c) (or (digit-char-p c) (char= c #\:)))
+         (every (lambda (c)
+                  (or (decimal-digit-char-p c :ascii) (char= c #\:)))
                 (the string (subseq tok start))))))
 
 (defun %unit-info (tok)
@@ -738,7 +747,7 @@ or HHMM."
   (let ((tok (first tokens)))
     (and tok
          (<= 1 (length tok) 4)
-         (every #'digit-char-p tok)
+         (every (lambda (c) (decimal-digit-char-p c :ascii)) tok)
          ;; After a month it is a day or a year.
          (not (and (rest tokens)
                    (assoc (string-downcase (second tokens)) *month-names*
@@ -1062,7 +1071,7 @@ NEXT-TOKS)."
          (num (and utok (%signed-int-p (the cstring ntok))))
          (uinfo (and num (%unit-info (the cstring utok))))
          (weekday (and num (not uinfo) (not has-sign)
-                       (digit-char-p (char ntok 0))
+                       (decimal-digit-char-p (char ntok 0) :ascii)
                        (%weekday (the cstring (string-downcase utok))))))
     (when weekday
       (%dt-set-weekday st weekday num)
@@ -1183,7 +1192,7 @@ quarters, each with its summer time hint, -1 where both share a name."
            (type cstring tok))
   ;; The names are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((zone (and (alpha-char-p (char tok 0))
+  (let ((zone (and (alphabetic-char-p (char tok 0) :ascii)
                    (assoc tok (%local-zones (dt-state-tz st))
                           :test #'string-equal))))
     (when (and zone (null (dt-state-local-dst st)) (null (dt-state-tz-off st)))

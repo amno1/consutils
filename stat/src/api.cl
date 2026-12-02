@@ -474,12 +474,6 @@ SPECIAL     is its letter when execute permission is set as well."
         (or (svref cut start)
             (setf (svref cut start) (subseq format start end))))))
 
-(defun %run-decimal-point ()
-  "The decimal point of the locale, asked for once per run."
-  (cond ((null *decimal-point*) (cstr (decimal-point)))
-        (t (or (car *decimal-point*)
-               (setf (car *decimal-point*) (cstr (decimal-point)))))))
-
 (defun %resolve-quoting-style ()
   "The quoting style, shell-escape by default."
   (or *active-quoting-style*
@@ -657,7 +651,7 @@ INO is the inode number of the working directory."
   ;; A precision can be written with any number of digits.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((tail (subseq prefix (1+ dot))))
-    (if (and (plusp (length tail)) (c-isdigit-p (char tail 0)))
+    (if (and (plusp (length tail)) (decimal-digit-char-p (char tail 0) :ascii))
         (clamp-int (parse-integer tail))
         9)))
 
@@ -666,7 +660,7 @@ INO is the inode number of the working directory."
   (declare (type cstring prefix)
            (type fixnum dot))
   (loop with p of-type fixnum = (1- dot)
-        while (and (plusp p) (c-isdigit-p (char prefix (1- p))))
+        while (and (plusp p) (decimal-digit-char-p (char prefix (1- p)) :ascii))
         do (decf p)
         finally (return p)))
 
@@ -705,7 +699,7 @@ whole seconds, the total width and the precision."
       ((not dot) (values prefix 0 0))
       ((not (and (plusp precision)
                  (plusp dot)
-                 (c-isdigit-p (char prefix (1- dot)))))
+                 (decimal-digit-char-p (char prefix (1- dot)) :ascii)))
        (values (subseq prefix 0 dot) 0 precision))
       (t
        (let* ((p (%width-start prefix dot))
@@ -779,7 +773,7 @@ INT-LEN   is the number of bytes the whole seconds took."
   ;; The seconds are passed on as boxed integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (prefix)
-    (let ((dp (%run-decimal-point)))
+    (let ((dp (cstr (cached-decimal-point *decimal-point*))))
       (multiple-value-bind (sec-prefix width precision)
           (%epoch-layout prefix (length dp))
         (multiple-value-bind (sec frac minus-zero)
@@ -1036,7 +1030,9 @@ Returns the index of its last character and whether it failed."
            (type fixnum i)
            (type (member 8 16) radix))
   (and (< i (length format))
-       (digit-char-p (char format i) radix)))
+       (if (= radix 8)
+           (octal-digit-char-p (char format i))
+           (hex-digit-char-p (char format i)))))
 
 (defun %print-numeric-escape (format start radix max-digits)
   "Output the byte written in RADIX at START of FORMAT.

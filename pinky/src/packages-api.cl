@@ -18,6 +18,8 @@
 
 (defpackage #:pinky.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:lowercase-char-p)
   (:import-from #:consutils.common
    #:cstring
    #:errno

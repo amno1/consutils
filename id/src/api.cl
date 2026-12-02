@@ -52,7 +52,8 @@
     (let ((start
            (if (and (plusp (length string)) (char= (char string 0) #\+)) 1 0)))
       (and (< start (length string))
-           (every #'digit-char-p (subseq string start))
+           (loop for i fixnum from start below (length string)
+                 always (decimal-digit-char-p (char string i) :ascii))
            (let ((n (parse-integer string :start start)))
              (declare (type integer n))
              (and (typep n '(integer 0 4294967294)) n))))))

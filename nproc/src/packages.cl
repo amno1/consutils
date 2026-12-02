@@ -19,17 +19,18 @@
 (defpackage #:nproc.cli
   (:nicknames #:nproc)
   (:use #:cl #:nproc.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
-   #:c-isspace-p
    #:with-cli-args
    #:quote-arg
    #:print-version-info
    #:*invocation-name*
    #:program-usage-failure
    #:with-help-and-version
-   #:c-isdigit-p
    #:diag-errno
    #:integer-octets
    #:*out*

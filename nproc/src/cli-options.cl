@@ -66,11 +66,13 @@ then they will determine the minimum and maximum returned value respectively.
 decimal number (leading white space and + allowed); too large is clamped."
   (with-cstrings (string)
     (let* ((n (length string))
-           (i (or (position-if-not #'c-isspace-p string) n))
+           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                   string)
+                  n))
            (i (if (and (< i n) (char= (char string i) #\+)) (1+ i) i)))
       (if (and (< i n)
                (loop for j from i below n
-                     always (c-isdigit-p (char string j))))
+                     always (decimal-digit-char-p (char string j) :ascii)))
           (clamp-ulong (parse-integer string :start i))
           (progn (diag "invalid number: ~a" (quote-arg string))
                  (sb-ext:exit :code 1 :abort t))))))

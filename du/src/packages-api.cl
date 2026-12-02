@@ -18,6 +18,11 @@
 
 (defpackage #:du.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:ascii-char-p
+   #:decimal-digit-char-p
+   #:hex-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:out-name
    #:listing-quoting-style
@@ -31,7 +36,6 @@
    #:%closedir
    #:%close
    #:string-bytes
-   #:system-octets
    #:system-string
    #:name-external-format
    #:default-quoting-style

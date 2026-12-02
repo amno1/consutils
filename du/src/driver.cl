@@ -571,7 +571,11 @@ start of one.  Returns INDEX plus the number of names."
    :hash-all (or (not (null (du-config-files0-from config)))
                  (not (null (rest (du-config-files config))))
                  (eq (du-config-symlink-mode config) :logical))
-   :excludes (mapcar (lambda (p) (%c-bytes p)) (du-config-excludes config))
+   :excludes (mapcar (lambda (pattern)
+                       (sb-ext:string-to-octets
+                        pattern :external-format (name-external-format)
+                                :null-terminate t))
+                     (du-config-excludes config))
    :quote-style (%terminal-quoting-style config out-fd)
    :line-buffered (and (not *out-stream*) (= (%isatty out-fd) 1))
    :out-fd out-fd))

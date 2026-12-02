@@ -39,7 +39,7 @@ capitalized."
                    (when (plusp (length user-name))
                      (let ((first-ch (char user-name 0)))
                        (write-char
-                        (if (and (char>= first-ch #\a) (char<= first-ch #\z))
+                        (if (lowercase-char-p first-ch :ascii)
                             (char-upcase first-ch)
                             first-ch)
                         out)
@@ -178,4 +178,5 @@ capitalized."
       (when (pinky-config-include-plan-p config)
         (%cat-dotfile (format nil "Plan:~%") dir ".plan"))
       (terpri))))
+
 ;;; api.cl ends here

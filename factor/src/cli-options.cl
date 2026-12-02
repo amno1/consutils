@@ -53,8 +53,7 @@ are specified on the command line, read them from standard input.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "factor"
-                      "Paul Rubin, Torbjorn Granlund, and
-Niels Moller"
+                      "Paul Rubin, Torbjorn Granlund, and Niels Moller"
                       stream))
 
 (defun parse-cli-args (args)
@@ -75,4 +74,5 @@ Exits 1 on invalid option."
             (:version (setf (factor-config-action config) :version)
                       (return-from parse-cli-args config))))
     config))
+
 ;;; cli-options.cl ends here

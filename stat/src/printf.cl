@@ -67,7 +67,9 @@
   (loop with n of-type (integer 0) = 0
         with i of-type fixnum = start
         for digit = (and (< i (length string))
-                         (digit-char-p (char string i)))
+                         (let ((ch (char string i)))
+                           (and (decimal-digit-char-p ch :ascii)
+                                (digit-char-p ch))))
         while digit
         do (setf n (min (1+ +int-max+) (+ (* n 10) digit)))
            (incf i)

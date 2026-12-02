@@ -18,6 +18,8 @@
 
 (defpackage #:expr.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p)
   (:import-from #:consutils.common
    #:%strcoll
    #:system-octets

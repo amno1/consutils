@@ -20,7 +20,3 @@ Checked against GNU `factor` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/factor
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (buffered line/pipe
-output, raw diagnostics, quoting), `api.cl` (trial division, Baillie-PSW primality test,
-Pollard-Brent rho factorization, integer validation), `cli-options.cl`, `driver.cl`, `main.cl`.

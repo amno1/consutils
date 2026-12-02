@@ -19,9 +19,3 @@ and files. Checked against GNU `du` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/du
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc bindings for `stat`, `lstat`,
-`fnmatch`, `isatty`, `write`, `localtime_r`, `tzset`, `strftime`, `setlocale`), `api.cl` (`duinfo`,
-`stat-entry`, block-size & threshold parsing, gnulib `human_readable`, `excluded-file-name-p`,
-`format-time`, `quotearg`), `cli-options.cl`, `driver.cl` (post-order directory walk, hard-link
-deduplication, cycle detection, `--files0-from`, `--total`), `main.cl`.

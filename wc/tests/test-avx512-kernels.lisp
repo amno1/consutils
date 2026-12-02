@@ -183,8 +183,9 @@
                    '(0 1 2 8 9 12 13 20 32 63 64 65 100 127 128 129 191 192 193
                      255 256 257 1000 4096 4097)
                    (loop for k from 1 to 40 collect k))
-         nconc (loop for ws in '(0 255)
-                     collect (cons (random-buffer n :seed (+ n ws 1)) ws)))
+         nconc (loop for init-word in '(0 1)
+                     collect (cons (random-buffer n :seed (+ n init-word 1))
+                                   init-word)))
    (list (cons (make-array 0 :element-type '(unsigned-byte 8)) 0)
          (cons (make-array 200 :element-type '(unsigned-byte 8)
                            :initial-element 32) 0)
@@ -197,40 +198,43 @@
                   '(vector (unsigned-byte 8))) 0)
          (cons
           (coerce (loop for i from 0 below 300 collect (if (evenp i) 32 65))
-                  '(vector (unsigned-byte 8))) 255))
+                  '(vector (unsigned-byte 8))) 1))
    ;; whitespace run straddling exactly the 64-byte chunk boundary
    (let ((buf (make-array 130 :element-type '(unsigned-byte 8)
                           :initial-element 65)))
      (loop for i from 60 below 68 do (setf (aref buf i) 32))
-     (list (cons buf 0) (cons buf 255)))
+     (list (cons buf 0) (cons buf 1)))
    (let ((buf (file-prefix "tests/plato1g.txt")))
-     (when buf (list (cons buf 0) (cons buf 255))))))
+     (when buf (list (cons buf 0) (cons buf 1))))))
 
 (defparameter *utf8-buffers*
   (append
    (loop for n in '(0 1 3 10 30 63 64 65 100 127 128 129 191 192 193 200 255 256
                     257 1000)
-         nconc (loop for ws in '(0 255)
-                     collect (cons (utf8-buffer n :seed (+ n ws 2)) ws)))
+         nconc (loop for init-word in '(0 1)
+                     collect (cons (utf8-buffer n :seed (+ n init-word 2))
+                                   init-word)))
    ;; whitespace run straddling the 128-byte chunk boundary
    (let ((buf (make-array 260 :element-type '(unsigned-byte 8)
                           :initial-element 65)))
      (loop for i from 124 below 132 do (setf (aref buf i) 32))
-     (list (cons buf 0) (cons buf 255)))
+     (list (cons buf 0) (cons buf 1)))
    (let ((buf (file-prefix "tests/plato1g.txt")))
-     (when buf (list (cons buf 0) (cons buf 255))))))
+     (when buf (list (cons buf 0) (cons buf 1))))))
 
 (defparameter *utf8-strict-buffers*
   (append
    (loop for n in '(0 1 3 10 30 63 64 65 100 127 128 129 191 192 193 200 255 256
                     257 1000)
-         nconc (loop for ws in '(0 255)
-                     collect (cons (utf8-strict-buffer n :seed (+ n ws 3)) ws)))
+         nconc (loop for init-word in '(0 1)
+                     collect (cons (utf8-strict-buffer n
+                                                       :seed (+ n init-word 3))
+                                   init-word)))
    ;; whitespace/surrogate runs straddling the 128-byte chunk boundary
    (let ((buf (make-array 260 :element-type '(unsigned-byte 8)
                           :initial-element 65)))
      (loop for i from 124 below 132 do (setf (aref buf i) 32))
-     (list (cons buf 0) (cons buf 255)))
+     (list (cons buf 0) (cons buf 1)))
    (let ((buf (make-array 260 :element-type '(unsigned-byte 8)
                           :initial-element 65)))
      ;; illegal surrogate straddling the boundary
@@ -242,7 +246,7 @@
      (setf (aref buf 127) #xED (aref buf 128) #xA0)
      (list (cons buf 0)))
    (let ((buf (file-prefix "tests/plato1g.txt")))
-     (when buf (list (cons buf 0) (cons buf 255))))))
+     (when buf (list (cons buf 0) (cons buf 1))))))
 
 
 ;; one PARACHUTE test per kernel
@@ -279,39 +283,66 @@
           (make-array 63 :element-type '(unsigned-byte 8) :initial-element 65))
          (suffix
           (make-array 63 :element-type '(unsigned-byte 8) :initial-element 66))
-         ;; [63 bytes 'A'] + [#xED] + [#xA0] + [63 bytes 'B'] = 128 bytes
+         ;; [63 'A'] + [#xED #xA0] (illegal surrogate) + [63 'B']
          (full (coerce (append (coerce prefix 'list) '(#xED #xA0)
                                (coerce suffix 'list))
                        '(simple-array (unsigned-byte 8) (*))))
          (chunk1 (subseq full 0 64)) ; ends with #xED
-         (chunk2 (subseq full 64)))  ; begins with #xA0
+         (chunk2 (subseq full 64))  ; begins with #xA0
+         ;; [63 'A'] + [#xE2 #x82 #xAC] (valid U+20AC) + [63 'B']
+         (valid3 (coerce (append (coerce prefix 'list) '(#xE2 #x82 #xAC)
+                                 (coerce suffix 'list))
+                         '(simple-array (unsigned-byte 8) (*))))
+         (v3-c1 (subseq valid3 0 65)) ; ends with #xE2 #x82
+         (v3-c2 (subseq valid3 65))  ; begins with #xAC
+         ;; [62 'A'] + [#xF0 #x9F #x98 #x80] (valid U+1F600) + [62 'B']
+         (valid4 (coerce (append (subseq (coerce prefix 'list) 0 62)
+                                 '(#xF0 #x9F #x98 #x80)
+                                 (subseq (coerce suffix 'list) 0 62))
+                         '(simple-array (unsigned-byte 8) (*))))
+         (v4-c1 (subseq valid4 0 64)) ; ends with #xF0 #x9F
+         (v4-c2 (subseq valid4 64))) ; begins with #x98 #x80
     (with-sap-from-bytes (sap full)
       (let ((total-chars
              (nth-value 2 (count-chars-utf8-strict sap (length full) 0))))
+        (parachute:is = 126 total-chars)
         (with-sap-from-bytes (c1-sap chunk1)
           (with-sap-from-bytes (c2-sap chunk2)
-            (let* ((c1-chars (nth-value 2 (count-chars-utf8-strict
-                                           c1-sap (length chunk1) 0)))
-                   (c2-chars (nth-value 2 (count-chars-utf8-strict
-                                           c2-sap (length chunk2) 1))))
-              ;; The sum with threaded carry matches total
-              (parachute:is = total-chars (+ c1-chars c2-chars))
-              ;; All backends agree on chunk2 with init-ed = 1
-              #+avx2
-              (parachute:is eql t
-                            (equal
-                             (multiple-value-list (count-chars-utf8-strict
-                                                   c2-sap (length chunk2) 1))
-                             (multiple-value-list (count-chars-utf8-strict-avx2
-                                                   c2-sap (length chunk2) 1))))
-              #+avx512
-              (parachute:is eql t
-                            (equal
-                             (multiple-value-list (count-chars-utf8-strict
-                                                   c2-sap (length chunk2) 1))
-                             (multiple-value-list
-                              (count-chars-utf8-strict-avx512
-                               c2-sap (length chunk2) 1)))))))))))
+            (multiple-value-bind (_1 __1 c1-chars st1)
+                (count-chars-utf8-strict c1-sap (length chunk1) 0)
+              (declare (ignore _1 __1))
+              (let ((c2-chars (nth-value 2 (count-chars-utf8-strict
+                                            c2-sap (length chunk2) st1))))
+                (parachute:is = total-chars (+ c1-chars c2-chars))
+                #+avx2
+                (parachute:is eql t
+                              (equal
+                               (multiple-value-list (count-chars-utf8-strict
+                                                     c2-sap (length chunk2) st1))
+                               (multiple-value-list (count-chars-utf8-strict-avx2
+                                                     c2-sap (length chunk2) st1))))
+                #+avx512
+                (parachute:is eql t
+                              (equal
+                               (multiple-value-list (count-chars-utf8-strict
+                                                     c2-sap (length chunk2) st1))
+                               (multiple-value-list
+                                (count-chars-utf8-strict-avx512
+                                 c2-sap (length chunk2) st1))))))))))
+    (dolist (pair (list (list valid3 v3-c1 v3-c2 127)
+                        (list valid4 v4-c1 v4-c2 125)))
+      (destructuring-bind (buf c1 c2 want) pair
+        (with-sap-from-bytes (bsap buf)
+          (parachute:is = want (nth-value 2 (count-chars-utf8-strict
+                                             bsap (length buf) 0))))
+        (with-sap-from-bytes (c1s c1)
+          (with-sap-from-bytes (c2s c2)
+            (multiple-value-bind (_1 __1 n1 st1)
+                (count-chars-utf8-strict c1s (length c1) 0)
+              (declare (ignore _1 __1))
+              (let ((n2 (nth-value 2 (count-chars-utf8-strict
+                                      c2s (length c2) st1))))
+                (parachute:is = want (+ n1 n2))))))))))
 
 (parachute:define-test public-api-smoke-test
   (let ((text (sb-ext:string-to-octets
@@ -370,6 +401,355 @@
              ;; Crucial check: fd offset must not have been moved to EOF
              (parachute:is = 0 (sb-posix:lseek fd 0 sb-posix:seek-cur))))
       (sb-posix:close fd))))
+
+(defconstant +test-mask-chars+ 1)
+(defconstant +test-mask-words+ 2)
+(defconstant +test-mask-lines+ 4)
+
+(defun %merge-two-chunks (mask c1 c2)
+  "Reference 3-state associative merge for chunk C1 followed by C2."
+  (destructuring-bind (l1 w1 ch1 end1 any1 sv1 st1) c1
+    (declare (ignore st1))
+    (destructuring-bind (l2 w2 ch2 end2 any2 sv2 st2) c2
+      (let* ((adj (+ w1 w2 (if (and (= end1 1) (= sv2 1)) -1 0)))
+             (new-end (if (= any2 1) end2 end1))
+             (new-any (if (or (= any1 1) (= any2 1)) 1 0))
+             (new-sv (if (= any1 1) sv1 sv2)))
+        (list (if (plusp (logand mask +test-mask-lines+)) (+ l1 l2) 0)
+              (if (plusp (logand mask +test-mask-words+)) adj 0)
+              (if (plusp (logand mask +test-mask-chars+)) (+ ch1 ch2) 0)
+              new-end new-any new-sv st2)))))
+
+(defun %utf8-bytes (codepoints)
+  "Encode a sequence of integers/strings/byte-vectors into a UTF-8 octet vector."
+  (let ((out (make-array 0 :element-type '(unsigned-byte 8)
+                           :adjustable t :fill-pointer 0)))
+    (dolist (item codepoints)
+      (etypecase item
+        (string
+         (loop for b across (sb-ext:string-to-octets item :external-format :utf-8)
+               do (vector-push-extend b out)))
+        (integer
+         (if (< item #x80)
+             (vector-push-extend item out)
+             (loop for b across (sb-ext:string-to-octets
+                                 (string (code-char item))
+                                 :external-format :utf-8)
+                   do (vector-push-extend b out))))
+        (vector
+         (loop for b across item do (vector-push-extend b out)))))
+    (coerce out '(simple-array (unsigned-byte 8) (*)))))
+
+(parachute:define-test three-state-associative-word-engine
+  ;; Transparent bytes in ASCII mode must not split words or count as words.
+  (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+    (dolist (pair (list (list #(#x61 #x00 #x62) 1 1 1)          ; "a\0b"
+                        (list #(#x00 #x01 #x7F #xFF) 0 0 0)     ; all transparent
+                        (list #(#x20 #x00 #x62) 1 1 0)          ; " \0b"
+                        (list #(#x61 #x00 #x20) 1 0 1)          ; "a\0 "
+                        (list #(#x61 #x08 #x0E #x1F #x62) 1 1 1)))
+      (destructuring-bind (bytes want-w want-end want-sv) pair
+        (with-sap-from-bytes (sap bytes)
+          (multiple-value-bind (l w c end any sv)
+              (dispatch-kernel impl +test-mask-words+ :chars sap (length bytes)
+                               0 0 nil nil)
+            (declare (ignore l c any))
+            (parachute:is = want-w w)
+            (parachute:is = want-end end)
+            (parachute:is = want-sv sv)))))
+    ;; All-transparent buffer must report any-event=0 and end-in-word=0
+    (let ((trans (make-array 140 :element-type '(unsigned-byte 8)
+                                 :initial-element #x00)))
+      (setf (aref trans 0) #x01
+            (aref trans 64) #x7F
+            (aref trans 128) #xFE)
+      (with-sap-from-bytes (sap trans)
+        (multiple-value-bind (l w c end any sv)
+            (dispatch-kernel impl +test-mask-words+ :chars sap (length trans)
+                             0 0 nil nil)
+          (declare (ignore l c))
+          (parachute:is = 0 w)
+          (parachute:is = 0 end)
+          (parachute:is = 0 any)
+          (parachute:is = 0 sv))))
+    ;; Associative split test across transparent run bridging > 64 bytes
+    (let ((buf (make-array 160 :element-type '(unsigned-byte 8)
+                               :initial-element #x00)))
+      (setf (aref buf 0) (char-code #\a)
+            (aref buf 159) (char-code #\b))
+      (with-sap-from-bytes (sap buf)
+        (dolist (split '(1 32 63 64 65 80 127 128 159))
+          (let ((c1 (multiple-value-list
+                     (dispatch-kernel impl +test-mask-words+ :chars sap split
+                                      0 0 nil nil)))
+                (c2 (multiple-value-list
+                     (dispatch-kernel impl +test-mask-words+ :chars
+                                      (sb-sys:sap+ sap split) (- 160 split)
+                                      0 0 nil nil))))
+            (let ((merged (%merge-two-chunks +test-mask-words+ c1 c2)))
+              (parachute:is = 1 (second merged))
+              (parachute:is = 1 (fourth merged))
+              (parachute:is = 1 (fifth merged))
+              (parachute:is = 1 (sixth merged)))))))))
+
+(parachute:define-test utf8-word-classification-and-posixly-correct
+  (let ((ws-separators '(#x00A0 #x1680 #x2000 #x2001 #x2002 #x2003 #x2004
+                         #x2005 #x2006 #x2007 #x2008 #x2009 #x200A #x2028
+                         #x2029 #x202F #x205F #x3000))
+        (nbspaces '(#x00A0 #x2007 #x202F #x2060))
+        (impls '(:generic #+avx2 :avx2 #+avx512 :avx512)))
+    (dolist (impl impls)
+      ;; All non-ASCII Unicode White_Space (except nbspace under POSIXLY_CORRECT)
+      (dolist (cp ws-separators)
+        (let ((buf (%utf8-bytes (list "alpha" cp "beta"))))
+          (with-sap-from-bytes (sap buf)
+            (parachute:is = 2
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sap
+                                                        (length buf)
+                                                        0 0 t nil))))))
+      ;; U+0085 (NEL) is transparent C1 control (GNU wc 9.12 / glibc parity)
+      (dolist (posix '(nil t))
+        (let ((joined (%utf8-bytes (list "alpha" #x0085 "beta")))
+              (alone (%utf8-bytes (list #x0085))))
+          (with-sap-from-bytes (sj joined)
+            (parachute:is = 1
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sj
+                                                        (length joined)
+                                                        0 0 t posix))))
+          (with-sap-from-bytes (sa alone)
+            (parachute:is = 0
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sa
+                                                        (length alone)
+                                                        0 0 t posix))))))
+      ;; nbspaces: word separators by default, visible under POSIXLY_CORRECT=1
+      (dolist (cp nbspaces)
+        (let ((joined (%utf8-bytes (list "alpha" cp "beta")))
+              (alone (%utf8-bytes (list cp))))
+          (with-sap-from-bytes (sj joined)
+            (parachute:is = 2
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sj
+                                                        (length joined)
+                                                        0 0 t nil)))
+            (parachute:is = 1
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sj
+                                                        (length joined)
+                                                        0 0 t t))))
+          (with-sap-from-bytes (sa alone)
+            (parachute:is = 0
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sa
+                                                        (length alone)
+                                                        0 0 t nil)))
+            (parachute:is = 1
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sa
+                                                        (length alone)
+                                                        0 0 t t))))))
+      ;; Cf format chars (U+200B, U+FEFF) are visible
+      (dolist (cf '(#x200B #xFEFF))
+        (let ((buf (%utf8-bytes (list "a " cf " b"))))
+          (with-sap-from-bytes (sap buf)
+            (parachute:is = 3
+                          (nth-value 1 (dispatch-kernel impl +test-mask-words+
+                                                        :chars-strict sap
+                                                        (length buf)
+                                                        0 0 t nil))))))
+      ;; Emoji, CJK, Cyrillic, Arabic, and Tier-2 mixed pages (U+0378 Cn vs U+037A Lm)
+      (let* ((buf (%utf8-bytes
+                   (list "hi " #x1F600 " " #x4E2D #xAC00 " "
+                         #x0416 " " #x0627 " " "x" #x0378 "y" " " #x037A
+                         " " #x1FFFE "z")))
+             (mask (logior +test-mask-lines+ +test-mask-words+ +test-mask-chars+)))
+        (with-sap-from-bytes (sap buf)
+          (multiple-value-bind (l w c)
+              (dispatch-kernel impl mask :chars-strict sap (length buf)
+                               0 0 t nil)
+            (parachute:is = 0 l)
+            ;; hi (1), emoji (2), CJK+Hangul (3), Cyrillic (4), Arabic (5),
+            ;; x<Cn>y (6), <Lm> (7), <Cn>z (8)
+            (parachute:is = 8 w)
+            (parachute:is = 20 c)))))))
+
+(parachute:define-test utf8-strict-rfc3629-edge-cases
+  (let ((cases
+          ;; (bytes expected-strict-chars expected-utf8-words)
+          (list (list #(#xC0 #x80) 0 0)                   ; overlong 2B
+                (list #(#xC1 #xBF) 0 0)                   ; overlong 2B
+                (list #(#xE0 #x80 #x80) 0 0)              ; overlong 3B
+                (list #(#xE0 #x9F #xBF) 0 0)              ; overlong 3B max
+                (list #(#xE0 #xA0 #x80) 1 1)              ; U+0800 valid min 3B
+                (list #(#xED #x9F #xBB) 1 1)              ; U+D7FB assigned max pre-surrogate
+                (list #(#xED #x9F #xBF) 1 0)              ; U+D7FF valid UTF-8, Cn unassigned
+                (list #(#xED #xA0 #x80) 0 0)              ; U+D800 surrogate invalid
+                (list #(#xED #xBF #xBF) 0 0)              ; U+DFFF surrogate invalid
+                (list #(#xF0 #x80 #x80 #x80) 0 0)         ; overlong 4B
+                (list #(#xF0 #x8F #xBF #xBF) 0 0)         ; overlong 4B max
+                (list #(#xF0 #x90 #x80 #x80) 1 1)         ; U+10000 valid min 4B
+                (list #(#xF4 #x8F #xBF #xBD) 1 1)         ; U+10FFFD PUA visible
+                (list #(#xF4 #x8F #xBF #xBF) 1 0)         ; U+10FFFF valid UTF-8, Cn nonchar
+                (list #(#xF4 #x90 #x80 #x80) 0 0)         ; > U+10FFFF invalid
+                (list #(#xF5 #x80 #x80 #x80) 0 0)         ; F5 invalid lead
+                (list #(#x80 #xBF #xFF) 0 0)              ; stray continuations + FF
+                (list #(#x61 #xE2 #x82 #x62) 2 1)         ; truncated 3B between a and b
+                (list #(#x61 #xF0 #x9F #x98 #x62) 2 1)))) ; truncated 4B between a and b
+    (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+      (dolist (c cases)
+        (destructuring-bind (bytes want-c want-w) c
+          (let ((vec (coerce bytes '(simple-array (unsigned-byte 8) (*)))))
+            (with-sap-from-bytes (sap vec)
+              (multiple-value-bind (l w ch)
+                  (dispatch-kernel impl (logior +test-mask-words+ +test-mask-chars+)
+                                   :chars-strict sap (length vec)
+                                   0 0 t nil)
+                (declare (ignore l))
+                (parachute:is = want-c ch)
+                (parachute:is = want-w w)))))))))
+
+(parachute:define-test fd-scheduler-mt-offset-and-pipe-carry
+  (let* ((tmp (format nil "/tmp/wc-phase6-~D-~D.txt"
+                      (sb-posix:getpid) (get-universal-time)))
+         ;; Build ~4.5 KiB buffer placing multi-byte UTF-8 right across 256B/512B/1024B cuts
+         (parts '())
+         (pattern (%utf8-bytes (list "abc " #x00E9 "def" #x20AC " " #x1F600
+                                     #x00A0 "gh" #x2060 "ij" #x0085 "k" #x200B "m" #x0A))))
+    (loop repeat 180 do (push pattern parts))
+    (let* ((data (apply #'concatenate '(simple-array (unsigned-byte 8) (*)) parts))
+           (total-len (length data))
+           (mask (logior +test-mask-lines+ +test-mask-words+ +test-mask-chars+)))
+      (unwind-protect
+           (progn
+             (with-open-file (out tmp :direction :output
+                                      :if-exists :supersede
+                                      :element-type '(unsigned-byte 8))
+               (write-sequence data out))
+             ;; Verify linear vs MT (4 threads) on chunk-size=256 from offset 0 and non-zero offsets
+             (dolist (posix '(nil t))
+               (dolist (utf8-w '(nil t))
+                 (let ((cmode (if utf8-w :chars-strict :chars)))
+                   (dolist (offset '(0 7 255 257))
+                     (let ((tail-len (- total-len offset)))
+                       (multiple-value-bind (exp-l exp-w exp-c)
+                           (with-sap-from-bytes (sap data)
+                             (dispatch-kernel :generic mask cmode
+                                              (sb-sys:sap+ sap offset) tail-len
+                                              0 0 utf8-w posix))
+                         (let ((fd1 (sb-posix:open tmp sb-posix:o-rdonly))
+                               (fd4 (sb-posix:open tmp sb-posix:o-rdonly)))
+                           (unwind-protect
+                                (progn
+                                  (when (plusp offset)
+                                    (sb-posix:lseek fd1 offset sb-posix:seek-set)
+                                    (sb-posix:lseek fd4 offset sb-posix:seek-set))
+                                  (let ((impl (or #+avx512 :avx512 #+avx2 :avx2 :generic)))
+                                    (multiple-value-bind (l1 w1 c1 b1 e1)
+                                        (process-fd fd1 mask cmode impl 1 256 utf8-w posix)
+                                      (multiple-value-bind (l4 w4 c4 b4 e4)
+                                          (process-fd fd4 mask cmode impl 4 256 utf8-w posix)
+                                        (parachute:is eql nil e1)
+                                        (parachute:is eql nil e4)
+                                        (parachute:is = exp-l l1)
+                                        (parachute:is = exp-w w1)
+                                        (parachute:is = exp-c c1)
+                                        (parachute:is = tail-len b1)
+                                        (parachute:is = exp-l l4)
+                                        (parachute:is = exp-w w4)
+                                        (parachute:is = exp-c c4)
+                                        (parachute:is = tail-len b4)))))
+                             (sb-posix:close fd1)
+                             (sb-posix:close fd4)))))))))
+             ;; Pipe streaming with tiny 64-byte chunk reads across multi-byte boundaries
+             (let ((pipe-slice (subseq data 0 2048)))
+               (multiple-value-bind (exp-l exp-w exp-c)
+                   (with-sap-from-bytes (sap pipe-slice)
+                     (dispatch-kernel :generic mask :chars-strict sap (length pipe-slice)
+                                      0 0 t nil))
+                 (multiple-value-bind (rfd wfd) (sb-posix:pipe)
+                   (unwind-protect
+                        (progn
+                          (sb-sys:with-pinned-objects (pipe-slice)
+                            (let ((written 0)
+                                  (len (length pipe-slice))
+                                  (sap (sb-sys:vector-sap pipe-slice)))
+                              (loop while (< written len)
+                                    do (incf written
+                                             (sb-posix:write wfd (sb-sys:sap+ sap written)
+                                                             (- len written))))))
+                          (sb-posix:close wfd)
+                          (setf wfd -1)
+                          (let ((impl (or #+avx512 :avx512 #+avx2 :avx2 :generic)))
+                            (multiple-value-bind (pl pw pc pb pe)
+                                (process-fd-linear rfd mask :chars-strict impl 64 t nil)
+                              (parachute:is eql nil pe)
+                              (parachute:is = exp-l pl)
+                              (parachute:is = exp-w pw)
+                              (parachute:is = exp-c pc)
+                              (parachute:is = (length pipe-slice) pb))))
+                     (when (>= wfd 0) (ignore-errors (sb-posix:close wfd)))
+                     (sb-posix:close rfd))))))
+        (ignore-errors (delete-file tmp))))))
+
+(parachute:define-test cross-backend-randomized-fuzz
+  (let ((seed 123456789)
+        (mask (logior +test-mask-lines+ +test-mask-words+ +test-mask-chars+))
+        (palette (list (sb-ext:string-to-octets "a" :external-format :utf-8)
+                       (sb-ext:string-to-octets " " :external-format :utf-8)
+                       (sb-ext:string-to-octets (string #\Newline) :external-format :utf-8)
+                       #(#x00) #(#x07) #(#x7F) #(#x80) #(#xC0 #x80)
+                       #(#xED #xA0 #x80) #(#xF4 #x90 #x80 #x80)
+                       (%utf8-bytes '(#x0085))
+                       (%utf8-bytes '(#x00A0))
+                       (%utf8-bytes '(#x2007))
+                       (%utf8-bytes '(#x200B))
+                       (%utf8-bytes '(#x2060))
+                       (%utf8-bytes '(#x0378))
+                       (%utf8-bytes '(#x0416))
+                       (%utf8-bytes '(#x4E2D))
+                       (%utf8-bytes '(#x1F600)))))
+    (flet ((next-rand (n)
+             (setf seed (logand (+ (* seed 1664525) 1013904223) #xFFFFFFFF))
+             (mod seed n)))
+      (let* ((npal (length palette))
+             (stream-vec (make-array 0 :element-type '(unsigned-byte 8)
+                                       :adjustable t :fill-pointer 0)))
+        (loop repeat 600
+              do (let ((tok (nth (next-rand npal) palette)))
+                   (loop for b across tok do (vector-push-extend b stream-vec))))
+        (let ((full (coerce stream-vec '(simple-array (unsigned-byte 8) (*)))))
+          (dolist (len '(0 1 7 8 9 15 16 31 32 33 63 64 65 127 128 129 257 513 1025))
+            (when (<= len (length full))
+              (let ((sub (subseq full 0 len)))
+                (with-sap-from-bytes (sap sub)
+                  (dolist (utf8-w '(nil t))
+                    (let ((cmode (if utf8-w :chars-strict :chars)))
+                      (dolist (posix (if utf8-w '(nil t) '(nil)))
+                        (let ((ref (multiple-value-list
+                                    (dispatch-kernel :generic mask cmode sap len
+                                                     0 0 utf8-w posix))))
+                          ;; Cross-backend agreement
+                          (dolist (impl '(#+avx2 :avx2 #+avx512 :avx512))
+                            (let ((got (multiple-value-list
+                                        (dispatch-kernel impl mask cmode sap len
+                                                         0 0 utf8-w posix))))
+                              (parachute:is eql t (equal ref got))))
+                          ;; Associative split agreement at midpoint across all backends
+                          (when (>= len 2)
+                            (let ((split (ash len -1)))
+                              (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+                                (let* ((c1 (multiple-value-list
+                                            (dispatch-kernel impl mask cmode sap split
+                                                             0 0 utf8-w posix)))
+                                       (c2 (multiple-value-list
+                                            (dispatch-kernel impl mask cmode
+                                                             (sb-sys:sap+ sap split)
+                                                             (- len split)
+                                                             0 (seventh c1) utf8-w posix)))
+                                       (merged (%merge-two-chunks mask c1 c2)))
+                                  (parachute:is eql t (equal ref merged)))))))))))))))))))
 
 (let ((result (parachute:test :wordcount.api)))
   (sb-ext:exit :code (if (eq (parachute:status result) :passed) 0 1)))

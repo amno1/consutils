@@ -33,12 +33,15 @@
 not a base 10 integer."
   (with-cstrings (str)
     (let* ((len (length str))
-           (start (or (position-if-not #'c-isspace-p str) len))
+           (start (or (position-if-not
+                       (lambda (c) (whitespace-char-p c :ascii))
+                       str)
+                      len))
            (signed (and (< start len) (find (char str start) "+-")))
            (digits (if signed (1+ start) start)))
       (when (and (< digits len)
                  (loop for j from digits below len
-                       always (c-isdigit-p (char str j))))
+                       always (decimal-digit-char-p (char str j) :ascii)))
         (let* ((first (or (position #\0 str :start digits :test-not #'char=)
                           len))
                ;; Past two digits the number need not be read to be clamped.

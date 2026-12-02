@@ -20,8 +20,3 @@ formats. Checked against GNU `pinky` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/pinky
 ```
-
-Structure follows `who` and the other utilities: `packages.cl`, `common.cl`,
-`common/src/utmp.cl` (Linux 384-byte `utmp(5)` record parser), `api.cl` (GECOS `&` fullname
-expansion, `idle_string`, `time_string`, `--lookup` DNS canonicalization, TTY stat,
-formatters), `cli-options.cl`, `driver.cl`, `main.cl`.

@@ -27,7 +27,6 @@
    #:byte-string
    #:usage-fail
    #:*invocation-name*
-   #:*usage-exit-code*
    #:argmatch-message
    #:quote-arg
    #:usage-failure

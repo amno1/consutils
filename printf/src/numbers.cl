@@ -52,7 +52,8 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((n (length s)) (i 0) (neg nil))
     (declare (type fixnum n i))
-    (loop while (and (< i n) (c-isspace-byte-p (aref s i))) do (incf i))
+    (loop while (and (< i n) (whitespace-char-p (code-char (aref s i)) :ascii))
+          do (incf i))
     (when (and (< i n) (find (aref s i) '(43 45)))
       (setf neg (= (aref s i) 45))
       (incf i))
@@ -60,15 +61,17 @@
       (declare (type (member 8 10 16) base))
       (cond
         ((and (< (1+ i) n) (= (aref s i) 48) (find (aref s (1+ i)) '(120 88))
-              (< (+ i 2) n) (%hexp (aref s (+ i 2))))
+              (< (+ i 2) n) (hex-digit-char-p (code-char (aref s (+ i 2)))))
          (setf base 16 i (+ i 2)))
         ((and (< i n) (= (aref s i) 48))
          (setf base 8)))
       (let ((v 0) (any nil))
         (declare (type (integer 0) v))
-        (loop while (and (< i n)
-                         (let ((d (%hexp (aref s i)))) (and d (< d base))))
-              do (setf v (+ (* v base) (the (integer 0 15) (%hexp (aref s i))))
+        (loop for d = (and (< i n)
+                           (let ((ch (code-char (aref s i))))
+                             (and (ascii-char-p ch) (digit-char-p ch base))))
+              while d
+              do (setf v (+ (* v base) d)
                        any t)
                  (incf i))
         ;; A leading 0 is a digit itself, so only base 10 can find none.
@@ -186,7 +189,8 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (declare (type octets s))
   (loop with i of-type fixnum = 0
-        while (and (< i (length s)) (c-isspace-byte-p (aref s i)))
+        while (and (< i (length s))
+                   (whitespace-char-p (code-char (aref s i)) :ascii))
         do (incf i)
         finally (return
                   (if (and (< i (length s)) (find (aref s i) '(43 45)))
@@ -203,10 +207,8 @@
     (when (and (< end (length s)) (= (aref s end) 40))
       (let ((close (position 41 s :start end)))
         (when (and close
-                   (every (lambda (b)
-                            (or (<= 48 b 57) (<= 65 b 90)
-                                (<= 97 b 122) (= b 95)))
-                          (subseq s (1+ end) close)))
+                   (loop for k of-type fixnum from (1+ end) below close
+                         always (word-char-p (code-char (aref s k)) :ascii)))
           (setf end (1+ close)))))
     end))
 
@@ -223,14 +225,6 @@
         ((%starts-with-ci s i "nan")
          (values (make-long-double :nan negative 0 0) (%nan-end s i)))))
 
-(declaim (inline %radix-digit))
-(defun %radix-digit (byte radix)
-  "Return the value of BYTE as a digit of RADIX, or NIL."
-  (declare (type byte8 byte)
-           (type (member 10 16) radix))
-  (let ((digit (%hexp byte)))
-    (and digit (< digit radix) digit)))
-
 (defun %scan-digits (s i radix mantissa)
   "Add the digits of RADIX from I of S to MANTISSA.
 
@@ -241,7 +235,9 @@ Returns the mantissa, the index after the digits and how many there were."
   ;; Mantissas are integers of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with j of-type fixnum = i
-        for digit = (and (< j (length s)) (%radix-digit (aref s j) radix))
+        for digit = (and (< j (length s))
+                         (let ((ch (code-char (aref s j))))
+                           (and (ascii-char-p ch) (digit-char-p ch radix))))
         while digit
         do (setf mantissa (+ (* mantissa radix) digit))
            (incf j)
@@ -301,7 +297,8 @@ if it is a number at all."
             (incf j))
           (loop with value of-type (integer 0 100000000) = 0
                 with k of-type fixnum = j
-                while (and (< k n) (<= 48 (aref s k) 57))
+                while (and (< k n)
+                           (decimal-digit-char-p (code-char (aref s k)) :ascii))
                 do (setf value (min 100000000
                                     (+ (* value 10) (- (aref s k) 48))))
                    (incf k)
@@ -356,7 +353,7 @@ two readings, the one that goes further."
   ;; The values are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (ld problem end) (%strtold s)
-    (let* ((point (nth-value 0 (locale-numeric)))
+    (let* ((point (cached-decimal-point *point*))
            (code (and point (= (length point) 1) (char-code (char point 0))))
            (at (and code (/= code 46) (position code s))))
       (if at

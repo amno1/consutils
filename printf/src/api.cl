@@ -69,15 +69,19 @@
 (declaim (inline %byte-at %hex-at))
 (defun %byte-at (fmt i)
   "Return the byte at I of FMT, or NIL past its end."
-  (declare (type octets fmt)
-           (type fixnum i))
+  ;; I is checked here, so aref need not do it again.
+  (declare (optimize (speed 3) (safety 0))
+           (type octets fmt)
+           (type (and fixnum unsigned-byte) i))
   (and (< i (length fmt)) (aref fmt i)))
 
 (defun %hex-at (fmt i)
   "Return the value of the hex digit at I of FMT, or NIL if there is none."
-  (declare (type octets fmt)
-           (type fixnum i))
-  (and (< i (length fmt)) (%hexp (aref fmt i))))
+  (declare (optimize (speed 3) (safety 0))
+           (type octets fmt)
+           (type (and fixnum unsigned-byte) i))
+  (let ((b (%byte-at fmt i)))
+    (and b (hex-digit-char-p (code-char b)))))
 
 (defun %escape-hex (fmt p)
   "Print \\xHH, whose x is at P of FMT; return the index after it."
@@ -106,7 +110,8 @@ OCTAL-0 says that it has a leading 0 which does not count."
                                     (1+ p)
                                     p)
         repeat 3
-        for digit = (%octalp (%byte-at fmt i))
+        for b = (%byte-at fmt i)
+        for digit = (and b (octal-digit-char-p (code-char b)))
         while digit
         do (setf value (+ (* value 8) digit))
            (incf i)
@@ -114,7 +119,7 @@ OCTAL-0 says that it has a leading 0 which does not count."
                 (return i)))
 
 (defun %read-universal (fmt p count)
-  "Return the number the COUNT hex digits at P of FMT write."
+  "Return the number written by the COUNT hex digits of FMT starting at P."
   (declare (type octets fmt)
            (type fixnum p)
            (type (member 4 8) count))
@@ -147,7 +152,7 @@ OCTAL-0 says that it has a leading 0 which does not count."
     (+ p 1 count)))
 
 (defun %escape-single (fmt p c)
-  "Print the escape of the one letter C at P of FMT; return the end."
+  "Print escaped letter C at P of FMT; return the end."
   (declare (type octets fmt)
            (type fixnum p)
            (type (or null byte8) c))
@@ -155,7 +160,7 @@ OCTAL-0 says that it has a leading 0 which does not count."
     (cond
       (byte (out-byte byte)
             (1+ p))
-      ((member c '(117 85))             ; \u \U
+      ((member c '(117 85)) ; \u \U
        (%escape-universal fmt p c))
       (t (out-byte 92)
          (cond (c (out-byte c)
@@ -169,10 +174,11 @@ OCTAL-0 says that it has a leading 0 which does not count."
            (type fixnum start))
   (let* ((p (1+ start))
          (c (%byte-at fmt p))
-         (end (cond ((eql c 120) (%escape-hex fmt p))      ; \xHH
-                    ((%octalp c) (%escape-octal fmt p octal-0))
+         (end (cond ((eql c 120) (%escape-hex fmt p)) ; \xHH
+                    ((and c (octal-digit-char-p (code-char c)))
+                     (%escape-octal fmt p octal-0))
                     ((eql c #.(char-code #\c))
-                     (flush-output-buffer)
+                     (flush-printed)
                      (throw 'printf-exit 0))
                     (t (%escape-single fmt p c)))))
     (declare (type fixnum end))
@@ -181,12 +187,14 @@ OCTAL-0 says that it has a leading 0 which does not count."
 (defun print-esc-string (octets)
   "%b: the argument with its escapes interpreted (octal as \0NNN)."
   (declare (type octets octets))
-  (let ((i 0) (n (length octets)))
-    (declare (type fixnum i n))
-    (loop while (< i n)
-          do (if (= (aref octets i) 92)
-                 (incf i (1+ (print-esc octets i t)))
-                 (progn (out-byte (aref octets i)) (incf i))))))
+  (loop
+    with i of-type fixnum = 0
+    with n of-type fixnum = (length octets)
+    while (< i n) do
+      (if (= (aref octets i) 92) ;;\\
+          (incf i (1+ (print-esc octets i t)))
+          (progn (out-byte (aref octets i))
+                 (incf i)))))
 
 
 ;;; Arguments
@@ -194,12 +202,12 @@ OCTAL-0 says that it has a leading 0 which does not count."
 (defun %numeric-report (arg problem trailing)
   (let ((q (quote-arg arg)))
     (case problem
-      (:expected-numeric (diag "~a: expected a numeric value" q) (note-failure))
-      (:range (diag "~a: ~a" q (strerror sb-posix:erange)) (note-failure))
-      (:not-complete (diag "~a: value not completely converted" q)
+      (:expected-numeric (report "~a: expected a numeric value" q) (note-failure))
+      (:range (report "~a: ~a" q (strerror sb-posix:erange)) (note-failure))
+      (:not-complete (report "~a: value not completely converted" q)
                      (note-failure))))
   (when (and trailing (not *posixly-correct*))
-    (diag
+    (report
      "warning: ~a: character(s) following character constant have been ignored"
      (from-octets trailing))))
 
@@ -256,13 +264,6 @@ OCTAL-0 says that it has a leading 0 which does not count."
     (when (flags-minus flags)
       (out-repeat 32 pad))))
 
-(defun %out-quoted (arg)
-  "%q: add ARG quoted so that a shell reads it back."
-  (declare (type octets arg))
-  ;; The quoted name is a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (out-octets (string-bytes (quote-string arg :shell-escape))))
-
 (defun print-direc (conv flags width precision arg)
   "Print one conversion; ARG is an octet vector or NIL (no argument left)."
   (case conv
@@ -284,7 +285,6 @@ OCTAL-0 says that it has a leading 0 which does not count."
              (out-repeat 32 (max 0 (or width 0))))))
   nil)
 
-
 ;;; print_formatted
 
 ;; Where the reading of one format stands: the position in it and the argument
@@ -300,18 +300,15 @@ OCTAL-0 says that it has a leading 0 which does not count."
   (end -1 :type fixnum)                 ; highest argument used
   (directive -1 :type fixnum))          ; argument named by %N$
 
-(declaim (inline %peek %digit-byte-p))
+(declaim (inline %peek))
 (defun %peek (scan &optional (i (scan-pos scan)))
   "Return the byte of SCAN's format at index I, or 0 past its end."
   (declare (type scan scan)
            (type fixnum i))
   (let ((fmt (scan-fmt scan)))
-    (if (< i (length fmt)) (aref fmt i) 0)))
-
-(defun %digit-byte-p (byte)
-  "Return true if BYTE is an ASCII digit."
-  (declare (type byte8 byte))
-  (<= 48 byte 57))
+    (if (< i (length fmt))
+        (aref fmt i)
+        0)))
 
 (declaim (ftype (function (scan fixnum)
                           (values (or null (integer 0 #x7fffffff)) fixnum
@@ -330,9 +327,9 @@ none, and the index after them."
            (type fixnum start))
   (loop with n of-type (or null (integer 0 #x7fffffff)) = nil
         with i of-type fixnum = start
-        for byte = (%peek scan i)
-        while (%digit-byte-p byte)
-        do (setf n (min #x7fffffff (+ (* (or n 0) 10) (- byte 48))))
+        for digit = (digit-char-p (code-char (%peek scan i)))
+        while digit
+        do (setf n (min #x7fffffff (+ (* (or n 0) 10) digit)))
            (incf i)
         finally (return (values n i))))
 
@@ -537,7 +534,9 @@ START is where the directive begins."
             (113                        ; %q
              (%take-argument scan 3)
              (let ((arg (%current-argument scan)))
-               (when arg (%out-quoted arg))))
+               ;; %q: so that a shell reads it back.
+               (when arg
+                 (out-quoted arg :shell-escape))))
             (t (%print-conversion scan start)))))))
 
 (defun print-formatted (fmt args &optional (start 0))

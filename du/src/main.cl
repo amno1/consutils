@@ -25,7 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("du")
-  (ignore-errors (%setlocale +lc-all+ ""))
+    (%setlocale +lc-all+ "")
   (run (parse-cli-args (rest sb-ext:*posix-argv*))))
 
 ;;; main.cl ends here

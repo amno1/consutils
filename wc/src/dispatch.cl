@@ -43,59 +43,95 @@
                     ((find :avx2 *features*)   `(,avx2-fn ,@args))
                     (t                         `(,base-name ,@args)))))))
 
-(declaim (inline dispatch-kernel))
-(defun dispatch-kernel (implementation dispatch-mask char-mode sap size init-ws
-                        &optional (init-ed 0))
+(defun dispatch-kernel (implementation dispatch-mask char-mode sap size
+                        init-in-word
+                        &optional (init-utf8-state 0)
+                                  (utf8-words-p nil)
+                                  (posixly-correct nil))
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum size)
-           (type (unsigned-byte 8) init-ws init-ed)
+           (type bit init-in-word)
+           (type (unsigned-byte 24) init-utf8-state)
+           (type boolean utf8-words-p posixly-correct)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation))
-  (multiple-value-bind (lc wc cc)
+  (multiple-value-bind (lc wc cc v4 v5 v6 v7)
       (case dispatch-mask
         (0 nil)
         (7
          (case char-mode
            (:chars-strict (kernel-call count-lines-words-and-chars-utf8-strict
-                                       implementation sap size init-ws init-ed))
+                                       implementation sap size init-in-word
+                                       init-utf8-state posixly-correct))
            (:chars        (kernel-call count-lines-words-and-chars-utf8
-                                       implementation sap size init-ws))
-           (t             (kernel-call count-lines-words-and-chars-ascii
-                                       implementation sap size init-ws))))
+                                       implementation sap size init-in-word
+                                       init-utf8-state posixly-correct))
+           (t             (if utf8-words-p
+                              (kernel-call count-lines-words-and-chars-utf8
+                                           implementation sap size init-in-word
+                                           init-utf8-state posixly-correct)
+                              (kernel-call count-lines-words-and-chars-ascii
+                                           implementation sap size
+                                           init-in-word)))))
         (1
          (case char-mode
            (:chars-strict (kernel-call count-chars-utf8-strict implementation
-                                       sap size init-ed))
+                                       sap size (logand init-utf8-state #x3FF)))
            (:chars
             (kernel-call count-chars-utf8 implementation sap size))
            (t
             (kernel-call count-chars-ascii implementation sap size))))
         (2
-         (kernel-call count-words-ascii implementation sap size init-ws))
+         (if utf8-words-p
+             (kernel-call count-words-utf8 implementation sap size init-in-word
+                          init-utf8-state posixly-correct)
+             (kernel-call count-words-ascii implementation sap size
+                          init-in-word)))
         (3
          (case char-mode
            (:chars-strict (kernel-call count-words-and-chars-utf8-strict
-                                       implementation sap size init-ws init-ed))
+                                       implementation sap size init-in-word
+                                       init-utf8-state posixly-correct))
            (:chars        (kernel-call count-words-and-chars-utf8 implementation
-                                       sap size init-ws))
-           (t             (kernel-call count-words-and-chars-ascii
-                                       implementation sap size init-ws))))
+                                       sap size init-in-word init-utf8-state
+                                       posixly-correct))
+           (t             (if utf8-words-p
+                              (kernel-call count-words-and-chars-utf8
+                                           implementation sap size init-in-word
+                                           init-utf8-state posixly-correct)
+                              (kernel-call count-words-and-chars-ascii
+                                           implementation sap size
+                                           init-in-word)))))
         (4
          (kernel-call count-lines-ascii implementation sap size))
         (5
          (case char-mode
            (:chars-strict (kernel-call count-lines-and-chars-utf8-strict
-                                       implementation sap size init-ed))
+                                       implementation sap size
+                                       (logand init-utf8-state #x3FF)))
            (:chars
             (kernel-call count-lines-and-chars-utf8 implementation sap size))
            (t
             (kernel-call count-lines-and-chars-ascii implementation sap size))))
         (6
-         (kernel-call count-lines-and-words-ascii implementation sap size
-                      init-ws)))
-    (values (the fixnum (or lc 0))
-            (the fixnum (or wc 0))
-            (the fixnum (or cc 0)))))
+         (if utf8-words-p
+             (kernel-call count-lines-and-words-utf8 implementation sap size
+                          init-in-word init-utf8-state posixly-correct)
+             (kernel-call count-lines-and-words-ascii implementation sap size
+                          init-in-word))))
+    (if (logbitp 1 dispatch-mask)
+        (values (the fixnum (or lc 0))
+                (the fixnum (or wc 0))
+                (the fixnum (or cc 0))
+                (the bit (or v4 0))
+                (the bit (or v5 0))
+                (the bit (or v6 0))
+                (the (unsigned-byte 24) (or v7 0)))
+        (values (the fixnum (or lc 0))
+                (the fixnum (or wc 0))
+                (the fixnum (or cc 0))
+                0 0 0
+                (the (unsigned-byte 24) (or v4 0))))))
 
 ;;; dispatch.cl ends here

@@ -162,9 +162,7 @@ OPTION is what the diagnostic names, and USAGE-P adds the help hint to it."
         with start = 0
         while (< start len)
         for end = (or (position #\Newline text :start start) len)
-        for last = (position-if-not (lambda (c)
-                                      (or (char= c #\Space)
-                                          (<= 9 (char-code c) 13)))
+        for last = (position-if-not (lambda (c) (whitespace-char-p c :ascii))
                                     text :start start :end end :from-end t)
         do (when last
              (push (cstr (subseq text start (1+ last)))

@@ -23,10 +23,6 @@ make
 sh tests/test-gnu.sh ../bin/printf
 ```
 
-Structure follows the other utilities: `packages.cl`, `common.cl` (output buffer, quoting, diagnostics),
-`numbers.cl` (argument parsing), `float.cl` (the exact formatters), `api.cl` (the format interpreter), `driver.cl`,
-`cli-options.cl`, `main.cl`.
-
 ## Why not libc printf, and why not el-fmt
 
 coreutils printf builds a C format for each directive and calls libc `printf` with an `intmax_t` or a

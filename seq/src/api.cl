@@ -53,10 +53,7 @@
          (string-equal tail "nan(" :end1 4)
          (char= (char tail end) #\))
          (loop for i from 4 below end
-               for c = (char tail i)
-               always (or (c-isdigit-p c)
-                          (char<= #\a (char-downcase c) #\z)
-                          (char= c #\_))))))
+               always (word-char-p (char tail i) :ascii)))))
 
 (defun %special-number (tail neg-p)
   "Return the values of %PARSE-CL-NUMBER if TAIL names an infinity or NaN."
@@ -67,16 +64,6 @@
     ((or (string-equal tail "nan") (%nan-payload-p tail))
      (values nil :nan neg-p))
     (t (values nil nil nil))))
-
-(declaim (inline %digit-in-radix))
-(defun %digit-in-radix (char radix)
-  "Return the value of CHAR as a digit of RADIX, 10 or 16, or NIL."
-  (declare (type character char)
-           (type (member 10 16) radix))
-  (if (= radix 16)
-      (%hexp (char-code char))
-      (and (c-isdigit-p char)
-           (- (char-code char) (char-code #\0)))))
 
 (defun %scan-mantissa (str start radix)
   "Read the digits of RADIX, with at most one period, from START of STR.
@@ -95,7 +82,8 @@ follow the period, and the index after them."
         with j of-type fixnum = start
         while (< j (length str))
         do (let* ((c (char str j))
-                  (digit (%digit-in-radix c radix)))
+                  (digit (and (ascii-char-p c)
+                              (digit-char-p c radix))))
              (cond
                ((and (not dot) (char= c #\.))
                 (setf dot t))
@@ -130,7 +118,10 @@ exponent is NIL if the letter has no digits after it."
             (when (char= (char str j) #\-)
               (setf sign -1))
             (incf j))
-          (let ((end (or (position-if-not #'c-isdigit-p str :start j) len)))
+          (let ((end (or (position-if-not
+                          (lambda (c) (decimal-digit-char-p c :ascii))
+                          str :start j)
+                         len)))
             (if (= end j)
                 (values nil end)
                 (values (* sign (parse-integer str :start j :end end))
@@ -182,7 +173,10 @@ or :INVALID."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (str)
     (let* ((len (length str))
-           (sign (or (position-if-not #'c-isspace-p str) len))
+           (sign (or (position-if-not
+                      (lambda (c) (whitespace-char-p c :ascii))
+                      str)
+                     len))
            (neg-p (and (< sign len) (char= (char str sign) #\-)))
            (i (if (and (< sign len) (find (char str sign) "+-"))
                   (1+ sign)
@@ -212,7 +206,7 @@ error-kind)."
         ((:finite :inf)
          (let* ((len (length arg))
                 (start (loop for k from 0 below len
-                             while (or (c-isspace-p (char arg k))
+                             while (or (whitespace-char-p (char arg k) :ascii)
                                        (char= (char arg k) #\+))
                              finally (return k)))
                 (s (subseq arg start))
@@ -233,7 +227,8 @@ error-kind)."
                        (if (zerop frac-len)
                            -1
                            (if (or (zerop dp)
-                                   (not (c-isdigit-p (char s (1- dp)))))
+                                   (not (decimal-digit-char-p
+                                         (char s (1- dp)) :ascii)))
                                1
                                0))))
                (when epos
@@ -281,10 +276,12 @@ string or signals an error diagnostic and exits 1."
           (t (return))))
       (incf i)
       (loop while (and (< i len) (find (char fmt i) "-+#0 '")) do (incf i))
-      (loop while (and (< i len) (c-isdigit-p (char fmt i))) do (incf i))
+      (loop while (and (< i len) (decimal-digit-char-p (char fmt i) :ascii))
+            do (incf i))
       (when (and (< i len) (char= (char fmt i) #\.))
         (incf i)
-        (loop while (and (< i len) (c-isdigit-p (char fmt i))) do (incf i)))
+        (loop while (and (< i len) (decimal-digit-char-p (char fmt i) :ascii))
+              do (incf i)))
       (let ((len-mod-off i)
             (has-l (and (< i len) (char= (char fmt i) #\L))))
         (when has-l (incf i))
@@ -314,7 +311,7 @@ string or signals an error diagnostic and exits 1."
 (defun all-digits-p (s)
   (with-cstrings (s)
     (and (plusp (length s))
-         (loop for c across s always (c-isdigit-p c)))))
+         (loop for c across s always (decimal-digit-char-p c :ascii)))))
 
 
 ;;; Fast arbitrary-precision integer emitter (seq-fast)

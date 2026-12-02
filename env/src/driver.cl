@@ -143,7 +143,8 @@ exit status."
                     +exit-enoent+
                     +exit-cannot-invoke+)))
     (diag-errno err "~a" (quote-arg program))
-    (when (and (= status +exit-enoent+) (some #'c-isspace-p program))
+    (when (and (= status +exit-enoent+)
+               (some (lambda (c) (whitespace-char-p c :ascii)) program))
       (diag "use -[v]S to pass options in shebang lines"))
     status))
 

@@ -45,12 +45,14 @@
    Returns the integer or NIL."
   (with-cstrings (str)
     (let* ((len (length str))
-           (i (or (position-if-not #'c-isspace-p str) len)))
+           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                   str)
+                  len)))
       (when (and (< i len) (char= (char str i) #\+))
         (incf i))
       (when (and (< i len)
                  (loop for k fixnum from i below len
-                       always (char<= #\0 (char str k) #\9)))
+                       always (decimal-digit-char-p (char str k) :ascii)))
         (let ((n (parse-integer str :start i)))
           (when (typep n '(integer 0 4294967294))
             n))))))

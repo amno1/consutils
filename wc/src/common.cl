@@ -97,4 +97,23 @@
       (setf mask (logior (ash mask 1) (if flag 1 0))))
     mask))
 
+(defun resolve-wc-environment (&optional encoding-override posixly-override)
+  "Resolve locale UTF-8 status and POSIXLY_CORRECT flag.
+Calls LC_CTYPE setlocale(\"\") + nl_langinfo(CODESET) and checks getenv.
+ENCODING-OVERRIDE may be NIL (auto from locale), :ASCII, :UTF8, or :UTF8-STRICT.
+POSIXLY-OVERRIDE may be :AUTO (check POSIXLY_CORRECT env) or boolean.
+Returns (VALUES UTF8-P STRICT-P POSIXLY-CORRECT-P)."
+  (%setlocale +lc-ctype+ "")
+  (let* ((codeset (%nl-langinfo +codeset+))
+         (locale-utf8 (and codeset (search "utf" codeset :test #'char-equal) t))
+         (utf8-p (ecase encoding-override
+                   ((nil) locale-utf8)
+                   (:ascii nil)
+                   ((:utf8 :utf8-strict) t)))
+         (strict-p (eq encoding-override :utf8-strict))
+         (posixly-p (if (eq posixly-override :auto)
+                        (not (null (%getenv "POSIXLY_CORRECT")))
+                        (not (null posixly-override)))))
+    (values (not (null utf8-p)) strict-p posixly-p)))
+
 ;;; common.cl ends here

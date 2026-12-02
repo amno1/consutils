@@ -9,168 +9,124 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline count-lines-and-words-ascii count-lines-and-words-utf8
-                 count-lines-and-words-ascii-avx2
-                 count-lines-and-words-utf8-avx2
-                 #+avx512 count-lines-and-words-512
-                 #+avx512 count-lines-and-words-ascii-avx512
-                 #+avx512 count-lines-and-words-utf8-avx512))
-
 
 ;;; Generic implementation
 
-(def-swar-kernel count-lines-and-words-ascii (sap size ws-init-state) :lines t
+(def-swar-kernel count-lines-and-words-ascii (sap size init-in-word) :lines t
                  :words t)
 
-(defun count-lines-and-words-utf8 (sap size ws-init-state)
-  (count-lines-and-words-ascii sap size ws-init-state))
+(def-utf8-word-swar-kernel count-lines-and-words-utf8 :lines t)
 
 
 ;;; AVX2 implementation
 
 #+avx2
-(defun count-lines-and-words-ascii-avx2 (sap size ws-init-state)
+(defun count-lines-and-words-ascii-avx2 (sap size init-in-word)
   (declare (type fixnum size)
-           (type (unsigned-byte 8) ws-init-state)
+           (type bit init-in-word)
            (type sb-sys:system-area-pointer sap)
            (optimize (speed 3) (safety 1)))
-  (loop
-    with loop-end of-type fixnum = (logandc2 size 127)
-    for i of-type fixnum from 0 below loop-end by 128
-
-    with 0x0  of-type u8.32 = (u8.32 #x00)
-    with 0x20 of-type u8.32 = (u8.32 #x20)
-    with 0x0A of-type u8.32 = (u8.32 #x0A)
-
-    with wa of-type u64.4 = (u64.4 0)
-    with la of-type u64.4 = (u64.4 0)
-
-    with ws-prev of-type u8.32 = (u8.32 ws-init-state)
-
-    for c1 = (u8.32-sap-ref sap (+ i 0))
-    for c2 = (u8.32-sap-ref sap (+ i 32))
-    for c3 = (u8.32-sap-ref sap (+ i 64))
-    for c4 = (u8.32-sap-ref sap (+ i 96))
-
-    do
-       (macrolet ((process-chunk (curr prev)
-                    `(let* ((curr ,curr) (prev ,prev))
-                       (let* ((ctrl  (u8.32-sat- (u8.32- curr 9) 4))
-                              (ws (u8.32-or (u8.32= ctrl 0x0)
-                                            (u8.32= curr 0x20)))
-                              (ws-shift (u8.32-alignr ws (u8.32-permute128
-                                                          prev ws #x21) 15))
-                              (wmask    (u8.32-andc1 ws ws-shift))
-                              (lmask (u8.32= curr 0x0A)))
-                         (values wmask lmask ws)))))
-
-         (multiple-value-bind (wm lm prev) (process-chunk c1 ws-prev)
-           (psetf wa (u64.4+ wa (u8.32-sad wm 0x0))
-                  la (u64.4+ la (u8.32-sad lm 0x0))
-                  ws-prev prev))
-         (multiple-value-bind (wm lm prev) (process-chunk c2 ws-prev)
-           (psetf wa (u64.4+ wa (u8.32-sad wm 0x0))
-                  la (u64.4+ la (u8.32-sad lm 0x0))
-                  ws-prev prev))
-         (multiple-value-bind (wm lm prev) (process-chunk c3 ws-prev)
-           (psetf wa (u64.4+ wa (u8.32-sad wm 0x0))
-                  la (u64.4+ la (u8.32-sad lm 0x0))
-                  ws-prev prev))
-         (multiple-value-bind (wm lm prev) (process-chunk c4 ws-prev)
-           (psetf wa (u64.4+ wa (u8.32-sad wm 0x0))
-                  la (u64.4+ la (u8.32-sad lm 0x0))
-                  ws-prev prev)))
-    finally
-       (return
-         (loop for j from loop-end below size
-               with words of-type fixnum    = (sum-lanes wa)
-               with lines of-type fixnum    = (sum-lanes la)
-               with prev-ws of-type boolean = (logbitp
-                                               31 (u8.32-movemask ws-prev))
-               with tlines of-type fixnum   = 0
-               with twords of-type fixnum   = 0
-               for byte of-type fixnum      = (sb-sys:sap-ref-8 sap j)
-               for curr-ws of-type boolean  = (or (= byte 32) (<= 9 byte 13))
-               do
-                  (when (= byte 10) (incf tlines))
-                  (when (and (not curr-ws) prev-ws) (incf twords))
-                  (setf prev-ws curr-ws)
-               finally
-                  (return (values (the fixnum (+ lines tlines))
-                                  (the fixnum (+ words twords))
-                                  nil))))))
+  (let ((loop-end (logandc2 size 127))
+        (prev-in-word init-in-word)
+        (any-event 0)
+        (starts-with-vis 0)
+        (lines 0)
+        (words 0)
+        (v0  (u8.32 #x00))
+        (v9  (u8.32 9))
+        (v4  (u8.32 4))
+        (v10 (u8.32 #x0A))
+        (v32 (u8.32 32))
+        (v33 (u8.32 33))
+        (v93 (u8.32 93)))
+    (declare (type fixnum loop-end lines words)
+             (type bit prev-in-word any-event starts-with-vis)
+             (type u8.32 v0 v9 v4 v10 v32 v33 v93))
+    (macrolet ((chunk (off)
+                 `(let* ((c (u8.32-sap-ref sap (+ i ,off)))
+                         (ws (ws-bits-32 c v0 v9 v4 v32))
+                         (vis (vis-bits-32 c v0 v33 v93))
+                         (lm (u8.32-movemask (u8.32= c v10))))
+                    (incf lines (fpopcount lm))
+                    (step-3state-32! ws vis prev-in-word words
+                                     any-event starts-with-vis))))
+      (loop for i of-type fixnum from 0 below loop-end by 128 do
+        (chunk 0)
+        (chunk 32)
+        (chunk 64)
+        (chunk 96)))
+    (loop for j of-type fixnum from loop-end below size
+          for byte of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 sap j)
+          do (when (= byte 10) (incf lines))
+             (ascii-word-step! byte words prev-in-word
+                               any-event starts-with-vis))
+    (values lines words nil prev-in-word any-event starts-with-vis)))
 
 #+avx2
-(defun count-lines-and-words-utf8-avx2 (sap size ws-init-state)
-  (declare (type fixnum size)
-           (type (unsigned-byte 8) ws-init-state)
-           (type sb-sys:system-area-pointer sap)
-           (optimize (speed 3) (safety 1)))
-  (count-lines-and-words-ascii-avx2 sap size ws-init-state))
+(def-utf8-word-avx2-kernel count-lines-and-words-utf8-avx2 :lines t)
 
 #-avx2
 (progn
-  (defun count-lines-and-words-ascii-avx2 (sap size ws-init-state)
-    (count-lines-and-words-ascii sap size ws-init-state))
-  (defun count-lines-and-words-utf8-avx2 (sap size ws-init-state)
-    (count-lines-and-words-utf8 sap size ws-init-state)))
+  (defun count-lines-and-words-ascii-avx2 (sap size init-in-word)
+    (count-lines-and-words-ascii sap size init-in-word))
+  (defun count-lines-and-words-utf8-avx2
+      (sap size init-in-word &optional (init-state 0) (posixly-correct nil))
+    (count-lines-and-words-utf8 sap size init-in-word init-state posixly-correct)))
 
 
 ;;; AVX-512 implementation
 
 #+avx512
 (progn
-  (defun count-lines-and-words-512 (sap size ws-init-state)
+  (defun count-lines-and-words-512 (sap size init-in-word)
     (declare (type fixnum size)
-             (type (unsigned-byte 8) ws-init-state)
+             (type bit init-in-word)
              (type sb-sys:system-area-pointer sap)
              (optimize (speed 3) (safety 1)))
     (let ((loop-end (logandc2 size 511))
           (ws-lut +ws-lut+)
           (lf-vec +lf-vec+)
-          (prev-was-ws (if (zerop ws-init-state) 0 1))
+          (v33 +ascii-33-vec+)
+          (v93 +ascii-93-vec+)
+          (prev-in-word init-in-word)
+          (any-event 0)
+          (starts-with-vis 0)
           (la0 0) (la1 0) (la2 0) (la3 0)
-          (wa0 0) (wa1 0) (wa2 0) (wa3 0))
+          (words 0))
       (declare (type fixnum loop-end)
-               (type avx512bw:u8.64 ws-lut lf-vec)
-               (type (unsigned-byte 64) prev-was-ws)
-               (type (unsigned-byte 62) la0 la1 la2 la3 wa0 wa1 wa2 wa3))
-      (macrolet ((chunk (offset la wa)
-                   `(let* ((c       (avx512bw:u8.64-sap-ref sap (+ i ,offset)))
+               (type avx512bw:u8.64 ws-lut lf-vec v33 v93)
+               (type bit prev-in-word any-event starts-with-vis)
+               (type (unsigned-byte 62) la0 la1 la2 la3 words))
+      (macrolet ((chunk (offset la)
+                   `(let* ((c (avx512bw:u8.64-sap-ref sap (+ i ,offset)))
                            (ws-mask (ws-bits-512 c ws-lut))
-                           (lf-mask (line-bits-512 c lf-vec))
-                           (shifted (logior (ldb (byte 64 0) (ash ws-mask 1))
-                                            prev-was-ws))
-                           (starts  (logandc2 shifted ws-mask)))
-                      (declare
-                       (type (unsigned-byte 64) ws-mask lf-mask shifted starts))
-                      (setf prev-was-ws (ash ws-mask -63))
+                           (vis-mask (vis-bits-512 c v33 v93))
+                           (lf-mask (line-bits-512 c lf-vec)))
                       (incf ,la (popcount64 lf-mask))
-                      (incf ,wa (popcount64 starts)))))
+                      (step-3state-64! ws-mask vis-mask prev-in-word words
+                                       any-event starts-with-vis))))
         (loop for i of-type fixnum from 0 below loop-end by 512 do
-          (chunk 0   la0 wa0)
-          (chunk 64  la1 wa1)
-          (chunk 128 la2 wa2)
-          (chunk 192 la3 wa3)
-          (chunk 256 la0 wa0)
-          (chunk 320 la1 wa1)
-          (chunk 384 la2 wa2)
-          (chunk 448 la3 wa3)))
-      (let ((lines (+ la0 la1 la2 la3))
-            (words (+ wa0 wa1 wa2 wa3)))
-        (declare (type (unsigned-byte 64) lines words))
+          (chunk 0   la0)
+          (chunk 64  la1)
+          (chunk 128 la2)
+          (chunk 192 la3)
+          (chunk 256 la0)
+          (chunk 320 la1)
+          (chunk 384 la2)
+          (chunk 448 la3)))
+      (let ((lines (+ la0 la1 la2 la3)))
+        (declare (type (unsigned-byte 64) lines))
         (loop for j of-type fixnum from loop-end below size
-              for byte = (sb-sys:sap-ref-8 sap j)
-              for is-ws = (or (= byte 32) (<= 9 byte 13))
+              for byte of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 sap j)
               do (when (= byte 10) (incf lines))
-                 (when (and (not is-ws) (= prev-was-ws 1)) (incf words))
-                 (setf prev-was-ws (if is-ws 1 0)))
-        (values (the fixnum lines) (the fixnum words) nil))))
+                 (ascii-word-step! byte words prev-in-word
+                                   any-event starts-with-vis))
+        (values (the fixnum lines) (the fixnum words) nil
+                prev-in-word any-event starts-with-vis))))
 
-  (defun count-lines-and-words-utf8-avx512 (sap size ws-init-state)
-    (count-lines-and-words-512 sap size ws-init-state))
+  (def-utf8-word-avx512-kernel count-lines-and-words-utf8-avx512 :lines t)
 
-  (defun count-lines-and-words-ascii-avx512 (sap size ws-init-state)
-    (count-lines-and-words-512 sap size ws-init-state)))
+  (defun count-lines-and-words-ascii-avx512 (sap size init-in-word)
+    (count-lines-and-words-512 sap size init-in-word)))
 
 ;;; kernels/lines-and-words.cl ends here

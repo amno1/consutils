@@ -24,7 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
 (defconstant +signum-bound+ 64)
 (defconstant +sizeof-sigset+ 128)
 (defconstant +sizeof-sigaction+ 152)

@@ -130,6 +130,7 @@
 
 ;;; Decimal conversions
 
+(declaim (inline %value))
 (defun %value (ld)
   "The exact non-negative value of a finite long double."
   ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
@@ -137,6 +138,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (* (long-double-mantissa ld) (expt 2 (long-double-exponent ld))))
 
+(declaim (inline %digits))
 (defun %digits (n)
   (write-to-string n :base 10 :radix nil))
 
@@ -187,7 +189,10 @@
     x))
 
 (defun %exponent-string (x upper)
-  (format nil "~a~a~2,'0d" (if upper "E" "e") (if (< x 0) "-" "+") (abs x)))
+  (format nil "~a~a~2,'0d"
+          (if upper "E" "e")
+          (if (< x 0) "-" "+")
+          (abs x)))
 
 (defun %strip-zeros (s)
   "Remove trailing zeros of the fraction in S (and the point if nothing is
@@ -294,25 +299,18 @@ left)."
                              (subseq s epos)))
           (t (%strip-zeros s)))))
 
-(defun %decimal-point ()
-  "Return the locale's decimal point, asked for once a run."
-  ;; The string comes from the C library.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if *point*
-      (or (car *point*)
-          (setf (car *point*) (nth-value 0 (locale-numeric))))
-      (nth-value 0 (locale-numeric))))
-
 (defun %localize (body group)
   "Return BODY, a number in C form, with the locale's decimal point, and its
 integer part grouped if GROUP."
   (declare (type string body))
   ;; Strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((end (or (position-if-not #'digit-char-p body) (length body)))
+  (let* ((end (or (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
+                                   body)
+                  (length body)))
          (whole (subseq body 0 end))
          (rest (subseq body end))
-         (point (%decimal-point))
+         (point (cached-decimal-point *point*))
          (dot (position #\. rest)))
     (concatenate 'string
                  (if group (group-digits whole) whole)
@@ -339,7 +337,7 @@ integer part grouped if GROUP."
   ;; Formats 64-bit signed or unsigned values and exact rationals: generic
   ;; arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((upper (upper-case-p conv))
+  (let* ((upper (uppercase-char-p conv :ascii))
          (lower (char-downcase conv))
          (sign (%sign-prefix (long-double-sign ld) flags))
          (width (or width 0))

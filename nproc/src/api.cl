@@ -30,7 +30,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
 (declaim (inline clamp-ulong))
 
 (defun clamp-ulong (n)
@@ -55,15 +54,22 @@
       0
       (with-cstrings (string)
         (let* ((n (length string))
-               (i (or (position-if-not #'c-isspace-p string) n)))
+               (i (or (position-if-not
+                       (lambda (c) (whitespace-char-p c :ascii))
+                       string)
+                      n)))
           (declare (type fixnum n i))
-          (if (and (< i n) (digit-char-p (char string i)))
+          (if (and (< i n) (decimal-digit-char-p (char string i) :ascii))
               (let*
-                  ((end (or (position-if-not #'digit-char-p string :start i) n))
+                  ((end (or (position-if-not
+                             (lambda (c) (decimal-digit-char-p c :ascii))
+                             string :start i)
+                            n))
                    (value
                     (clamp-ulong (parse-integer string :start i :end end)))
-                   (rest (or (position-if-not #'c-isspace-p string
-                                              :start end)
+                   (rest (or (position-if-not
+                              (lambda (c) (whitespace-char-p c :ascii))
+                              string :start end)
                              n)))
                 (declare (type fixnum end rest))
                 (cond ((= rest n) value)
@@ -223,7 +229,7 @@ v2 hierarchy of this process, or NIL if there is none."
 (defun %cpu-quota ()
   "The CPU quota, if the scheduler of this process honours it."
   (case (%sched-getscheduler 0)
-    ((-1 1 2 6) nil)                    ; error, FIFO, RR, DEADLINE
+    ((-1 1 2 6) nil) ; error, FIFO, RR, DEADLINE
     (t (cgroup-cpu-quota))))
 
 (declaim (ftype (function (t) (values (integer 1 8388608) &optional))

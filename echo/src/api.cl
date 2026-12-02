@@ -35,11 +35,11 @@
 Returns (VALUES BYTE-OR-NIL NEXT-I)."
   (declare (type (simple-array (unsigned-byte 8) (*)) octets)
            (type fixnum i n))
-  (let ((h1 (and (< i n) (%hexp (aref octets i)))))
+  (let ((h1 (and (< i n) (hex-digit-char-p (code-char (aref octets i))))))
     (unless h1
       (return-from %read-hex-byte (values nil i)))
     (incf i)
-    (let ((h2 (and (< i n) (%hexp (aref octets i)))))
+    (let ((h2 (and (< i n) (hex-digit-char-p (code-char (aref octets i))))))
       (if h2
           (values (+ (* h1 16) h2) (1+ i))
           (values h1 i)))))
@@ -55,13 +55,13 @@ NEXT-I)."
     (declare (type (unsigned-byte 12) v)
              (type (integer 0 2) more))
     (when (char= lead-ch #\0)
-      (let ((d (and (< i n) (%octalp (aref octets i)))))
+      (let ((d (and (< i n) (octal-digit-char-p (code-char (aref octets i))))))
         (if d
             (setf v d i (1+ i))
             (setf more 0))))
     (loop repeat more
           while (< i n)
-          for d = (%octalp (aref octets i))
+          for d = (octal-digit-char-p (code-char (aref octets i)))
           while d
           do (setf v (+ (* v 8) d))
              (incf i))

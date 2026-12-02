@@ -18,6 +18,8 @@
 
 (defpackage #:who.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:printing-char-p)
   (:import-from #:consutils.common
    #:cstring
    #:errno

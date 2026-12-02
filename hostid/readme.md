@@ -20,6 +20,3 @@ GNU `hostid` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/hostid
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (`gethostid(3)` and `write(2)`
-via `sb-alien`), `api.cl` (`host-id`, `format-host-id`), `cli-options.cl`, `driver.cl`, `main.cl`.

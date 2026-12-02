@@ -24,7 +24,3 @@ the user's own are only compared for the normal user) where the ids differ from 
 make
 sh tests/test-gnu.sh ../bin/id
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (the libc calls sb-posix lacks: `getgroups`,
-`getgrouplist`), `api.cl` (names, user operands, group lists), `cli-options.cl`, `driver.cl` (`print_stuff` and friends),
-`main.cl`. The user and group databases are read with `sb-posix:getpwnam/getpwuid/getgrgid`.

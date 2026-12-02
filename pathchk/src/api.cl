@@ -46,22 +46,8 @@
 (declaim (inline %portable-char-p))
 (defun %portable-char-p (c)
   (declare (type character c))
-  (let ((code (char-code c)))
-    (or (and (>= code (char-code #\A)) (<= code (char-code #\Z)))
-        (and (>= code (char-code #\a)) (<= code (char-code #\z)))
-        (and (>= code (char-code #\0)) (<= code (char-code #\9)))
-        (= code (char-code #\/))
-        (= code (char-code #\.))
-        (= code (char-code #\_))
-        (= code (char-code #\-)))))
-
-(defun %byte-length (string &optional (start 0) (end (length string)))
-  "Return how many bytes STRING from START to END is to the system."
-  (declare (type cstring string)
-           (type fixnum start end))
-  ;; The bytes are made anew.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (length (system-octets (subseq string start end))))
+  (or (word-char-p c :ascii)
+      (case c ((#\/ #\. #\-) t))))
 
 (defun %no-leading-hyphen-p (file)
   (with-cstrings (file)
@@ -152,7 +138,7 @@ begin with none."
   (declare (type cstring file))
   ;; Limits are generic integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((length (%byte-length file)))
+  (let ((length (system-length file)))
     (if (not (or basic-p (and (not exists) (<= +posix-path-max+ length))))
         t
         (let ((limit (if basic-p +posix-path-max+ (%path-max file))))
@@ -169,7 +155,7 @@ begin with none."
   (loop with i of-type fixnum = (%component-start file 0)
         while (< i (length file))
         do (let ((end (%component-end file i)))
-             (when (< +posix-name-max+ (%byte-length file i end))
+             (when (< +posix-name-max+ (system-length file i end))
                (return t))
              (setf i (%component-start file end)))))
 
@@ -198,7 +184,7 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
            (type fixnum i)
            (type fixnum name-max))
   (let* ((end (%component-end file i))
-         (length (%byte-length file i end)))
+         (length (system-length file i end)))
     (cond ((< name-max length)
            (diag "limit ~d exceeded by length ~d of file name component ~a"
                  name-max length (quote-arg (subseq file i end)))
@@ -243,4 +229,5 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
               (or (not (or basic-portability-p
                            (and (not exists) (%long-component-p file))))
                   (%components-ok-p file basic-portability-p))))))))
+
 ;;; api.cl ends here

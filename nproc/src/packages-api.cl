@@ -18,9 +18,11 @@
 
 (defpackage #:nproc.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:cstring
-   #:c-isspace-p
    #:errno
    #:cstr
    #:with-cstrings

@@ -32,48 +32,97 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun worker-do-blocks (fd size blocks actual-buf-size my-tid nthreads
-                         dispatch-mask char-mode implementation buf-sap)
-  (declare (type fixnum fd size blocks actual-buf-size my-tid nthreads)
+(declaim (inline %shift-prepad-3))
+(defun %shift-prepad-3 (buf-sap n)
+  "Shift the last up to 3 bytes of BUF-SAP[0..N) into BUF-SAP[-3..0) so a
+subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
+  (declare (type sb-sys:system-area-pointer buf-sap)
+           (type fixnum n)
+           (optimize (speed 3) (safety 1)))
+  (cond
+    ((>= n 3)
+     (setf (sb-sys:sap-ref-8 buf-sap -3) (sb-sys:sap-ref-8 buf-sap (- n 3))
+           (sb-sys:sap-ref-8 buf-sap -2) (sb-sys:sap-ref-8 buf-sap (- n 2))
+           (sb-sys:sap-ref-8 buf-sap -1) (sb-sys:sap-ref-8 buf-sap (1- n))))
+    ((= n 2)
+     (setf (sb-sys:sap-ref-8 buf-sap -3) (sb-sys:sap-ref-8 buf-sap -1)
+           (sb-sys:sap-ref-8 buf-sap -2) (sb-sys:sap-ref-8 buf-sap 0)
+           (sb-sys:sap-ref-8 buf-sap -1) (sb-sys:sap-ref-8 buf-sap 1)))
+    ((= n 1)
+     (setf (sb-sys:sap-ref-8 buf-sap -3) (sb-sys:sap-ref-8 buf-sap -2)
+           (sb-sys:sap-ref-8 buf-sap -2) (sb-sys:sap-ref-8 buf-sap -1)
+           (sb-sys:sap-ref-8 buf-sap -1) (sb-sys:sap-ref-8 buf-sap 0)))))
+
+(defun %snap-utf8-split (fd end pos buf-sap)
+  "Advance POS by up to 3 UTF-8 continuation bytes (#x80..#xBF), clamped to END."
+  (declare (type fixnum fd end pos)
+           (type sb-sys:system-area-pointer buf-sap)
+           (optimize (speed 3) (safety 1)))
+  (if (>= pos end)
+      end
+      (let* ((want (the fixnum (min 3 (the fixnum (- end pos)))))
+             (n (the fixnum (sb-posix:pread fd buf-sap want pos))))
+        (declare (type fixnum want n))
+        (if (<= n 0)
+            pos
+            (let ((advance 0))
+              (declare (type fixnum advance))
+              (loop while (< advance n)
+                    for b of-type (unsigned-byte 8) =
+                      (sb-sys:sap-ref-8 buf-sap advance)
+                    while (= (logand b #xC0) #x80)
+                    do (incf advance))
+              (the fixnum (+ pos advance)))))))
+
+(defun %worker-do-range (fd start stop actual-buf-size dispatch-mask
+                         char-mode implementation buf-sap
+                         utf8-words-p posixly-correct)
+  (declare (type fixnum fd start stop actual-buf-size)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation)
            (type sb-sys:system-area-pointer buf-sap)
+           (type boolean utf8-words-p posixly-correct)
            (optimize (speed 3) (safety 1)))
-  (let ((t-lines 0) (t-words 0) (t-chars 0))
-    (declare (type fixnum t-lines t-words t-chars))
-    (loop for block of-type fixnum from my-tid below blocks by nthreads
-          do (let* ((offset (* block actual-buf-size))
-                    (bytes-to-read (min actual-buf-size (- size offset)))
-                    (read-offset (if (zerop block) offset (1- offset)))
-                    (read-len
-                     (if (zerop block) bytes-to-read (1+ bytes-to-read)))
-                    (dest-sap
-                     (if (zerop block) buf-sap (sb-sys:sap+ buf-sap -1))))
-               (declare (type fixnum offset bytes-to-read read-offset read-len)
-                        (type sb-sys:system-area-pointer dest-sap))
-               (let ((n (the fixnum (sb-posix:pread fd dest-sap read-len
-                                                    read-offset))))
-                 (when (> n 0)
-                   (let* ((actual-len (if (zerop block) n (1- n)))
-                          (init-ws (if (zerop block)
-                                       #xFF
-                                       (let ((b (sb-sys:sap-ref-8 buf-sap -1)))
-                                         (if (or (= b 32) (<= 9 b 13)) #xFF
-                                             #x00))))
-                          (init-ed (if (zerop block)
-                                       0
-                                       (let ((b (sb-sys:sap-ref-8 buf-sap -1)))
-                                         (if (= b #xED) 1 0)))))
-                     (declare (type fixnum actual-len)
-                              (type (unsigned-byte 8) init-ws init-ed))
-                     (multiple-value-bind (l w c)
-                         (dispatch-kernel implementation dispatch-mask char-mode
-                                          buf-sap actual-len init-ws init-ed)
-                       (incf t-lines l)
-                       (incf t-words w)
-                       (incf t-chars c)))))))
-    (values t-lines t-words t-chars)))
+  (setf (sb-sys:sap-ref-8 buf-sap -3) 0
+        (sb-sys:sap-ref-8 buf-sap -2) 0
+        (sb-sys:sap-ref-8 buf-sap -1) 0)
+  (let ((t-lines 0)
+        (t-words 0)
+        (t-chars 0)
+        (cur-in-word 0)
+        (w-any 0)
+        (w-first 0)
+        (utf8-state 0)
+        (pos start))
+    (declare (type fixnum t-lines t-words t-chars pos)
+             (type bit cur-in-word w-any w-first)
+             (type (unsigned-byte 24) utf8-state))
+    (loop while (< pos stop) do
+      (let* ((want (the fixnum (min actual-buf-size (the fixnum (- stop pos)))))
+             (n (the fixnum (sb-posix:pread fd buf-sap want pos))))
+        (declare (type fixnum want n))
+        (when (< n 0)
+          (if (= (errno) sb-posix:eintr)
+              (setf n 0)
+              (return)))
+        (when (= n 0) (return))
+        (when (> n 0)
+          (multiple-value-bind (l w c end-w c-any c-first end-u)
+              (dispatch-kernel implementation dispatch-mask char-mode
+                               buf-sap n cur-in-word utf8-state
+                               utf8-words-p posixly-correct)
+            (incf t-lines l)
+            (incf t-words w)
+            (incf t-chars c)
+            (when (and (zerop w-any) (= c-any 1))
+              (setf w-first c-first
+                    w-any 1))
+            (setf cur-in-word end-w
+                  utf8-state end-u))
+          (%shift-prepad-3 buf-sap n)
+          (incf pos n))))
+    (values t-lines t-words t-chars cur-in-word w-any w-first)))
 
 (defun shutdown-worker-pool ()
   "Shut down all worker threads and free allocated foreign memory."
@@ -89,17 +138,20 @@ CHUNK-SIZE buffers."
                           :pad-after 64))
 
 (defun process-fd-linear (fd dispatch-mask char-mode implementation
-                          &optional (buf-size +default-chunk-size+))
+                          &optional (buf-size +default-chunk-size+)
+                                    (utf8-words-p nil)
+                                    (posixly-correct nil))
   (declare (type fixnum fd buf-size)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
-           (type (member :generic :avx2 :avx512) implementation))
+           (type (member :generic :avx2 :avx512) implementation)
+           (type boolean utf8-words-p posixly-correct))
   (let* ((actual-buf-size (max 64 buf-size))
          (alloc-size (round-up-64 (+ actual-buf-size 64)))
          (raw (sb-posix:aligned-alloc 64 alloc-size))
          (buf-sap (sb-sys:sap+ raw 64))
-         (prev-ws #xFF)
-         (prev-ed 0)
+         (prev-in-word 0)
+         (prev-utf8-state 0)
          (t-lines 0)
          (t-words 0)
          (t-chars 0)
@@ -107,8 +159,12 @@ CHUNK-SIZE buffers."
          (failure nil))
     (declare
      (type fixnum t-lines t-words t-chars t-bytes actual-buf-size alloc-size)
-     (type (unsigned-byte 8) prev-ws prev-ed)
+     (type bit prev-in-word)
+     (type (unsigned-byte 24) prev-utf8-state)
      (type sb-sys:system-area-pointer raw buf-sap))
+    (setf (sb-sys:sap-ref-8 buf-sap -3) 0
+          (sb-sys:sap-ref-8 buf-sap -2) 0
+          (sb-sys:sap-ref-8 buf-sap -1) 0)
     (unwind-protect
          (loop
            (let ((n (the fixnum
@@ -121,48 +177,80 @@ CHUNK-SIZE buffers."
              (when (< n 0) (setf n 0))
              (incf t-bytes n)
              (when (and (> n 0) (> dispatch-mask 0))
-               (multiple-value-bind (l w c)
+               (multiple-value-bind (l w c end-in-word any first end-utf8)
                    (dispatch-kernel implementation dispatch-mask char-mode
-                                    buf-sap n prev-ws prev-ed)
+                                    buf-sap n prev-in-word prev-utf8-state
+                                    utf8-words-p posixly-correct)
+                 (declare (ignore any first))
                  (incf t-lines l)
                  (incf t-words w)
                  (incf t-chars c)
-                 (let ((last-b (sb-sys:sap-ref-8 buf-sap (1- n))))
-                   (setf prev-ws
-                         (if (or (= last-b 32) (<= 9 last-b 13)) #xFF #x00)
-                         prev-ed (if (= last-b #xED) 1 0)))))))
+                 (setf prev-in-word end-in-word
+                       prev-utf8-state end-utf8))
+               (%shift-prepad-3 buf-sap n))))
       (sb-posix:alien-free raw))
     (values t-lines t-words t-chars t-bytes failure)))
 
-(defun process-fd-mt (fd size nthreads dispatch-mask char-mode implementation
-                      &optional (buf-size +default-chunk-size+))
-  (declare (type fixnum fd size nthreads buf-size)
+(defun process-fd-mt (fd start-offset size nthreads dispatch-mask char-mode
+                      implementation
+                      &optional (buf-size +default-chunk-size+)
+                                (utf8-words-p nil)
+                                (posixly-correct nil))
+  (declare (type fixnum fd start-offset size nthreads buf-size)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
-           (type (member :generic :avx2 :avx512) implementation))
-  (sb-posix:posix-fadvise fd 0 size 2) ;; POSIX_FADV_SEQUENTIAL
+           (type (member :generic :avx2 :avx512) implementation)
+           (type boolean utf8-words-p posixly-correct))
+  (sb-posix:posix-fadvise fd start-offset size 2) ;; POSIX_FADV_SEQUENTIAL
   (let* ((actual-buf-size (max 64 buf-size))
-         (blocks (the fixnum (ceiling size actual-buf-size)))
+         (end-offset (+ start-offset size))
+         (snap-needed-p (or utf8-words-p (not (null char-mode))))
          (lines-vec
           (make-array nthreads :element-type 'fixnum :initial-element 0))
          (words-vec
           (make-array nthreads :element-type 'fixnum :initial-element 0))
          (chars-vec
+          (make-array nthreads :element-type 'fixnum :initial-element 0))
+         (end-vec
+          (make-array nthreads :element-type 'fixnum :initial-element 0))
+         (any-vec
+          (make-array nthreads :element-type 'fixnum :initial-element 0))
+         (first-vec
           (make-array nthreads :element-type 'fixnum :initial-element 0)))
-    (declare (type (simple-array fixnum (*)) lines-vec words-vec chars-vec))
+    (declare (type fixnum actual-buf-size end-offset)
+             (type boolean snap-needed-p)
+             (type (simple-array fixnum (*))
+                   lines-vec words-vec chars-vec end-vec any-vec first-vec))
     (multiple-value-bind (actual worker-err)
         (consutils.pool:run-parallel
          nthreads
          (lambda (tid actual-n buf-sap)
            (declare (type fixnum tid actual-n)
                     (type sb-sys:system-area-pointer buf-sap))
-           (multiple-value-bind (l w c)
-               (worker-do-blocks fd size blocks actual-buf-size
-                                 tid actual-n dispatch-mask char-mode
-                                 implementation buf-sap)
-             (setf (aref lines-vec tid) l
-                   (aref words-vec tid) w
-                   (aref chars-vec tid) c)))
+           (let* ((raw-start (+ start-offset (truncate (* tid size) actual-n)))
+                  (raw-stop  (+ start-offset
+                                (truncate (* (1+ tid) size) actual-n)))
+                  (w-start (if (or (not snap-needed-p) (zerop tid))
+                               raw-start
+                               (%snap-utf8-split fd end-offset raw-start
+                                                 buf-sap)))
+                  (w-stop  (if (or (not snap-needed-p) (= tid (1- actual-n)))
+                               (if (= tid (1- actual-n)) end-offset raw-stop)
+                               (%snap-utf8-split fd end-offset raw-stop
+                                                 buf-sap))))
+             (declare (type fixnum raw-start raw-stop w-start w-stop))
+             (multiple-value-bind (l w c end-w any-e first-vis)
+                 (if (< w-start w-stop)
+                     (%worker-do-range fd w-start w-stop actual-buf-size
+                                       dispatch-mask char-mode implementation
+                                       buf-sap utf8-words-p posixly-correct)
+                     (values 0 0 0 0 0 0))
+               (setf (aref lines-vec tid) l
+                     (aref words-vec tid) w
+                     (aref chars-vec tid) c
+                     (aref end-vec tid) end-w
+                     (aref any-vec tid) any-e
+                     (aref first-vec tid) first-vis))))
          :buffer-size actual-buf-size
          :pad-before 64
          :pad-after 64)
@@ -170,12 +258,24 @@ CHUNK-SIZE buffers."
           (values 0 0 0 size worker-err)
           (let ((total-lines 0)
                 (total-words 0)
-                (total-chars 0))
-            (declare (type fixnum total-lines total-words total-chars))
+                (total-chars 0)
+                (cur-in-word 0))
+            (declare (type fixnum total-lines total-words total-chars)
+                     (type bit cur-in-word))
             (dotimes (i actual)
-              (incf total-lines (aref lines-vec i))
-              (incf total-words (aref words-vec i))
-              (incf total-chars (aref chars-vec i)))
+              (let ((wl (aref lines-vec i))
+                    (ww (aref words-vec i))
+                    (wc (aref chars-vec i))
+                    (w-end (the bit (aref end-vec i)))
+                    (w-any (the bit (aref any-vec i)))
+                    (w-first (the bit (aref first-vec i))))
+                (declare (type fixnum wl ww wc)
+                         (type bit w-end w-any w-first))
+                (incf total-lines wl)
+                (incf total-words (- ww (logand cur-in-word w-first)))
+                (incf total-chars wc)
+                (when (= w-any 1)
+                  (setf cur-in-word w-end))))
             (values total-lines total-words total-chars size nil))))))
 
 (defun %seek-quietly (fd position)
@@ -217,7 +317,7 @@ CHUNK-SIZE buffers."
        (values 0 0 0 (- end cur) nil)))))
 
 (defun %count-region (fd cur end mask char-mode implementation nthreads
-                      buf-size)
+                      buf-size utf8-words-p posixly-correct)
   "Count what MASK asks for of FD from CUR to END."
   ;; Offsets are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -226,20 +326,24 @@ CHUNK-SIZE buffers."
            (type fixnum end)
            (type (unsigned-byte 3) mask)
            (type fixnum nthreads)
-           (type fixnum buf-size))
+           (type fixnum buf-size)
+           (type boolean utf8-words-p posixly-correct))
   (sb-posix:lseek fd cur sb-posix:seek-set)
   (if (<= nthreads 1)
       (multiple-value-prog1
-          (process-fd-linear fd mask char-mode implementation buf-size)
+          (process-fd-linear fd mask char-mode implementation buf-size
+                             utf8-words-p posixly-correct)
         (when (/= fd 0)
           (%seek-quietly fd cur)))
       (multiple-value-prog1
-          (process-fd-mt fd (- end cur) nthreads mask char-mode implementation
-                         buf-size)
+          (process-fd-mt fd cur (- end cur) nthreads mask char-mode
+                         implementation buf-size utf8-words-p posixly-correct)
         (%seek-quietly fd (if (= fd 0) end cur)))))
 
 (defun process-fd (fd dispatch-mask char-mode implementation nthreads
-                   &optional (buf-size +default-chunk-size+))
+                   &optional (buf-size +default-chunk-size+)
+                             (utf8-words-p nil)
+                             (posixly-correct nil))
   "Process FD using single-threaded linear stream reads or multi-threaded pread
 blocks. Returns (VALUES LINES WORDS CHARS BYTES ERROR)."
   (declare (type fixnum fd)
@@ -247,7 +351,8 @@ blocks. Returns (VALUES LINES WORDS CHARS BYTES ERROR)."
            (type fixnum buf-size)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
-           (type (member :generic :avx2 :avx512) implementation))
+           (type (member :generic :avx2 :avx512) implementation)
+           (type boolean utf8-words-p posixly-correct))
   (let ((cur (values (ignore-errors
                       (the fixnum (sb-posix:lseek fd 0 sb-posix:seek-cur)))))
         (end (values (ignore-errors
@@ -261,11 +366,11 @@ blocks. Returns (VALUES LINES WORDS CHARS BYTES ERROR)."
        (if (zerop dispatch-mask)
            (%count-bytes-only fd cur end implementation buf-size)
            (%count-region fd cur end dispatch-mask char-mode implementation
-                          nthreads buf-size)))
+                          nthreads buf-size utf8-words-p posixly-correct)))
       ;; Empty file or already at EOF
       ((and cur end (>= cur 0) (= cur end)) (values 0 0 0 0 nil))
       ;; Non-seekable stream (stdin, pipes, sockets)
       (t (process-fd-linear fd dispatch-mask char-mode implementation
-                            buf-size)))))
+                            buf-size utf8-words-p posixly-correct)))))
 
 ;;; scheduler.cl ends here

@@ -18,6 +18,10 @@
 
 (defpackage #:stat.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:hex-digit-char-p
+   #:octal-digit-char-p)
   (:import-from #:consutils.common
    #:+at-fdcwd+
    #:+at-symlink-nofollow+
@@ -32,8 +36,6 @@
    #:with-file-status
    #:st-dev
    #:st-ino
-   #:%hexp
-   #:%octalp
    #:cstring
    #:errno
    #:cstr
@@ -74,8 +76,7 @@
    #:lookup-grgid
    #:dir-name
    #:readlink-string
-   #:decimal-point
-   #:c-isdigit-p
+   #:cached-decimal-point
    #:+lc-all+
    #:u32
    #:u64

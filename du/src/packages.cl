@@ -19,6 +19,8 @@
 (defpackage #:du.cli
   (:nicknames #:du)
   (:use #:cl #:du.api)
+  (:import-from #:character-classes
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:argmatch-message
    #:*help-header*

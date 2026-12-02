@@ -18,6 +18,9 @@
 
 (defpackage #:chroot.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:%free
    #:cstring
@@ -28,7 +31,6 @@
    #:quote-arg
    #:exec-command
    #:split-string
-   #:c-isspace-p
    #:%setgroups
    #:%canonicalize-file-name
    #:*invocation-name*

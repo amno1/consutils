@@ -129,11 +129,12 @@ Returns (values size nil) or (values nil err-kind) where ERR-KIND is
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (str)
     (let* ((len (length str))
-           (sign (%skip-while #'c-isspace-p str 0))
+           (sign (%skip-while (lambda (c) (whitespace-char-p c :ascii)) str 0))
            (start (if (and (< sign len) (char= (char str sign) #\+))
                       (1+ sign)
                       sign))
-           (end (%skip-while #'c-isdigit-p str start)))
+           (end (%skip-while (lambda (c) (decimal-digit-char-p c :ascii))
+                             str start)))
       (cond
         ((and (< sign len) (char= (char str sign) #\-))
          (values nil :invalid))
@@ -156,8 +157,11 @@ STRING without its leading blanks."
   ;; The values are of several types.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (string)
-    (let ((text (subseq string (or (position-if-not #'c-isspace-p string)
-                                   (length string)))))
+    (let ((text (subseq string
+                        (or (position-if-not
+                             (lambda (c) (whitespace-char-p c :ascii))
+                             string)
+                            (length string)))))
       (multiple-value-bind (mode problem)
           (cond ((and (eq stream :input)
                       (plusp (length text))

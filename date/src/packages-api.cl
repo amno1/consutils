@@ -18,6 +18,9 @@
 
 (defpackage #:date.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:alphabetic-char-p
+   #:decimal-digit-char-p)
   (:import-from #:consutils.common
    #:+sizeof-timespec+
    #:+clock-realtime+

@@ -19,6 +19,8 @@
 (defpackage #:seq.cli
   (:nicknames #:seq)
   (:use #:cl #:seq.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p)
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
@@ -32,7 +34,6 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:c-isdigit-p
    #:%setlocale
    #:*locale-ok*
    #:*program-name*

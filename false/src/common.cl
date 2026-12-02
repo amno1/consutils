@@ -24,7 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
 (defvar *invocation-name* "false"
   "argv[0] as typed, which the usage line uses.")
 

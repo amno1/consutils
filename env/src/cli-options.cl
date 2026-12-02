@@ -188,7 +188,7 @@ Assaf Gordon"
 (defun %invalid-short-option (c)
   "Exit because -C, a character, is no option."
   (cond
-    ((or (c-isspace-p c) (member (char-code c) '(11 12)))
+    ((whitespace-char-p c :ascii)
      (diag "invalid option -- ~a" (quote-arg (string c)))
      (diag "use -[v]S to pass options in shebang lines")
      (try-help-and-exit +exit-canceled+))
@@ -270,4 +270,5 @@ Assaf Gordon"
     (setf (env-config-unset-vars config)
           (nreverse (env-config-unset-vars config)))
     config))
+
 ;;; cli-options.cl ends here

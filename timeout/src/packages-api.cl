@@ -29,7 +29,6 @@
    #:strerror
    #:clear-errno
    #:ignored-at-start-p
-   #:c-isdigit-p
    #:quote-arg
    #:with-c-argv
    #:fork-single-threaded

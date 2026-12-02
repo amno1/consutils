@@ -8,7 +8,14 @@
                                  :name nil :type nil))
              (common (merge-pathnames
                       (make-pathname :directory '(:relative :up "common"))
-                      dir)))
+                      dir))
+             (char-classes (probe-file
+                            (merge-pathnames
+                             (make-pathname
+                              :directory '(:relative :up :up "character-classes"))
+                             dir))))
+        (when char-classes
+          (pushnew char-classes asdf:*central-registry* :test #'equal))
         (pushnew common asdf:*central-registry* :test #'equal)))))
 
 #+sbcl
@@ -32,6 +39,7 @@
   :version "0.1.0"
   :depends-on ("uiop"
                "sb-simd"
+               "character-classes"
                "consutils-common"
                "consutils-pool")
   :components ((:module "src"

@@ -20,7 +20,3 @@ Checked against GNU `nice` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/nice
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc `nice(2)`,
-`execvp`, diagnostics, quoting), `api.cl` (adjustment parsing/clamping, niceness
-query/adjust, command exec), `cli-options.cl`, `driver.cl`, `main.cl`.

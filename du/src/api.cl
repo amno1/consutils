@@ -31,7 +31,6 @@
 
 (defconstant +time-min+ (- (expt 2 63)))
 
-
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (duinfo (:copier nil))
     (size 0 :type s64)
@@ -132,8 +131,7 @@
               (values nil 0 :dangling)
               (values nil err :error))))))
 
-
-;;; Block size, threshold, and human_readable formatting
+;;; Block size, threshold, and human-readable formatting
 
 (defparameter *human-options* '(:autoscale t :si t :base-1024 t)
   "The options of -h.")
@@ -141,25 +139,22 @@
 (defparameter *si-options* '(:autoscale t :si t :base-1024 nil)
   "The options of --si.")
 
-(defun %c-space-p (c)
-  "Return true if C is white space to C's isspace."
-  (declare (type character c))
-  (or (char= c #\Space) (<= 9 (char-code c) 13)))
-
 (defun %number-start (string signed-p)
   "Return the radix, the first digit and the sign of the number in STRING.
 
 SIGNED-P allows a minus sign.  The radix is NIL if the sign is not allowed."
   (declare (type cstring string))
   (let* ((len (length string))
-         (i (or (position-if-not #'%c-space-p string) len))
+         (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                 string)
+                len))
          (sign (and (< i len) (find (char string i) "+-"))))
     (when sign (incf i))
     (cond ((and (eql sign #\-) (not signed-p)) (values nil 0 nil))
           ((and (< (+ i 2) len)
                 (char= (char string i) #\0)
                 (char-equal (char string (1+ i)) #\x)
-                (digit-char-p (char string (+ i 2)) 16))
+                (hex-digit-char-p (char string (+ i 2))))
            (values 16 (+ i 2) sign))
           ((and (< i len) (char= (char string i) #\0)) (values 8 i sign))
           (t (values 10 i sign)))))
@@ -206,8 +201,10 @@ and what number was read.  SIGNED-P says the value is signed."
     (unless radix
       (return-from %xstrtol (values nil :invalid)))
     (let* ((len (length string))
-           (end (or (position-if-not (lambda (c) (digit-char-p c radix))
-                                     string :start start)
+           (end (or (position-if-not
+                     (lambda (c)
+                       (and (ascii-char-p c) (digit-char-p c radix)))
+                     string :start start)
                     len))
            (value (cond ((< start end)
                          (parse-integer string :start start :end end
@@ -255,7 +252,7 @@ GROUP says to group digits."
   "Return the printing options of the block size SPEC; GROUP groups digits."
   (declare (type cstring spec))
   ;; A suffix without a number asks for it to be printed.
-  (let* ((digit (position-if (lambda (c) (char<= #\0 c #\9)) spec))
+  (let* ((digit (position-if (lambda (c) (decimal-digit-char-p c :ascii)) spec))
          (len (length spec))
          (bare (and (not digit) (plusp len)))
          (b (and bare (char= (char spec (1- len)) #\B))))
@@ -453,17 +450,6 @@ EXPONENT is -1 if the amount was not scaled."
 
 ;;; Exclude patterns (fnmatch) and Time formatting
 
-(defun %c-bytes (string)
-  "Return the bytes of the name STRING, ended by a NUL."
-  (declare (type string string))
-  ;; The vector is of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((octets (system-octets string))
-         (n (length octets)))
-    (replace (make-array (1+ n) :element-type '(unsigned-byte 8)
-                                :initial-element 0)
-             octets)))
-
 (defun %matches-tail-p (pattern path)
   "Return true if PATTERN matches PATH from its start or after a slash.
 
@@ -482,18 +468,27 @@ Both are bytes ended by a NUL."
                                               0))))))))
 
 (defun %excluded-p (patterns path)
-  "Return true if one of PATTERNS, as %C-BYTES makes them, matches PATH."
+  "Return true if one of PATTERNS, bytes ended by a NUL, matches PATH."
   (declare (type list patterns)
            (type string path))
   (and patterns
-       (let ((bytes (%c-bytes path)))
+       (let ((bytes (sb-ext:string-to-octets
+                     path :external-format (name-external-format)
+                          :null-terminate t)))
          (loop for pattern in patterns
                thereis (%matches-tail-p pattern bytes)))))
 
 (defun excluded-file-name-p (patterns path)
   "Return T if one of the wildcard PATTERNS matches PATH or a tail of it."
   (with-cstrings (path)
-    (and (%excluded-p (mapcar #'%c-bytes patterns) path) t)))
+    (and (%excluded-p
+          (mapcar (lambda (pattern)
+                    (sb-ext:string-to-octets
+                     pattern :external-format (name-external-format)
+                             :null-terminate t))
+                  patterns)
+          path)
+         t)))
 
 (defparameter *time-style-args*
   '(("full-iso" . "%Y-%m-%d %H:%M:%S.%N %z")

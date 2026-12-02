@@ -131,7 +131,7 @@
            (type (and fixnum unsigned-byte) start))
   (and (< start (length string))
        (loop for i of-type fixnum from start below (length string)
-             always (char<= #\0 (char string i) #\9))))
+             always (decimal-digit-char-p (char string i) :ascii))))
 
 (defun parse-wrap-column (arg)
   "The value of -w ARG as GNU computes it: blanks, a sign and digits, nothing
@@ -141,7 +141,9 @@ else.  A negative or malformed number is an error, one too large for a signed
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (arg)
     (let* ((n (length arg))
-           (i (or (position-if-not #'c-isspace-p arg) n))
+           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                   arg)
+                  n))
            (negative (and (< i n) (char= (char arg i) #\-)))
            (start (if (< i n)
                       (case (char arg i)

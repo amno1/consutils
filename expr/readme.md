@@ -21,7 +21,3 @@ by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/expr
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc regex/locale/mbrtowc
-FFI, raw octet I/O, diagnostics, quoting), `api.cl` (arbitrary-precision recursive-descent
-evaluator and multibyte helpers), `cli-options.cl`, `driver.cl`, `main.cl`.

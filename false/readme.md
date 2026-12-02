@@ -20,6 +20,3 @@ by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/false
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (`write(2)`, exit status),
-`api.cl` (`classify-args`), `cli-options.cl`, `driver.cl`, `main.cl`.

@@ -85,8 +85,7 @@ Returns non-negative integer on success, or NIL if invalid."
         (incf i))
       (when (and (< i len)
                  (loop for j from i below len
-                       for c = (char input j)
-                       always (and (char>= c #\0) (char<= c #\9))))
+                       always (decimal-digit-char-p (char input j) :ascii)))
         (values (parse-integer input :start i))))))
 
 (defun format-factors-line (n factors exponents-p)

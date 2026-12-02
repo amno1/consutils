@@ -210,7 +210,8 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
   (declare (type cstring str)
            (type fixnum start))
   (loop with i of-type fixnum = start
-        while (and (< i (length str)) (c-isdigit-p (char str i)))
+        while (and (< i (length str))
+                   (decimal-digit-char-p (char str i) :ascii))
         do (incf i)
         finally (return i)))
 
@@ -259,7 +260,8 @@ Also accepts \"exta\" and \"extb\".  Returns an integer, or NIL if invalid."
   ;; generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (arg)
-    (let ((start (position-if-not #'c-isspace-p arg)))
+    (let ((start (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                  arg)))
       (cond
         ((or (null start) (char= (char arg start) #\-)) nil)
         ((%ext-baud arg start))
@@ -299,7 +301,7 @@ Returns (values val next-pos) or (values nil nil)."
   (with-cstrings (str)
     (let* ((len (length str))
            (from (%hex-start str start))
-           (end (or (position-if-not (lambda (c) (digit-char-p c 16))
+           (end (or (position-if-not #'hex-digit-char-p
                                      str :start (min from len))
                     len))
            (val (and (< from end)

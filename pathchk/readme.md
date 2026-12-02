@@ -20,8 +20,3 @@ by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/pathchk
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc FFI for
-`lstat`, `pathconf`, `mbrlen`, `setlocale`, diagnostics, `quote`/`quotef`/`quoteaf`),
-`api.cl` (`validate-file-name`, portability/length checks), `cli-options.cl`,
-`driver.cl`, `main.cl`.

@@ -47,8 +47,7 @@ digits."
            (start (if (and (plusp len) (char= (char str 0) #\-)) 1 0)))
       (and (< start len)
            (loop for i from start below len
-                 for c = (char str i)
-                 always (and (char>= c #\0) (char<= c #\9)))))))
+                 always (decimal-digit-char-p (char str i) :ascii))))))
 
 (defun expr-value-null-p (v)
   "Return T if V is empty string, all-zero string, \"-0...\", or integer 0."
@@ -212,7 +211,6 @@ or 0."
                 (system-octets str))
     count))
 
-
 ;;; String collation & regex match
 
 (defun expr-strcoll (s1 s2)
@@ -309,7 +307,6 @@ or 0."
                                (errno)
                                regs-sap)))
           (%free-regex-state buf-sap regs-sap compiled))))))
-
 
 
 ;;; Recursive-descent parser & evaluator

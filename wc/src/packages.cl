@@ -64,11 +64,13 @@
    #:process-fd
    #:count-lines-sap
    #:count-words-sap
+   #:count-words-utf8-sap
    #:count-chars-ascii-sap
    #:count-chars-utf8-sap
    #:count-chars-utf8-strict-sap
    #:count-bytes-sap
    #:count-lines-and-words-sap
+   #:count-lines-and-words-utf8-sap
    #:count-lines-and-chars-ascii-sap
    #:count-lines-and-chars-utf8-sap
    #:count-lines-and-chars-utf8-strict-sap

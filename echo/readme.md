@@ -20,7 +20,3 @@ option prefixes, `POSIXLY_CORRECT`, and 1500 seeded random argument lists). `\u`
 make
 sh tests/test-gnu.sh ../bin/echo
 ```
-
-Structure follows the other utilities (`packages.cl`, `common.cl`, `api.cl` with `interpret-escapes`, `cli-options.cl`, `driver.cl`, `main.cl`).
-
-Start-up of the SBCL runtime (about 7 ms) is the whole run time.

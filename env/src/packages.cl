@@ -19,6 +19,8 @@
 (defpackage #:env.cli
   (:nicknames #:env)
   (:use #:cl #:env.api)
+  (:import-from #:character-classes
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:split-string
    #:usage-fail
@@ -46,7 +48,6 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:c-isspace-p
    #:*program-name*
    #:+signum-bound+
    #:diag

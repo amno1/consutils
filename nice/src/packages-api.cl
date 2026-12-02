@@ -18,6 +18,9 @@
 
 (defpackage #:nice.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:cstring
    #:errno
@@ -28,8 +31,6 @@
    #:exec-command
    #:%getpriority
    #:%setpriority
-   #:c-isspace-p
-   #:c-isdigit-p
    #:quote-arg
    #:write-all
    #:*program-name*

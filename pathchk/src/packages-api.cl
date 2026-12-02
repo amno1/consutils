@@ -18,6 +18,8 @@
 
 (defpackage #:pathchk.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:word-char-p)
   (:import-from #:consutils.common
    #:cstring
    #:errno
@@ -31,6 +33,7 @@
    #:%pathconf
    #:%mbrlen
    #:system-octets
+   #:system-length
    #:quote-string
    #:quote-arg
    #:*program-name*

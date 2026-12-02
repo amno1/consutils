@@ -32,7 +32,7 @@
 (defun %name-start-p (c)
   "True if C can begin a C identifier."
   (declare (type character c))
-  (or (char<= #\a c #\z) (char<= #\A c #\Z) (char= c #\_)))
+  (or (alphabetic-char-p c :ascii) (char= c #\_)))
 
 (defun %scan-varname (str start)
   "If STR at START begins with ${VARNAME} (valid C identifier), return
@@ -45,8 +45,7 @@ END-BRACE index."
                  (%name-start-p (char str (+ start 2))))
         (let ((p (+ start 3)))
           (loop while (and (< p len)
-                           (let ((c (char str p)))
-                             (or (%name-start-p c) (c-isdigit-p c))))
+                           (word-char-p (char str p) :ascii))
                 do (incf p))
           (when (and (< p len) (char= (char str p) #\}))
             p))))))
@@ -153,11 +152,14 @@ STOP-P)."
       ((case c ((#\' #\") t))
        (%env-step-quote st c (if (char= c #\') :single :double))
        (values (1+ i) nil))
-      ((c-isspace-p c)
+      ((whitespace-char-p c :ascii)
        (if (env-split-quote st)
            (progn (%env-emit-char st c) (values (1+ i) nil))
            (progn (setf (env-split-sep st) t)
-                  (values (or (position-if-not #'c-isspace-p str :start i) len)
+                  (values (or (position-if-not
+                               (lambda (ch) (whitespace-char-p ch :ascii))
+                               str :start i)
+                              len)
                           nil))))
       ((and (char= c #\#) (env-split-sep st))
        (values i t))
@@ -197,7 +199,7 @@ STOP-P)."
   ;; The name is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((name (sig-to-str sig)))
-    (if (char<= #\0 (char name 0) #\9)
+    (if (decimal-digit-char-p (char name 0) :ascii)
         (format nil "SIG~d" sig)
         name)))
 

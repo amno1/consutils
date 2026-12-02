@@ -18,6 +18,11 @@
 
 (defpackage #:seq.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:ascii-char-p
+   #:decimal-digit-char-p
+   #:whitespace-char-p
+   #:word-char-p)
   (:import-from #:consutils.common
    #:integer-octets
    #:*out*
@@ -25,14 +30,11 @@
    #:out-octets
    #:out-repeat
    #:flush-output-buffer
-   #:%hexp
    #:cstring
    #:errno
    #:cstr
    #:with-cstrings
    #:strerror
-   #:c-isspace-p
-   #:c-isdigit-p
    #:quote-arg
    #:%setlocale
    #:*out-stream*

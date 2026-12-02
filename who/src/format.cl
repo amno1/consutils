@@ -168,8 +168,7 @@
          (last-char (if (= last (char-code #\N))
                         #\S
                         (code-char last)))
-         (comment (if (and (char>= last-char #\Space)
-                           (char< last-char #\Rubout))
+         (comment (if (printing-char-p last-char :ascii)
                       (format nil "last=~c" last-char)
                       "")))
     (print-line config "" #\Space

@@ -18,9 +18,3 @@ and exit status over 24 environment variants (`OMP_NUM_THREADS`, `OMP_THREAD_LIM
 (`taskset`) and cgroup CPU quotas (transient `systemd-run --user` scopes with `CPUQuota=`). A fake `nproc` fails 959 of them.
 
 ```
-make
-sh tests/test-gnu.sh ../bin/nproc
-```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (`sched_getaffinity`, `sched_getscheduler`, `sysconf` through
-`sb-alien`), `api.cl` (`num-processors`), `cli-options.cl`, `driver.cl`, `main.cl`.

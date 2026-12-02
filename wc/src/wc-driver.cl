@@ -107,6 +107,8 @@ close it again."
 
 (defun wc (file-list &key count-lines count-words count-characters count-bytes
                        (char-mode :chars)
+                       (utf8 :auto)
+                       (posixly-correct :auto)
                        (implementation :auto)
                        (number-threads (min 8 (ncpus)))
                        (chunk-size +default-chunk-size+)
@@ -114,19 +116,35 @@ close it again."
                        (close-fd t))
   "Process FILE-LIST counting lines, words, characters, and bytes.
    Returns (VALUES RESULTS ANY-ERRORS-P)."
-  (let ((impl (resolve-implementation implementation))
-        (mask (make-dispatch-mask count-lines count-words count-characters)))
-    (declare (type (unsigned-byte 3) mask)
-             (type (member :generic :avx2 :avx512) impl)
-             (type fixnum number-threads)
-             (type fixnum chunk-size))
-    (when debug
-      (format *error-output* "wc: using ~(~a~) implementation~%" impl))
-    (%wc-inputs (lambda (fd)
-                  (process-fd fd mask char-mode impl number-threads
-                              chunk-size))
-                file-list
-                (list count-lines count-words count-characters count-bytes)
-                close-fd)))
+  (multiple-value-bind (env-utf8 env-strict env-posixly)
+      (resolve-wc-environment
+       (case utf8
+         (:auto (if (eq char-mode :chars-strict) :utf8-strict nil))
+         ((nil) :ascii)
+         (otherwise :utf8))
+       posixly-correct)
+    (let* ((resolved-utf8 (if (eq utf8 :auto) env-utf8 (not (null utf8))))
+           (resolved-posixly (if (eq posixly-correct :auto)
+                                 env-posixly
+                                 (not (null posixly-correct))))
+           (resolved-char-mode
+             (cond ((or env-strict (eq char-mode :chars-strict)) :chars-strict)
+                   ((and count-characters resolved-utf8 (not (null char-mode)))
+                    :chars-strict)
+                   (t nil)))
+           (impl (resolve-implementation implementation))
+           (mask (make-dispatch-mask count-lines count-words count-characters)))
+      (declare (type (unsigned-byte 3) mask)
+               (type (member :generic :avx2 :avx512) impl)
+               (type fixnum number-threads)
+               (type fixnum chunk-size))
+      (when debug
+        (format *error-output* "wc: using ~(~a~) implementation~%" impl))
+      (%wc-inputs (lambda (fd)
+                    (process-fd fd mask resolved-char-mode impl number-threads
+                                chunk-size resolved-utf8 resolved-posixly))
+                  file-list
+                  (list count-lines count-words count-characters count-bytes)
+                  close-fd))))
 
 ;;; wc-driver.cl ends here

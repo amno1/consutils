@@ -24,7 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-
 (defun %syntax-error (control &rest args)
   (apply #'diag control args)
   (maybe-exit +exit-failure+))
@@ -151,7 +150,6 @@
           #\u #\g #\k #\t #\n #\z)
      t)))
 
-
 ;;; Integer & operator parsing
 
 (defun %find-int (string)
@@ -161,15 +159,23 @@ integer."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (string)
     (let* ((len (length string))
-           (i (or (position-if-not #'c-isspace-p string) len))
+           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                   string)
+                  len))
            (neg nil))
       (when (< i len)
         (cond ((char= (char string i) #\+) (incf i))
               ((char= (char string i) #\-) (setf neg t) (incf i))))
       (let* ((dstart i)
              (dend
-              (or (position-if-not #'c-isdigit-p string :start dstart) len))
-             (tail (or (position-if-not #'c-isspace-p string :start dend) len)))
+              (or (position-if-not
+                   (lambda (c) (decimal-digit-char-p c :ascii))
+                   string :start dstart)
+                  len))
+             (tail (or (position-if-not
+                        (lambda (c) (whitespace-char-p c :ascii))
+                        string :start dend)
+                       len)))
         (unless (and (> dend dstart) (= tail len))
           (%syntax-error "invalid integer ~a" (quote-arg string)))
         (let ((val (parse-integer string :start dstart :end dend)))
@@ -406,27 +412,26 @@ integer."
         (if negated (not val) val)))))
 
 (defun %and-expr (st)
-  (let ((val t))
-    (loop
-      (unless (%term st)
-        (setf val nil))
-      (let ((pos (test-state-pos st)))
-        (unless (and (< pos (test-state-argc st))
-                     (string= (%arg st pos) "-a"))
-          (return val)))
-      (%advance st nil))))
+  (loop with val = t do
+    (unless (%term st)
+      (setf val nil))
+    (let ((pos (test-state-pos st)))
+      (unless (and (< pos (test-state-argc st))
+                   (string= (%arg st pos) "-a"))
+        (return val)))
+    (%advance st nil)))
 
 (defun %or-expr (st)
-  (let ((val nil))
-    (loop
-      (when (%and-expr st)
-        (setf val t))
-      (let ((pos (test-state-pos st)))
-        (unless (and (< pos (test-state-argc st))
-                     (string= (%arg st pos) "-o"))
-          (return val)))
-      (%advance st nil))))
+  (loop with val = nil do
+    (when (%and-expr st)
+      (setf val t))
+    (let ((pos (test-state-pos st)))
+      (unless (and (< pos (test-state-argc st))
+                   (string= (%arg st pos) "-o"))
+        (return val)))
+    (%advance st nil)))
 
+(declaim (inline %expr))
 (defun %expr (st)
   (when (>= (test-state-pos st) (test-state-argc st))
     (%beyond st))

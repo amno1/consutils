@@ -22,6 +22,9 @@
 ;; same reason as in wordcount: their exports clash with the AVX2 ones.
 (defpackage #:basenc.cli
   (:use #:cl #:basenc.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:*help-header*
    #:*invocation-name*
@@ -29,7 +32,6 @@
    #:cstring
    #:cstr
    #:with-cstrings
-   #:c-isspace-p
    #:usage-fail
    #:program-usage-failure
    #:usage-failure

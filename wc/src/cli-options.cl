@@ -42,6 +42,7 @@
   (count-chars nil :type boolean)
   (count-bytes nil :type boolean)
   (utf8-strict nil :type boolean)
+  (encoding nil)
   (total-mode :auto)               ; :auto, :always, :never, :only
   (print-per-file t :type boolean)
   (implementation nil)
@@ -158,7 +159,8 @@ Returns (VALUES FILES ERR-P N-TOKENS PIPE-P)."
 
 (defparameter *long-options*
   '(("lines" #\l) ("words" #\w) ("bytes" #\c) ("chars" #\m)
-    ("utf8-strict" :utf8-strict) ("debug" :debug) ("help" :help)
+    ("utf8-strict" :utf8-strict) ("encoding" :required :encoding)
+    ("ascii" :ascii) ("debug" :debug) ("help" :help)
     ("version" :version) ("chunk-size" :required :chunk-size)
     ("number-threads" :required :number-threads)
     ("implementation" :required :implementation)
@@ -189,7 +191,21 @@ Returns (VALUES FILES ERR-P N-TOKENS PIPE-P)."
     (#\c (setf (cli-config-count-bytes config) t))
     (#\m (setf (cli-config-count-chars config) t))
     (:utf8-strict (setf (cli-config-count-chars config) t
-                        (cli-config-utf8-strict config) t))
+                        (cli-config-utf8-strict config) t
+                        (cli-config-encoding config) :utf8-strict))
+    (:ascii (setf (cli-config-encoding config) :ascii))
+    (:encoding
+     (setf (cli-config-encoding config)
+           (cond ((string-equal value "auto") nil)
+                 ((string-equal value "ascii") :ascii)
+                 ((string-equal value "utf8") :utf8)
+                 ((string-equal value "utf-8") :utf8)
+                 ((string-equal value "utf8-strict")
+                  (setf (cli-config-utf8-strict config) t)
+                  :utf8-strict)
+                 (t (print-help-and-quit
+                     "Unknown encoding: ~a (must be auto, ascii, utf8, or utf8-strict)"
+                     value)))))
     (:debug (setf (cli-config-debug config) t))
     (:help (print-help) (sb-ext:exit :code 0))
     (:version (print-version) (sb-ext:exit :code 0))

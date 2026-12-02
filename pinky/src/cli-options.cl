@@ -56,8 +56,7 @@ The utmp file will be ~a.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "pinky"
-                      "Joseph Arceneaux, David MacKenzie, and
-Kaveh Ghazi"
+                      "Joseph Arceneaux, David MacKenzie, and Kaveh Ghazi"
                       stream))
 
 (defun parse-cli-args (args)
@@ -91,4 +90,5 @@ Kaveh Ghazi"
       (program-usage-failure
        "no username specified; at least one must be specified when using -l"))
     config))
+
 ;;; cli-options.cl ends here

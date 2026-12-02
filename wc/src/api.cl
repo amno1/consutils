@@ -74,10 +74,18 @@
                             (resolve-implementation implementation) sap size)))
 
 (defun count-words-sap (sap size &key (implementation :auto))
-  "Count whitespace-delimited words in SAP buffer."
+  "Count ASCII whitespace-delimited words in SAP buffer."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
   (nth-value 1 (kernel-call count-words-ascii (resolve-implementation
-                                               implementation) sap size #xFF)))
+                                               implementation) sap size 0)))
+
+(defun count-words-utf8-sap (sap size &key (implementation :auto)
+                                           (posixly-correct nil))
+  "Count UTF-8 Unicode whitespace-delimited words in SAP buffer."
+  (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
+  (nth-value 1 (kernel-call count-words-utf8
+                            (resolve-implementation implementation)
+                            sap size 0 0 (not (null posixly-correct)))))
 
 (defun count-chars-ascii-sap (sap size &key (implementation :auto))
   "Count ASCII characters in SAP buffer."
@@ -104,11 +112,22 @@
   size)
 
 (defun count-lines-and-words-sap (sap size &key (implementation :auto))
-  "Count lines and words in SAP buffer. Returns (VALUES LINES WORDS)."
+  "Count lines and ASCII words in SAP buffer. Returns (VALUES LINES WORDS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
   (multiple-value-bind (l w)
       (kernel-call count-lines-and-words-ascii
-                   (resolve-implementation implementation) sap size #xFF)
+                   (resolve-implementation implementation) sap size 0)
+    (values l w)))
+
+(defun count-lines-and-words-utf8-sap
+    (sap size &key (implementation :auto) (posixly-correct nil))
+  "Count lines and UTF-8 Unicode words in SAP buffer.
+Returns (VALUES LINES WORDS)."
+  (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
+  (multiple-value-bind (l w)
+      (kernel-call count-lines-and-words-utf8
+                   (resolve-implementation implementation)
+                   sap size 0 0 (not (null posixly-correct)))
     (values l w)))
 
 (defun count-lines-and-chars-ascii-sap (sap size &key (implementation :auto))
@@ -151,29 +170,32 @@ Returns (VALUES WORDS CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
   (multiple-value-bind (_ w c)
       (kernel-call count-words-and-chars-ascii
-                   (resolve-implementation implementation) sap size #xFF)
+                   (resolve-implementation implementation) sap size 0)
     (declare (ignore _))
     (values w c)))
 
-(defun count-words-and-chars-utf8-sap (sap size &key (implementation :auto))
+(defun count-words-and-chars-utf8-sap
+    (sap size &key (implementation :auto) (posixly-correct nil))
   "Count words and UTF-8 characters in SAP buffer.
 
 Returns (VALUES WORDS CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
   (multiple-value-bind (_ w c)
       (kernel-call count-words-and-chars-utf8
-                   (resolve-implementation implementation) sap size #xFF)
+                   (resolve-implementation implementation)
+                   sap size 0 0 (not (null posixly-correct)))
     (declare (ignore _))
     (values w c)))
 
 (defun count-words-and-chars-utf8-strict-sap
-    (sap size &key (implementation :auto))
+    (sap size &key (implementation :auto) (posixly-correct nil))
   "Count words and strict UTF-8 characters in SAP buffer. Returns (VALUES WORDS
 CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
   (multiple-value-bind (_ w c)
       (kernel-call count-words-and-chars-utf8-strict
-                   (resolve-implementation implementation) sap size #xFF 0)
+                   (resolve-implementation implementation)
+                   sap size 0 0 (not (null posixly-correct)))
     (declare (ignore _))
     (values w c)))
 
@@ -182,24 +204,32 @@ CHARS)."
   "Count lines, words, and ASCII characters in SAP buffer. Returns (VALUES
 LINES WORDS CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
-  (kernel-call count-lines-words-and-chars-ascii
-               (resolve-implementation implementation) sap size #xFF))
+  (multiple-value-bind (l w c)
+      (kernel-call count-lines-words-and-chars-ascii
+                   (resolve-implementation implementation) sap size 0)
+    (values l w c)))
 
 (defun count-lines-words-and-chars-utf8-sap
-    (sap size &key (implementation :auto))
+    (sap size &key (implementation :auto) (posixly-correct nil))
   "Count lines, words, and UTF-8 characters in SAP buffer. Returns (VALUES
 LINES WORDS CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
-  (kernel-call count-lines-words-and-chars-utf8
-               (resolve-implementation implementation) sap size #xFF))
+  (multiple-value-bind (l w c)
+      (kernel-call count-lines-words-and-chars-utf8
+                   (resolve-implementation implementation)
+                   sap size 0 0 (not (null posixly-correct)))
+    (values l w c)))
 
 (defun count-lines-words-and-chars-utf8-strict-sap
-    (sap size &key (implementation :auto))
+    (sap size &key (implementation :auto) (posixly-correct nil))
   "Count lines, words, and strict UTF-8 characters in SAP buffer. Returns
 (VALUES LINES WORDS CHARS)."
   (declare (type sb-sys:system-area-pointer sap) (type fixnum size))
-  (kernel-call count-lines-words-and-chars-utf8-strict
-               (resolve-implementation implementation) sap size #xFF 0))
+  (multiple-value-bind (l w c)
+      (kernel-call count-lines-words-and-chars-utf8-strict
+                   (resolve-implementation implementation)
+                   sap size 0 0 (not (null posixly-correct)))
+    (values l w c)))
 
 
 ;;; Tier 2 & 3: FD and Path counters Standardized on (VALUES LINES WORDS CHARS

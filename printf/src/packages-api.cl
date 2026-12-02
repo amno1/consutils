@@ -18,11 +18,17 @@
 
 (defpackage #:printf.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:ascii-char-p
+   #:decimal-digit-char-p
+   #:hex-digit-char-p
+   #:octal-digit-char-p
+   #:uppercase-char-p
+   #:whitespace-char-p
+   #:word-char-p)
   (:import-from #:consutils.common
-   #:%hexp
-   #:%octalp
+   #:out-quoted
    #:c-escape-byte
-   #:c-isspace-byte-p
    #:cstring
    #:errno
    #:cstr
@@ -30,11 +36,9 @@
    #:strerror
    #:utf8-locale-p
    #:system-octets
-   #:string-bytes
-   #:locale-numeric
+   #:cached-decimal-point
    #:group-digits
    #:%setlocale
-   #:quote-string
    #:name-external-format
    #:out-repeat
    #:diag-errno

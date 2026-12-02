@@ -19,6 +19,8 @@
 (defpackage #:nice.cli
   (:nicknames #:nice)
   (:use #:cl #:nice.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p)
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
@@ -37,7 +39,6 @@
    #:cstr
    #:cstring
    #:with-cstrings
-   #:c-isdigit-p
    #:*program-name*
    #:+exit-canceled+
    #:+exit-cannot-invoke+

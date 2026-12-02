@@ -19,7 +19,3 @@ specified `USERNAME`. Checked against GNU `groups` 9.12 by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/groups
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc bindings `getgroups`, `getgrouplist`,
-quoting, output buffer), `api.cl` (`group-name`, `lookup-user`, `user-groups`, `process-groups`),
-`cli-options.cl` (GNU getopt for `--help`/`--version`, `--`, `POSIXLY_CORRECT`), `driver.cl`, `main.cl`.

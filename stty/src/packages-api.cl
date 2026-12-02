@@ -18,6 +18,10 @@
 
 (defpackage #:stty.api
   (:use #:cl)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:hex-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.util
    #:+einval+
    #:+eoverflow+
@@ -44,8 +48,6 @@
                   #:with-cstrings
                   #:strerror
                   #:clear-errno
-                  #:c-isspace-p
-                  #:c-isdigit-p
                   #:+exit-success+
                   #:+exit-failure+
                   #:+ulong-max+

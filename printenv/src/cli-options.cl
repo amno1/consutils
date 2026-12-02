@@ -75,8 +75,7 @@ for details about the options it supports.
 (defun parse-cli-args (args)
   "Parse ARGS (without the program name).  Acts on --help and --version
    and exits with status 2 on a usage error."
-  (let ((*usage-exit-code* +exit-trouble+)
-        (config (make-printenv-config)))
+  (let ((config (make-printenv-config)))
     (setf (printenv-config-variables config)
           (with-cli-args (args :long *long-options*
                                :short "+0"

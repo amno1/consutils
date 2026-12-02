@@ -53,8 +53,7 @@ Diagnose invalid or non-portable file names.
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "pathchk"
-                      "Paul Eggert, David MacKenzie, and
-Jim Meyering"
+                      "Paul Eggert, David MacKenzie, and Jim Meyering"
                       stream))
 
 (defun parse-cli-args (args)
@@ -80,4 +79,5 @@ Jim Meyering"
       (program-usage-failure "missing operand"))
     (setf (pathchk-config-names config) names)
     config))
+
 ;;; cli-options.cl ends here

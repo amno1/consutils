@@ -19,6 +19,3 @@ Checked against `uname -m` and GNU `arch` semantics by `tests/test-gnu.sh`.
 make
 sh tests/test-gnu.sh ../bin/arch
 ```
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (`uname(2)` and `write(2)` via `sb-alien`),
-`api.cl` (`machine-architecture`), `cli-options.cl`, `driver.cl`, `main.cl`.
