@@ -16,7 +16,7 @@ CONSUTILS_DEPS := \
 MAKE_PROGS := \
 	arch cat chroot date du echo env expr factor false groups hostid id \
 	lbracket link logname nice nohup nproc pathchk pinky printenv printf \
-	readlink runcon seq sleep stat stdbuf stty tee timeout tty uname wc yes
+	readlink runcon seq sed sleep stat stdbuf stty tee timeout tty uname wc yes
 
 # Standalone programs built directly via their .asd file
 ASD_PROGS := \
@@ -34,6 +34,26 @@ TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat lbracket stty wc who)
 
 WC_BENCH_TARGETS := \
 	bench-wc-avx512 bench-wc-scaling bench-wc-chunk-size
+
+# Shrinkwrapped programs: SBCL's elftool turns the core of a built program
+# into an object file, which is linked with the runtime into one ELF file.
+# SBCL_ROOT has to be the built source tree of the SBCL that LISP runs.
+SBCL_ROOT ?= $(HOME)/repos/sbcl-512
+SBCL_RT_DIR := $(SBCL_ROOT)/src/runtime
+SBCL_RT_OBJS = $(filter-out $(SBCL_RT_DIR)/shrinkwrap-%.o \
+	$(SBCL_RT_DIR)/standalone-%.o $(SBCL_RT_DIR)/%.pic.o \
+	$(SBCL_RT_DIR)/sbcl.o,$(wildcard $(SBCL_RT_DIR)/*.o)) \
+	$(wildcard $(SBCL_ROOT)/tlsf-bsd/tlsf/tlsf.o)
+SBCL_OS_LIBS = $(or $(shell sed -n \
+	's/^LIBS[[:space:]]*=[[:space:]]*//p;s/^OS_LIBS[[:space:]]*=[[:space:]]*//p' \
+	$(SBCL_RT_DIR)/sbcl.mk 2>/dev/null),-ldl -lpthread -lzstd -lm)
+
+CC ?= cc
+SW_DIR := bin/shrinkwrap
+SW_PROGS := $(sort $(PROGS) base32 base64 consutils)
+SW_BINS := $(addprefix $(SW_DIR)/,$(SW_PROGS))
+
+.PHONY: shrinkwrap shrinkwrap-bins clean-shrinkwrap
 
 .PHONY: all bundle multicall symlinks programs build-all test test-shellutils test-all \
 	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-wc \
@@ -54,6 +74,8 @@ help:
 	@echo "  programs           Build all $(words $(PROGS)) standalone programs into ./bin/"
 	@echo "  build-all          Build bundle, links, and all standalone programs"
 	@echo "  build-<prog>       Build standalone ./bin/<prog> (e.g. build-cat, build-wc)"
+	@echo ""
+	@echo "  shrinkwrap         Build all programs, then as single ELF files in $(SW_DIR)/"
 	@echo ""
 	@echo "Test targets:"
 	@echo "  test               Run shellutils Lisp suite, stty/who parity tests, and bundle smoke tests"
@@ -109,6 +131,26 @@ symlinks: multicall
 programs: $(addprefix build-,$(PROGS))
 
 build-all: multicall programs
+
+# The programs are built first, then wrapped by a second make, which sees
+# their new timestamps.
+shrinkwrap: programs bundle
+	$(MAKE) shrinkwrap-bins LISP="$(LISP)"
+
+shrinkwrap-bins: $(SW_BINS)
+	ln -sfn lbracket '$(SW_DIR)/['
+	ln -sfn lbracket $(SW_DIR)/test
+	ln -sfn ../libstdbuf.so $(SW_DIR)/libstdbuf.so
+
+$(SW_BINS): $(SW_DIR)/%: bin/% $(SBCL_RT_DIR)/sbcl
+	@mkdir -p $(SW_DIR)
+	$(LISP) --script $(SBCL_ROOT)/tools-for-build/elftool.lisp split $< $@.s
+	$(CC) -no-pie -Wl,--export-dynamic -o $@ $@.s $@-core.o \
+		$(SBCL_RT_OBJS) $(SBCL_OS_LIBS)
+	rm -f $@.s $@-core.o
+
+clean-shrinkwrap:
+	rm -rf $(SW_DIR)
 
 $(addprefix build-,$(MAKE_PROGS)): build-%:
 	$(MAKE) -C $* LISP="$(LISP)"
@@ -316,4 +358,4 @@ clean:
 	test -e bin/stdbuf || rm -f bin/libstdbuf.so
 	rm -f consutils libstdbuf.so
 
-clean-all: clean clean-progs
+clean-all: clean clean-progs clean-shrinkwrap
