@@ -39,6 +39,12 @@
    #:u32
    #:cstring
    #:errno
+   #:%tcgetattr
+   #:%tcsetattr
+   #:%cfgetispeed
+   #:%cfgetospeed
+   #:%cfsetispeed
+   #:%cfsetospeed
    #:cstr
    #:with-cstrings
    #:+exit-failure+

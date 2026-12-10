@@ -16,9 +16,9 @@
 
 ;;; Commentary:
 
-;;; The sb-posix termios structure: allocation, field accessors (including
-;;; the Linux c_line byte), reading, writing and line speeds.  Nothing here
-;;; knows about stty's settings or diagnostics.
+;;; The glibc struct termios, kept as its octets: allocation, field accessors,
+;;; reading, writing and line speeds.  Nothing here knows about stty's settings
+;;; or diagnostics.
 
 ;;; Code:
 
@@ -26,7 +26,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(deftype termios-buf () 'sb-posix:termios)
+;; struct termios of x86-64 glibc: four 32-bit mode words, c_line, c_cc[32],
+;; three bytes of padding and the two speeds.
+(defconstant +termios-size+ 60)
+(defconstant +line-offset+ 16)
+(defconstant +cc-offset+ 17)
+
+(deftype termios-buf () `(simple-array (unsigned-byte 8) (,+termios-size+)))
 
 (declaim (ftype (function () (values termios-buf &optional)) make-termios-buf)
          (ftype (function (termios-buf) (values u32 &optional)) tm-iflag
@@ -50,128 +56,75 @@
                 tm-ospeed))
 
 (defun make-termios-buf ()
-  "Allocate an initialized sb-posix:termios instance."
-  (let ((buf (make-instance 'sb-posix:termios
-                            :iflag 0
-                            :oflag 0
-                            :cflag 0
-                            :lflag 0
-                            :cc (make-array +nccs+ :initial-element 0))))
-    ;; Guard for sb-posix variants whose REMAINING-FIELDS slot lacks an
-    ;; :initform: on Linux x86_64 struct termios has 12 non-exported bytes
-    ;; (c_line + pad + c_ispeed + c_ospeed).
-    #+linux
-    (unless (slot-boundp buf 'sb-posix::remaining-fields)
-      (setf (slot-value buf 'sb-posix::remaining-fields)
-            (make-array 12 :element-type '(unsigned-byte 8)
-                        :initial-element 0)))
-    buf))
+  "Allocate a zeroed termios buffer."
+  (make-array +termios-size+ :element-type '(unsigned-byte 8)
+                             :initial-element 0))
 
-#+linux
-(let ((probe (make-termios-buf)))
-  (assert (and (slot-exists-p probe 'sb-posix::remaining-fields)
-               (plusp (length (the (simple-array (unsigned-byte 8) (*))
-                                   (slot-value probe
-                                               'sb-posix::remaining-fields)))))
-          ()
-          "sb-posix:termios lacks internal slot sb-posix::remaining-fields ~
-           needed for Linux c_line"))
+(defmacro %with-termios-sap ((sap buf) &body body)
+  "Run BODY with SAP pointing at the octets of the termios buffer BUF."
+  (let ((pinned (gensym "BUF-")))
+    `(let ((,pinned ,buf))
+       (sb-sys:with-pinned-objects (,pinned)
+         (let ((,sap (sb-sys:vector-sap ,pinned)))
+           ,@body)))))
 
-(defun tm-iflag (m)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:termios-iflag m))))
-(defun tm-oflag (m)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:termios-oflag m))))
-(defun tm-cflag (m)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:termios-cflag m))))
-(defun tm-lflag (m)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:termios-lflag m))))
+(defun %mode-word (m offset)
+  (%with-termios-sap (sap m)
+    (sb-sys:sap-ref-32 sap offset)))
 
-;; Verified against sb-posix in SBCL 2.6.10.319.sbcl-512.131-b28826670b (Linux
-;; x86_64): struct termios places c_line (1 byte) at offset 16 immediately
-;; before c_cc[32], which sb-posix:define-protocol-class captures at index 0 of
-;; REMAINING-FIELDS.
+(defun (setf %mode-word) (v m offset)
+  (let ((u (ldb (byte 32 0) v)))
+    (%with-termios-sap (sap m)
+      (setf (sb-sys:sap-ref-32 sap offset) u))
+    u))
+
+(defun tm-iflag (m) (%mode-word m 0))
+(defun tm-oflag (m) (%mode-word m 4))
+(defun tm-cflag (m) (%mode-word m 8))
+(defun tm-lflag (m) (%mode-word m 12))
+
 (defun tm-line (m)
-  #+linux
-  (ldb (byte 8 0)
-       (aref (the (simple-array (unsigned-byte 8) (*))
-                  (slot-value m 'sb-posix::remaining-fields))
-             0))
-  #-linux
-  (progn (declare (ignore m)) 0))
+  (aref (the termios-buf m) +line-offset+))
 
 (defun tm-cc (m idx)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 8 0)
-       (the integer (aref (the simple-vector (sb-posix:termios-cc m)) idx))))
+  (aref (the termios-buf m) (+ +cc-offset+ idx)))
 
-(defun (setf tm-iflag) (v m)
-  (let ((u (ldb (byte 32 0) v)))
-    (setf (sb-posix:termios-iflag m) u)
-    u))
-
-(defun (setf tm-oflag) (v m)
-  (let ((u (ldb (byte 32 0) v)))
-    (setf (sb-posix:termios-oflag m) u)
-    u))
-
-(defun (setf tm-cflag) (v m)
-  (let ((u (ldb (byte 32 0) v)))
-    (setf (sb-posix:termios-cflag m) u)
-    u))
-
-(defun (setf tm-lflag) (v m)
-  (let ((u (ldb (byte 32 0) v)))
-    (setf (sb-posix:termios-lflag m) u)
-    u))
+(defun (setf tm-iflag) (v m) (setf (%mode-word m 0) v))
+(defun (setf tm-oflag) (v m) (setf (%mode-word m 4) v))
+(defun (setf tm-cflag) (v m) (setf (%mode-word m 8) v))
+(defun (setf tm-lflag) (v m) (setf (%mode-word m 12) v))
 
 (defun (setf tm-line) (v m)
-  (let ((u (ldb (byte 8 0) v)))
-    #+linux
-    (setf (aref (the (simple-array (unsigned-byte 8) (*))
-                     (slot-value m 'sb-posix::remaining-fields))
-                0)
-          u)
-    #-linux
-    (declare (ignore m))
-    u))
+  (setf (aref (the termios-buf m) +line-offset+) (ldb (byte 8 0) v)))
 
 (defun (setf tm-cc) (v m idx)
-  (let ((u (ldb (byte 8 0) v)))
-    (setf (aref (the simple-vector (sb-posix:termios-cc m)) idx) u)
-    u))
+  (setf (aref (the termios-buf m) (+ +cc-offset+ idx)) (ldb (byte 8 0) v)))
 
 (defun read-termios (fd buf)
-  (handler-case
-      (progn (sb-posix:tcgetattr fd buf) nil)
-    (sb-posix:syscall-error (e) (sb-posix:syscall-errno e))))
+  (%with-termios-sap (sap buf)
+    (unless (zerop (%tcgetattr fd sap))
+      (errno))))
 
 (defun write-termios (fd action buf)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case
-      (progn (sb-posix:tcsetattr fd action buf) nil)
-    (sb-posix:syscall-error (e) (sb-posix:syscall-errno e))))
+  (%with-termios-sap (sap buf)
+    (unless (zerop (%tcsetattr fd action sap))
+      (errno))))
 
 (defun tm-ispeed (buf)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:cfgetispeed buf))))
+  (%with-termios-sap (sap buf)
+    (%cfgetispeed sap)))
 
 (defun tm-ospeed (buf)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ldb (byte 32 0) (the integer (sb-posix:cfgetospeed buf))))
+  (%with-termios-sap (sap buf)
+    (%cfgetospeed sap)))
 
 (defun set-tm-ispeed (buf baud)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case (progn (sb-posix:cfsetispeed baud buf) t)
-    (sb-posix:syscall-error () nil)))
+  (%with-termios-sap (sap buf)
+    (zerop (%cfsetispeed sap baud))))
 
 (defun set-tm-ospeed (buf baud)
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case (progn (sb-posix:cfsetospeed baud buf) t)
-    (sb-posix:syscall-error () nil)))
+  (%with-termios-sap (sap buf)
+    (zerop (%cfsetospeed sap baud))))
 
 (defun termios-to-octets (buf)
   "Serialize BUF to x86_64 glibc struct termios octets for ---debug byte
