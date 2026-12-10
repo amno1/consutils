@@ -27,6 +27,9 @@
    #:with-cstrings
    #:lookup-pwuid
    #:lookup-pwnam
+   #:user-entry-name
+   #:user-entry-uid
+   #:user-entry-gid
    #:user-groups
    #:process-groups
    #:*out-stream*

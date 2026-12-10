@@ -41,6 +41,9 @@
    #:diag-errno
    #:lookup-pwnam
    #:lookup-grnam
+   #:user-entry-uid
+   #:user-entry-gid
+   #:group-entry-gid
    #:user-groups
    #:+exit-canceled+
    #:+exit-cannot-invoke+

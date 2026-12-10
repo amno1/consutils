@@ -65,6 +65,8 @@
    #:maybe-exit
    #:lookup-pwuid
    #:lookup-grgid
+   #:user-entry-name
+   #:group-entry-name
    #:dir-name
    #:readlink-string
    #:cached-decimal-point

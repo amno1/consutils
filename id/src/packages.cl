@@ -34,6 +34,7 @@
    #:out-name
    #:out-octets
    #:lookup-pwuid
+   #:user-entry-gid
    #:*out*
    #:print-version-info)
   (:import-from #:consutils.selinux

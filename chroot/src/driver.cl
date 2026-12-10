@@ -51,9 +51,9 @@
     (let ((pw (lookup-pwuid (ids-uid ids))))
       (when pw
         (unless (ids-gid ids)
-          (setf (ids-gid ids) (sb-posix:passwd-gid pw)
+          (setf (ids-gid ids) (user-entry-gid pw)
                 (ids-gid-inferred ids) t))
-        (setf (ids-username ids) (sb-posix:passwd-name pw))))))
+        (setf (ids-username ids) (user-entry-name pw))))))
 
 (defun %lookup-groups-outside (ids groups)
   "Note in IDS the supplementary groups, as far as they show before chroot."
@@ -126,8 +126,8 @@
           (cond
             (pw
              (when wanted
-               (setf (ids-gid ids) (sb-posix:passwd-gid pw)))
-             (setf (ids-username ids) (sb-posix:passwd-name pw))
+               (setf (ids-gid ids) (user-entry-gid pw)))
+             (setf (ids-username ids) (user-entry-name pw))
              t)
             ((ids-gid ids) t)
             (t

@@ -26,6 +26,10 @@
    #:quotef-arg
    #:diag-errno
    #:lookup-pwnam
+   #:user-entry-name
+   #:user-entry-gecos
+   #:user-entry-dir
+   #:user-entry-shell
    #:hard-locale-time-p
    #:format-local-time
    #:+unix-to-universal+

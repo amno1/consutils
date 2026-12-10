@@ -44,7 +44,7 @@
   "Return (VALUES NAME ERRNO) for UID."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (pw err) (lookup-pwuid uid)
-    (values (and pw (sb-posix:passwd-name pw)) err)))
+    (values (and pw (user-entry-name pw)) err)))
 
 (defun %decimal-uid (string)
   "STRING as a decimal user number (xstrtoul base 10), or NIL."
@@ -88,16 +88,16 @@ absent."
     (multiple-value-bind (pw err) (%pwnam-spec spec)
       (when pw
         (return-from lookup-user-spec
-          (values (the gid (sb-posix:passwd-uid pw))
-                  (the gid (sb-posix:passwd-gid pw))
+          (values (the gid (user-entry-uid pw))
+                  (the gid (user-entry-gid pw))
                   spec t nil)))
       (when err
         (return-from lookup-user-spec (values nil nil nil nil err))))
     (multiple-value-bind (pw err) (%pwuid-spec spec)
       (if pw
-          (values (the gid (sb-posix:passwd-uid pw))
-                  (the gid (sb-posix:passwd-gid pw))
-                  (sb-posix:passwd-name pw) nil nil)
+          (values (the gid (user-entry-uid pw))
+                  (the gid (user-entry-gid pw))
+                  (user-entry-name pw) nil nil)
           (values nil nil nil nil err)))))
 
 ;;; api.cl ends here

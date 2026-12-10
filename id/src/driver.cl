@@ -50,7 +50,7 @@
     (when err
       (%diag-after-flush err "cannot get user entry for UID ~d" uid))
     (if pw
-        (values (the (unsigned-byte 32) (sb-posix:passwd-gid pw)) t)
+        (values (the (unsigned-byte 32) (user-entry-gid pw)) t)
         (values nil nil))))
 
 (defun %emit-id-tag (label id name &optional err)

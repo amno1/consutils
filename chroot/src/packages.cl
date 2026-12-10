@@ -25,6 +25,8 @@
    #:with-cli-args
    #:quote-arg
    #:lookup-pwuid
+   #:user-entry-name
+   #:user-entry-gid
    #:print-version-info
    #:usage-fail
    #:write-try-help)

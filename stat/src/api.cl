@@ -898,10 +898,10 @@ INT-LEN   is the number of bytes the whole seconds took."
     (#\u (%emit-uint prefix (statx-info-uid info)))
     (#\g (%emit-uint prefix (statx-info-gid info)))
     (#\U (let ((pw (lookup-pwuid (statx-info-uid info))))
-           (%emit-string prefix (if pw (sb-posix:passwd-name pw) "UNKNOWN"))))
+           (%emit-string prefix (if pw (user-entry-name pw) "UNKNOWN"))))
     (#\G (let ((gr (lookup-grgid (statx-info-gid info))))
            (%emit-string prefix
-                         (if gr (sb-posix:group-name gr) "UNKNOWN"))))))
+                         (if gr (group-entry-name gr) "UNKNOWN"))))))
 
 (defun %print-birth-spec (prefix ch info)
   "Output %w or %W, the time of birth, which may be unknown."

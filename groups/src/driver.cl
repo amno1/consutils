@@ -72,7 +72,7 @@ same ID may come first for, and EGID without a USERNAME."
           (flush-output-buffer)
           (diag-errno err "cannot get user entry for UID ~d" ruid))
         (if pw
-            (values (sb-posix:passwd-gid pw) t)
+            (values (user-entry-gid pw) t)
             (values egid nil)))))
 
 (defun print-group-list (username ruid rgid egid)

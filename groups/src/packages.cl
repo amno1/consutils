@@ -29,6 +29,7 @@
    #:diag-errno
    #:quote-arg
    #:lookup-pwuid
+   #:user-entry-gid
    #:order-group-ids
    #:*out*
    #:out-name

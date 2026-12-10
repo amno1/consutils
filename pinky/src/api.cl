@@ -47,9 +47,9 @@ character capitalized."
                      (write-char ch out)))))))
 
 (defun %gecos-fullname (pw)
-  (let* ((gecos (cstr (sb-posix:passwd-gecos pw)))
+  (let* ((gecos (cstr (user-entry-gecos pw)))
          (comma (position #\, gecos)))
-    (create-fullname gecos (sb-posix:passwd-name pw) :end comma)))
+    (create-fullname gecos (user-entry-name pw) :end comma)))
 
 (defun idle-string (when)
   "Format idle duration since WHEN: spaces (<60s), HH:MM (<24h), or <days>d."
@@ -158,8 +158,8 @@ character capitalized."
       (format stream " ???~%")
       (return-from print-long-entry nil))
     (format stream " ~a~%" (%gecos-fullname pw))
-    (let ((dir (sb-posix:passwd-dir pw))
-          (shell (sb-posix:passwd-shell pw)))
+    (let ((dir (user-entry-dir pw))
+          (shell (user-entry-shell pw)))
       (when (pinky-config-include-home-shell-p config)
         (format stream "Directory: ~29aShell:  ~a~%" dir shell))
       (when (pinky-config-include-project-p config)

@@ -75,9 +75,9 @@
         (lookup-pwnam u))
     (when pw
       (return-from %resolve-user-part
-        (values (the gid (sb-posix:passwd-uid pw))
+        (values (the gid (user-entry-uid pw))
                 (when (and (not has-group) sep-pos)
-                  (the gid (sb-posix:passwd-gid pw)))
+                  (the gid (user-entry-gid pw)))
                 nil)))
     (when syserr
       (return-from %resolve-user-part (values nil nil (strerror syserr)))))
@@ -94,7 +94,7 @@
         (lookup-grnam g))
     (when gr
       (return-from %resolve-group-part
-        (values (the gid (sb-posix:group-gid gr)) nil)))
+        (values (the gid (group-entry-gid gr)) nil)))
     (when syserr
       (return-from %resolve-group-part (values nil (strerror syserr)))))
   (let ((n (%parse-id-number g)))
@@ -164,7 +164,7 @@
                                  tok)))))
       (multiple-value-bind (gr err)
           (when lookup-key (lookup-grnam lookup-key))
-        (cond (gr (values (the gid (sb-posix:group-gid gr)) nil))
+        (cond (gr (values (the gid (group-entry-gid gr)) nil))
               (num (values num nil))
               (t (values nil err)))))))
 

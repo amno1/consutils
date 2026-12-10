@@ -21,6 +21,8 @@
   (:import-from #:consutils.common
    #:errno
    #:lookup-pwnam
+   #:user-entry-uid
+   #:user-entry-gid
    #:group-name
    #:order-group-ids
    #:user-groups

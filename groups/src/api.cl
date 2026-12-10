@@ -38,7 +38,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (pw err) (lookup-pwnam username)
     (if pw
-        (values (sb-posix:passwd-uid pw) (sb-posix:passwd-gid pw) nil)
+        (values (user-entry-uid pw) (user-entry-gid pw) nil)
         (values nil nil err))))
 
 (defun group-label (gid)
