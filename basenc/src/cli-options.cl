@@ -31,17 +31,16 @@
   (let ((name
          (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))))
     (format stream "Usage: ~a [OPTION]... [FILE]~%" *invocation-name*)
-    (format stream "~a~%"
-            (ecase mode
-              (:base64
-               (format nil "Base64 encode or decode FILE, or standard ~
-                            input, to standard output."))
-              (:base32
-               (format nil "Base32 encode or decode FILE, or standard ~
-                            input, to standard output."))
-              (:basenc
-               (format nil "basenc encode or decode FILE, or standard ~
-                            input, to standard output."))))
+    (ecase mode
+      (:base64
+       (format stream "Base64 encode or decode FILE, or standard ~
+                       input, to standard output.~%"))
+      (:base32
+       (format stream "Base32 encode or decode FILE, or standard ~
+                       input, to standard output.~%"))
+      (:basenc
+       (format stream "basenc encode or decode FILE, or standard ~
+                       input, to standard output.~%")))
     (format stream
             "~%With no FILE, or when FILE is -, read standard input.~%~%")
     (format stream
@@ -152,15 +151,27 @@ else.  A negative or malformed number is an error, one too large for a signed
                       i)))
       (unless (%digits-from-p arg start)
         (%reject-wrap-size arg))
-      (let ((value (parse-integer arg :start start)))
-        (declare (type integer value))
-        (when (and negative (not (eql value 0)))
-          (%reject-wrap-size arg))
-        ;; No line gets as long as a fixnum, but a wrap size that large still
-        ;; ends the output with a newline.
-        (if (typep value '(signed-byte 64))
-            (min value most-positive-fixnum)
-            0)))))
+      ;; Strip leading zeros before bounding digit count so pathological inputs
+      ;; do not allocate huge bignums.
+      (let* ((nz (loop for k of-type fixnum from start below n
+                       while (char= (char arg k) #\0)
+                       finally (return k)))
+             (digits (- n nz)))
+        (declare (type (and fixnum unsigned-byte) nz digits))
+        (cond
+          ((zerop digits) 0)
+          ((> digits 20)
+           (if negative (%reject-wrap-size arg) 0))
+          (t
+           (let ((value (parse-integer arg :start nz)))
+             (declare (type integer value))
+             (when (and negative (plusp value))
+               (%reject-wrap-size arg))
+             ;; No line gets as long as a fixnum, but a wrap size that large
+             ;; still ends the output with a newline.
+             (if (typep value '(signed-byte 64))
+                 (min value most-positive-fixnum)
+                 0))))))))
 
 (defparameter +long-options+
   ;; (name takes-argument key), in the order of GNU's table, which is the

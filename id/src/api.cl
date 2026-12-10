@@ -31,7 +31,7 @@
 
 (declaim
  (ftype (function (gid) (values (or null simple-string) (or null errno)))
-        user-name group-name)
+        user-name)
  (ftype (function (string) (values (or null gid))) %decimal-uid)
  (ftype (function (string)
                   (values (or null gid) (or null gid) (or null simple-string)
@@ -49,14 +49,21 @@
 (defun %decimal-uid (string)
   "STRING as a decimal user number (xstrtoul base 10), or NIL."
   (with-cstrings (string)
-    (let ((start
-           (if (and (plusp (length string)) (char= (char string 0) #\+)) 1 0)))
-      (and (< start (length string))
-           (loop for i fixnum from start below (length string)
-                 always (decimal-digit-char-p (char string i) :ascii))
-           (let ((n (parse-integer string :start start)))
-             (declare (type integer n))
-             (and (typep n '(integer 0 4294967294)) n))))))
+    (let* ((len (length string))
+           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                   string)
+                  len)))
+      (when (and (< i len) (char= (char string i) #\+))
+        (incf i))
+      (when (and (< i len)
+                 (loop for j fixnum from i below len
+                       always (decimal-digit-char-p (char string j) :ascii)))
+        (loop while (and (< i len) (char= (char string i) #\0))
+              do (incf i))
+        (when (<= (- len i) 10)
+          (let ((n (if (= i len) 0 (parse-integer string :start i))))
+            (declare (type integer n))
+            (and (typep n '(integer 0 4294967294)) n)))))))
 
 (defun %pwnam-spec (u)
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

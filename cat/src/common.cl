@@ -25,10 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "cat"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line
-   use (GNU prints /usr/bin/cat there when run by that path).")
-
 
 ;;; Configuration
 
@@ -142,12 +138,28 @@
 
 (defun make-line-counter (&optional (value 0))
   "A counter whose last printed number is VALUE (the next one is VALUE+1)."
-  (let ((lc (%make-line-counter (make-buffer 64))))
-    (line-counter-set lc value)
-    lc))
+  (let* ((sap (make-buffer 64))
+         (lc (%make-line-counter sap))
+         (done nil))
+    (unwind-protect
+         (progn
+           (line-counter-set lc value)
+           (sb-ext:finalize lc (lambda () (free-buffer sap)))
+           (setf done t)
+           lc)
+      (unless done
+        (free-buffer sap)))))
 
 (defun free-line-counter (lc)
-  (free-buffer (line-counter-sap lc)))
+  "Release the foreign memory held by LC. Safe to call more than once."
+  (declare (type line-counter lc)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-ext:cancel-finalization lc)
+  (let ((sap (line-counter-sap lc)))
+    (unless (zerop (sb-sys:sap-int sap))
+      (setf (line-counter-sap lc) (sb-sys:int-sap 0))
+      (free-buffer sap)))
+  nil)
 
 (defun line-counter-set (lc value)
   (declare (type line-counter lc)
@@ -158,11 +170,13 @@
     (dotimes (i +counter-tab+)
       (setf (sb-sys:sap-ref-8 sap i) 32))
     (setf (sb-sys:sap-ref-8 sap +counter-tab+) 9)
-    (loop for v of-type fixnum = value then (floor v 10)
+    (loop with v of-type fixnum = value
           for idx of-type fixnum downfrom +counter-last-digit+
-          do (setf (sb-sys:sap-ref-8 sap idx) (+ 48 (rem v 10))
-                   first idx)
-          until (< v 10))
+          do (multiple-value-bind (q r) (truncate v 10)
+               (setf (sb-sys:sap-ref-8 sap idx) (+ 48 r)
+                     first idx
+                     v q))
+          until (zerop v))
     (setf (sb-sys:sap-ref-8 sap +counter-first-slot+) first)
     lc))
 
@@ -183,6 +197,8 @@
                (setf (sb-sys:sap-ref-8 sap e) 48)
                (decf e)
                (when (< e first)
+                 (when (<= first 0)
+                   (error "line counter overflow"))
                  ;; carried out of the top digit: grow by one place
                  (decf first)
                  (setf (sb-sys:sap-ref-8 sap first) 49

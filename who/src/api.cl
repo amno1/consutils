@@ -17,6 +17,28 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defvar *boottime* most-negative-fixnum
+  "The latest BOOT_TIME record seen so far by SCAN-ENTRIES.")
+
+(defstruct (who-config (:copier nil))
+  (do-lookup       nil :type boolean)
+  (short-list      nil :type boolean)
+  (short-output    nil :type boolean)
+  (include-idle    nil :type boolean)
+  (include-heading nil :type boolean)
+  (include-mesg    nil :type boolean)
+  (include-exit    nil :type boolean)
+  (need-boottime   nil :type boolean)
+  (need-deadprocs  nil :type boolean)
+  (need-login      nil :type boolean)
+  (need-initspawn  nil :type boolean)
+  (need-clockchange nil :type boolean)
+  (need-runlevel   nil :type boolean)
+  (need-users      nil :type boolean)
+  (my-line-only    nil :type boolean)
+  (time-format     "%b %e %H:%M" :type string)
+  (time-format-width 12 :type fixnum))
+
 
 (defparameter *idle-now* nil
   "Cached `now' for idle_string. Matches who.c's static `now'.

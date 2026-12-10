@@ -8,8 +8,18 @@
                                  :name nil :type nil))
              (common (merge-pathnames
                       (make-pathname :directory '(:relative :up "common"))
-                      dir)))
-        (pushnew common asdf:*central-registry* :test #'equal)))))
+                      dir))
+             (cc-asd (probe-file
+                      (merge-pathnames
+                       (make-pathname
+                        :directory '(:relative :up :up "character-classes")
+                        :name "character-classes" :type "asd")
+                       dir))))
+        (pushnew common asdf:*central-registry* :test #'equal)
+        (when cc-asd
+          (pushnew (make-pathname :directory (pathname-directory cc-asd)
+                                  :name nil :type nil)
+                   asdf:*central-registry* :test #'equal))))))
 
 (in-package :echo.system)
 
@@ -21,11 +31,10 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "consutils-common")
+  :depends-on ("character-classes" "consutils-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "common")
                              (src "api")))))
 
 (defsystem :echo
@@ -33,7 +42,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:echo/api "sb-posix" "consutils-common")
+  :depends-on (:echo/api "consutils-common")
   :build-operation program-op
   :build-pathname "../bin/echo"
   :entry-point "echo::main"

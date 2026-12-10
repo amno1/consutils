@@ -22,9 +22,6 @@
 
 (in-package :pathchk.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-
 (defconstant +posix-path-max+ 256)
 (defconstant +posix-name-max+ 14)
 (defconstant +pc-name-max+ 3)

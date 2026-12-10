@@ -57,15 +57,18 @@
    (yes.c's empirical sweet spot), or 0 if that is less than COPYSIZE."
   ;; The output buffers are raw aligned memory handed to write/splice.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (* copysize (floor (floor (set-pipe-size fd +pipe-size-wanted+) 4) copysize)))
+  (if (<= copysize 0)
+      0
+      (* copysize
+         (max 0 (floor (floor (set-pipe-size fd +pipe-size-wanted+) 4)
+                       copysize)))))
 
 (declaim (inline %stdout-pipe-p))
 (defun %stdout-pipe-p ()
   "Return true if standard output is a pipe."
   ;; The file mode is passed to C as a raw word.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((st (handler-case (sb-posix:fstat 1) (error () nil))))
-    (and st (sb-posix:s-isfifo (sb-posix:stat-mode st)))))
+  (mode-type-p (fd-mode 1) +s-ififo+))
 
 (declaim (inline %failure-errno))
 (defun %failure-errno (result)
@@ -97,15 +100,25 @@ is NIL if all of them did."
                    (t (return (values moved (%failure-errno s))))))
         finally (return (values moved nil))))
 
+(declaim (inline %page-aligned-p))
+(defun %page-aligned-p (n)
+  "Return true if N is aligned to +PAGE-SIZE+."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (not (logtest n (1- +page-size+))))
+
 (declaim (inline %vmsplice-once))
 (defun %vmsplice-once (target iov sap len flags)
   "vmsplice the LEN bytes at SAP into the pipe TARGET, using IOV."
   ;; Addresses and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (setf (sb-sys:sap-ref-64 iov 0) (sb-sys:sap-int sap)
-        (sb-sys:sap-ref-64 iov 8) len)
-  ;; Only whole pages are gifted.
-  (%vmsplice target iov 1 (if (zerop (mod len +page-size+)) flags 0)))
+  (let ((addr (sb-sys:sap-int sap)))
+    (setf (sb-sys:sap-ref-64 iov 0) addr
+          (sb-sys:sap-ref-64 iov 8) len)
+    ;; Only whole, page-aligned pages are gifted.
+    (%vmsplice target iov 1
+               (if (and (%page-aligned-p addr) (%page-aligned-p len))
+                   flags
+                   0))))
 
 (defun %send-buffer (target pipe-r iov buf size flags)
   "Send the SIZE bytes at BUF out once, through the pipe TARGET.
@@ -137,7 +150,7 @@ Returns (VALUES STARTED ERRNO) like %SPLICE-ALL."
   ;; Addresses and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with started = nil
-        with flags = (if (zerop (mod size +page-size+)) +splice-f-gift+ 0)
+        with flags = (if (%page-aligned-p size) +splice-f-gift+ 0)
         do (multiple-value-bind (moved err)
                (%send-buffer target pipe-r iov buf size flags)
              (setf started (or started moved))
@@ -150,20 +163,16 @@ Returns (VALUES STARTED ERRNO) like %SPLICE-ALL."
 TARGET and PIPE-R are as for %SEND-BUFFER.  Returns (VALUES STARTED ERRNO)."
   ;; The output buffers are raw aligned memory handed to write/splice.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((size (pipe-splice-size (if (< pipe-r 0) target pipe-r) copysize))
-        (buf nil)
-        (iov nil))
-    (if (zerop size)
+  (let ((size (pipe-splice-size (if (< pipe-r 0) target pipe-r) copysize)))
+    (if (<= size 0)
         (values nil 0)
-        (unwind-protect
-             (progn
-               (setf buf (alloc-pages size)
-                     iov (alloc-pages 16))
-               (sb-kernel:system-area-ub8-copy pattern 0 buf 0 copysize)
-               (repeat-pattern buf copysize size)
-               (%send-forever target pipe-r iov buf size))
-          (when buf (%free buf))
-          (when iov (%free iov))))))
+        (let ((buf (alloc-pages size)))
+          (unwind-protect
+               (sb-alien:with-alien ((iov (array (sb-alien:unsigned 64) 2)))
+                 (sb-kernel:system-area-ub8-copy pattern 0 buf 0 copysize)
+                 (repeat-pattern buf copysize size)
+                 (%send-forever target pipe-r (sb-alien:alien-sap iov) buf size))
+            (%free buf))))))
 
 (defun splice-write (pattern copysize)
   "Repeat the COPYSIZE bytes at PATTERN on standard output with
@@ -188,22 +197,29 @@ TARGET and PIPE-R are as for %SEND-BUFFER.  Returns (VALUES STARTED ERRNO)."
    Returns the errno of the failure."
   ;; The output buffers are raw aligned memory handed to write/splice.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((copysize (length octets))
-         (buf (alloc-pages (max copysize +write-buffer-size+))))
-    (dotimes (i copysize)
-      (setf (sb-sys:sap-ref-8 buf i) (aref octets i)))
-    (unwind-protect
-         (let ((e (full-write 1 buf copysize)))
-           (when e (return-from write-forever e))
-           (multiple-value-bind (started err) (splice-write buf copysize)
-             (when started
-               (return-from write-forever err)))
-           (let ((used (* copysize
-                          (max 1 (floor +write-buffer-size+ copysize)))))
-             (repeat-pattern buf copysize used)
-             (loop
-               (let ((e (full-write 1 buf used)))
-                 (when e (return e))))))
-      (%free buf))))
+  (let ((copysize (length octets)))
+    (when (zerop copysize)
+      (return-from write-forever 0))
+    (let* ((bytes (if (typep octets '(simple-array (unsigned-byte 8) (*)))
+                      octets
+                      (coerce octets '(simple-array (unsigned-byte 8) (*)))))
+           (buf (alloc-pages (max copysize +write-buffer-size+))))
+      (unwind-protect
+           (progn
+             (sb-sys:with-pinned-objects (bytes)
+               (sb-kernel:system-area-ub8-copy (sb-sys:vector-sap bytes) 0
+                                               buf 0 copysize))
+             (let ((e (full-write 1 buf copysize)))
+               (when e (return-from write-forever e)))
+             (multiple-value-bind (started err) (splice-write buf copysize)
+               (when started
+                 (return-from write-forever err)))
+             (let ((used (* copysize
+                            (max 1 (floor +write-buffer-size+ copysize)))))
+               (repeat-pattern buf copysize used)
+               (loop
+                 (let ((e (full-write 1 buf used)))
+                   (when e (return e))))))
+        (%free buf)))))
 
 ;;; fastio.cl ends here

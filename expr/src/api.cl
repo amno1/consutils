@@ -66,7 +66,8 @@ digits."
 (defun expr-value-to-string (v)
   "Return the string representation of V (mutating V to :STR)."
   (when (eq (expr-value-type v) :int)
-    (setf (expr-value-str v) (write-to-string (expr-value-int v) :base 10)
+    (setf (expr-value-str v) (write-to-string (expr-value-int v) :base 10
+                                                                  :radix nil)
           (expr-value-type v) :str))
   (expr-value-str v))
 
@@ -320,7 +321,10 @@ or 0."
 
 (declaim (inline %next-arg-p))
 (defun %next-arg-p (target)
-  (when (and *tokens* (string= (cstr (first *tokens*)) (cstr target)))
+  (declare (type simple-string target))
+  ;; String literals may be base-string or (simple-array character (*)).
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (and *tokens* (string= (cstr (first *tokens*)) target))
     (setf *prev-token* (pop *tokens*))
     t))
 
@@ -502,7 +506,8 @@ R."
 
 (defun evaluate-expr (tokens)
   "Evaluate token list TOKENS according to GNU expr rules. Returns EXPR-VALUE."
-  (%setlocale +lc-all+ "")
+  (when (null tokens)
+    (expr-die +exit-invalid+ "missing operand"))
   (let ((*tokens* tokens)
         (*prev-token* nil))
     (let ((v (%eval0 t)))

@@ -19,16 +19,11 @@
 (defpackage #:users.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:needs-shell-quote-p
-   #:quote-auto)
+   #:*program-name*
+   #:quotef-arg
+   #:strerror)
   (:import-from #:consutils.utmp
    #:utmp-entry
-   #:utmp-entry-ut-type
-   #:utmp-entry-ut-user
    #:+user-process+
    #:+utmp-file+
    #:+wtmp-file+
@@ -43,8 +38,6 @@
    #:read-utmp
    #:extract-trimmed-name
    #:collect-user-names
-   #:quote-auto
-   #:needs-shell-quote-p
    #:list-entries-users
    #:users-driver))
 

@@ -39,6 +39,12 @@
 (defpackage #:wordcount.cli
   (:use #:cl #:with-user-abort #:wordcount.api)
   (:import-from #:consutils.common
+   #:fd-status
+   #:path-status
+   #:mode-type-p
+   #:file-status-mode
+   #:file-status-size
+   #:+s-ifreg+
    #:strerror
    #:*help-header*
    #:define-main

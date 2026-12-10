@@ -22,29 +22,27 @@
    #:decimal-digit-char-p
    #:whitespace-char-p)
   (:import-from #:consutils.common
-   #:cstring
    #:errno
-   #:cstr
    #:with-cstrings
-   #:strerror
    #:clear-errno
    #:exec-command
-   #:%getpriority
-   #:%setpriority
-   #:quote-arg
-   #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:write-string-fd
-   #:diag
-   #:diag-errno
+   #:spawn-process
+   #:wait-process
+   #:+spawn-set-priority+
+   #:+spawn-reset-signals+
    #:+exit-canceled+
    #:+exit-cannot-invoke+
-   #:+exit-enoent+)
+   #:+exit-enoent+
+   #:diag
+   #:diag-errno
+   #:quote-arg
+   #:%getpriority
+   #:%setpriority)
   (:export
    #:parse-adjustment
    #:get-niceness
    #:adjust-niceness
-   #:exec-command))
+   #:exec-command
+   #:spawn-nice))
 
 ;;; packages-api.cl ends here

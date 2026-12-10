@@ -38,6 +38,6 @@ Same as id -un.
   (print-version-info "whoami" "Richard Mlynarik" stream))
 
 (defun try-help (&optional (stream *error-output*))
-  (write-try-help *program-name* stream))
+  (write-try-help *invocation-name* stream))
 
 ;;; cli-options.cl ends here

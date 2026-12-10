@@ -24,11 +24,19 @@
 
 (in-package :logname.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun login-name ()
-  "The login name of the user, or NIL if there is none."
-  (let ((name (%getlogin)))
-    (and name (plusp (length name)) name)))
+  "Return the login name of the user via getlogin_r(3), or NIL if none."
+  (loop for size of-type fixnum = 256 then (* size 2)
+        while (<= size 4096)
+        do (let ((buf (make-array size :element-type '(unsigned-byte 8))))
+             (sb-sys:with-pinned-objects (buf)
+               (let ((rc (%getlogin-r (sb-sys:vector-sap buf) size)))
+                 (cond
+                   ((zerop rc)
+                    (let ((len (or (position 0 buf) size)))
+                      (return (when (plusp len)
+                                (system-string buf len)))))
+                   ((= rc +erange+))
+                   (t (return nil))))))))
 
 ;;; api.cl ends here

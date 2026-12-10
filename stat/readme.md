@@ -8,7 +8,12 @@ show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Differences from GNU
 
-None known.
+- Fractional epoch timestamps (`%W`, `%X`, `%Y`, `%Z`) before 1970 round toward
+  $-\infty$ rather than toward zero (so `-0.05` with `%.1Y` prints `-0.1` and
+  `-0.999999999` prints `-1.0`).
+- When a fractional epoch timestamp exceeds the directive's field width (e.g.
+  `%13.6Y`), no bogus trailing spaces are emitted, and widths or precisions
+  above `INT_MAX` emit nothing rather than clamping to `INT_MAX`.
 
 ## About
 

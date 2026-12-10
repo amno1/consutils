@@ -22,14 +22,10 @@
 
 (in-package :nohup)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-(define-main ("nohup" :error-code
-                      (if (sb-ext:posix-getenv "POSIXLY_CORRECT")
-                          +exit-enoent+
-                          +exit-canceled+))
-    (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-      (with-help-and-version (nohup-config-action config)
-        (run config))))
+(define-main ("nohup" :error-code (%internal-failure-code))
+  (%setlocale +lc-all+ "")
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (nohup-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

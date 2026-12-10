@@ -22,23 +22,25 @@
 (defpackage #:cat.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:fd-status
+   #:file-status-dev
+   #:file-status-ino
+   #:file-status-mode
+   #:file-status-size
    #:*invocation-name*
    #:fpopcount
    #:%pread
    #:%copy-file-range
    #:%posix-fadvise
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
    #:strerror
    #:quote-name
    #:%read
-   #:*program-name*
    #:diag)
   (:import-from #:consutils.pool
    #:ncpus)
   (:import-from #:consutils.io
+   #:+f-getpipe-sz+
    #:%write
    #:%splice
    #:%aligned-alloc
@@ -46,8 +48,10 @@
    #:full-write
    #:set-pipe-size
    #:null-sap)
-  (:local-nicknames #+avx2 (#:avx2 #:sb-simd-avx2)
-                    #+avx512 (#:avx512bw #:sb-simd-avx512bw))
+  (:local-nicknames #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+                    (#:avx2 #:sb-simd-avx2)
+                    #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+                    (#:avx512bw #:sb-simd-avx512bw))
   (:export
    ;; Configuration
    #:+default-chunk-size+
@@ -68,6 +72,7 @@
 
    ;; Line counter
    #:make-line-counter
+   #:free-line-counter
    #:line-counter-next
    #:line-counter-string
    #:line-counter-set
@@ -80,7 +85,6 @@
 
    ;; High-level API & driver
    #:cat
-   #:cat-stream
    #:run))
 
 ;;; packages-api.cl ends here

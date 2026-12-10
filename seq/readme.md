@@ -8,7 +8,12 @@ show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Differences from GNU
 
-None known.
+- Adding opposite infinities (`seq -- -inf inf 1` or `seq inf -inf 1`) stops
+  after the initial value instead of printing `-nan` infinitely.
+- Equal-width (`-w`) pads decimal output for hexadecimal integer operands
+  (e.g. `seq -w 1 0x10` outputs `01`..`16`).
+- Format output (`-f`) converts operands to IEEE 754 `double` rather than x87
+  `long double`, so values $\ge 2^{1024} - 2^{970}$ format as `inf`/`-inf`.
 
 ## About
 

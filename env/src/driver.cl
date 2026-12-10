@@ -38,14 +38,35 @@
   "Return ENVIRONMENT with the entries read from FILE set or added."
   ;; The environment is a list of strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((current (copy-list environment)))
-    (dolist (entry (read-env0-file file) current)
-      (cond ((find #\= entry)
-             (vmsg "setting:   ~a~%" (quote-arg entry))
-             (setf current (env-vector-set current entry)))
-            (t
-             (vmsg "adding:    ~a~%" (quote-arg entry))
-             (setf current (append current (list entry))))))))
+  (let* ((sentinel (list nil))
+         (tail sentinel)
+         (first-cell (make-hash-table :test #'equal)))
+    (dolist (e environment)
+      (let ((cell (list e))
+            (eq (position #\= e)))
+        (setf (cdr tail) cell
+              tail cell)
+        (when eq
+          (let ((name (subseq e 0 eq)))
+            (unless (gethash name first-cell)
+              (setf (gethash name first-cell) cell))))))
+    (dolist (entry (read-env0-file file) (cdr sentinel))
+      (let ((eq (position #\= entry)))
+        (cond (eq
+               (vmsg "setting:   ~a~%" (quote-arg entry))
+               (let* ((name (subseq entry 0 eq))
+                      (cell (gethash name first-cell)))
+                 (if cell
+                     (setf (car cell) entry)
+                     (let ((new-cell (list entry)))
+                       (setf (cdr tail) new-cell
+                             tail new-cell
+                             (gethash name first-cell) new-cell)))))
+              (t
+               (vmsg "adding:    ~a~%" (quote-arg entry))
+               (let ((new-cell (list entry)))
+                 (setf (cdr tail) new-cell
+                       tail new-cell))))))))
 
 (defun %starting-environment (config environment)
   "Return the environment CONFIG starts from, before it is edited."
@@ -53,7 +74,7 @@
         (file (env-config-env0-from config)))
     (when ignore-p
       (vmsg "clearing environment~%"))
-    (cond ((and ignore-p file) (read-env0-file file))
+    (cond ((and ignore-p file) (%merge-env0 nil file))
           (ignore-p nil)
           (file (%merge-env0 environment file))
           (t (copy-list environment)))))
@@ -80,23 +101,35 @@
         ((env-config-chdir config) "must specify command with --chdir (-C)")
         ((env-config-argv0 config) "must specify command with --argv0 (-a)")))
 
+(defun %flush-env (out-fd)
+  "Flush *OUT* to OUT-FD; return T on success or diagnose and return NIL."
+  (declare (type (signed-byte 32) out-fd))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((err (flush-output-buffer out-fd)))
+    (when err
+      (diag-errno err "write error")
+      (return-from %flush-env nil))
+    t))
+
 (defun %print-environment (config environment style out-fd)
   "Write ENVIRONMENT to OUT-FD, quoted in STYLE if there is one; return the
 exit status."
   ;; Entries are strings of any length, and the errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((end (if (env-config-null-terminate config) 0 10)))
+  (let ((*out* (make-array 4096 :element-type '(unsigned-byte 8)
+                                :adjustable t :fill-pointer 0))
+        (end (if (env-config-null-terminate config) 0 10)))
     (dolist (entry environment)
       (let ((octets (system-octets entry)))
         (out-octets (if style
                         (string-bytes (format-entry octets style))
                         octets)))
-      (out-byte end)))
-  (let ((err (flush-output-buffer out-fd)))
-    (if (not err)
-        0
-        (progn (diag-errno err "write error")
-               +exit-canceled+))))
+      (out-byte end)
+      (when (>= (length *out*) 32768)
+        (unless (%flush-env out-fd)
+          (return-from %print-environment +exit-canceled+))))
+    (if (%flush-env out-fd) 0 +exit-canceled+)))
 
 (defun %prepare-signals (config)
   "Set up the signals as CONFIG asks; return what to do just before exec."

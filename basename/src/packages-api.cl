@@ -20,11 +20,12 @@
   (:use #:cl)
   (:import-from #:consutils.common
    #:cstring
-   #:errno
    #:cstr
    #:with-cstrings
    #:needs-shell-quote-p
    #:shell-quote
+   #:quote-string
+   #:system-octets
    #:strip-slashes-end
    #:base-name-range
    #:program-basename

@@ -51,9 +51,9 @@ Print the file name of the terminal connected to standard input.
   (print-version-info "tty" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
-  "Parse ARGS (the command line without the program name).  Acts on
-   --help and --version, and exits with status 2 on a usage error
-   (including an operand: tty takes none)."
+  "Parse ARGS (the command line without the program name).  Returns (VALUES
+   CONFIG TERMINAL) where TERMINAL is :HELP, :VERSION, or NIL.  Exits with
+   status 2 on a usage error (including an operand: tty takes none)."
   (let* ((*usage-exit-code* +exit-usage+)
          (config (make-tty-config))
          (operands
@@ -61,16 +61,13 @@ Print the file name of the terminal connected to standard input.
                                 :short "s"
                                 :equiv (lambda (a b) (eql (third a) (third b)))
                                 :prefix *invocation-name*
-                                :exit-code +exit-usage+)
+                                :exit-code +exit-usage+
+                                :key key)
              ((#\s) (setf (tty-config-silent config) t))
-             (:help (print-help)
-                    (finish-output)
-                    (sb-ext:exit :code 0 :abort t))
-             (:version (print-version)
-                       (finish-output)
-                       (sb-ext:exit :code 0 :abort t)))))
+             ((:help :version)
+              (return-from parse-cli-args (values config key))))))
     (when operands
       (program-usage-failure "extra operand ~a" (quote-arg (first operands))))
-    config))
+    (values config nil)))
 
 ;;; cli-options.cl ends here

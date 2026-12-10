@@ -22,14 +22,7 @@
    #:hex-digit-char-p
    #:octal-digit-char-p)
   (:import-from #:consutils.common
-   #:c-escape-byte
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:*program-name*
-   #:diag)
+   #:c-escape-byte)
   (:export
    #:interpret-escapes))
 

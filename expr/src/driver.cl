@@ -30,11 +30,14 @@ or 3)."
   (let* ((val (evaluate-expr (expr-config-tokens config)))
          (null-p (expr-value-null-p val))
          (str (expr-value-to-string val))
-         (line (concatenate 'string (the string str) (string #\Newline)))
-         (werr (write-all 1 (system-octets line))))
-    (when werr
-      (diag-errno werr "write error")
-      (return-from run +exit-failure+))
+         (*out* (make-array 256 :element-type '(unsigned-byte 8)
+                                :adjustable t :fill-pointer 0)))
+    (out-octets (system-octets str))
+    (out-byte 10)
+    (let ((werr (flush-output-buffer 1)))
+      (when werr
+        (diag-errno werr "write error")
+        (return-from run +exit-failure+)))
     (if null-p +exit-false+ 0)))
 
 ;;; driver.cl ends here

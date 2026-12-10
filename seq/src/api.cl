@@ -24,124 +24,159 @@
 
 (in-package :seq.api)
 
-(declaim (optimize (speed 3) (safety 1)))
+(defconstant +pos-inf-dbl+ (sb-kernel:make-double-float #x7ff00000 0))
+(defconstant +neg-inf-dbl+ (sb-kernel:make-double-float -1048576 0))
+(defconstant +neg-zero-dbl+ (sb-kernel:make-double-float -2147483648 0))
 
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defconstant +pos-inf-dbl+ (sb-kernel:make-double-float #x7ff00000 0))
-  (defconstant +neg-inf-dbl+ (sb-kernel:make-double-float -1048576 0))
-  (defconstant +neg-zero-dbl+ (sb-kernel:make-double-float -2147483648 0)))
+(declaim (type integer +dbl-overflow-bound+)
+         (type rational +dbl-underflow-bound+)
+         (type octets +inf-octets+ +neg-inf-octets+))
+(defparameter +dbl-overflow-bound+ (- (ash 1 1024) (ash 1 970)))
+(defparameter +dbl-underflow-bound+ (/ 1 (ash 1 1075)))
+(defparameter +inf-octets+ (string-bytes "inf"))
+(defparameter +neg-inf-octets+ (string-bytes "-inf"))
 
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defstruct (seq-operand (:copier nil))
-    ;; VALUE is a rational, :POS-INF, or :NEG-INF.
-    (value 0)
-    (minus-zero-p nil :type boolean)
-    (width 0 :type integer)
-    ;; Integer >= 0 for fixed-point decimals, or NIL for %g fallback (INT_MAX in
-    ;; seq.c).
-    (precision nil :type (or null integer))))
+(defstruct (seq-operand (:copier nil))
+  ;; VALUE is a rational, :POS-INF, or :NEG-INF.
+  (value 0)
+  (minus-zero-p nil :type boolean)
+  (width 0 :type integer)
+  ;; Integer >= 0 for fixed-point decimals, or NIL for %g fallback (INT_MAX in
+  ;; seq.c).
+  (precision nil :type (or null integer)))
 
 ;;; strtod syntax
 
-(defun %nan-payload-p (tail)
-  "Return true if TAIL is `nan(...)' with only letters, digits and `_' inside."
-  (declare (type cstring tail))
-  ;; The tail is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((end (1- (length tail))))
-    (and (>= end 4)
-         (string-equal tail "nan(" :end1 4)
-         (char= (char tail end) #\))
-         (loop for i from 4 below end
-               always (word-char-p (char tail i) :ascii)))))
+(declaim (inline %skip-ascii-digits %skip-ws %scan-sign %inf-p))
+(defun %skip-ascii-digits (str start len)
+  "Return the first index in STR[START..LEN) that is not an ASCII digit."
+  (declare (type cstring str)
+           (type fixnum start len)
+           (inline decimal-digit-char-p))
+  (or (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
+                       str :start start :end len)
+      len))
 
-(defun %special-number (tail neg-p)
-  "Return the values of %PARSE-CL-NUMBER if TAIL names an infinity or NaN."
-  (declare (type cstring tail))
+(defun %skip-ws (str &optional (start 0))
+  "Return the first index from START of STR that is not ASCII whitespace."
+  (declare (type cstring str)
+           (type fixnum start)
+           (inline whitespace-char-p))
+  (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                       str :start start)
+      (length str)))
+
+(defun %scan-sign (str start len)
+  "Return (values neg-p next-index) for an optional +/- at START of STR."
+  (declare (type cstring str)
+           (type fixnum start len))
+  (if (and (< start len) (find (char str start) "+-"))
+      (values (char= (char str start) #\-) (1+ start))
+      (values nil start)))
+
+(declaim (inline %infp))
+(defun %infp (val)
+  "Return true if VAL is :POS-INF or :NEG-INF."
+  (or (eq val :pos-inf) (eq val :neg-inf)))
+
+(defun %nan-payload-p (str start len)
+  "Return true if STR[START..LEN) is `nan(...)' with only ASCII word chars."
+  (declare (type cstring str)
+           (type fixnum start len)
+           (inline word-char-p))
+  (let ((end (1- len)))
+    (and (>= (- len start) 5)
+         (string-equal str "nan(" :start1 start :end1 (+ start 4))
+         (char= (char str end) #\))
+         (loop for i from (+ start 4) below end
+               always (word-char-p (char str i) :ascii)))))
+
+(defun %special-number (str start len neg-p)
+  "Return (values val kind minus) if STR[START..LEN) names an infinity or NaN."
+  (declare (type cstring str)
+           (type fixnum start len))
   (cond
-    ((or (string-equal tail "inf") (string-equal tail "infinity"))
+    ((or (string-equal str "inf" :start1 start :end1 len)
+         (string-equal str "infinity" :start1 start :end1 len))
      (values (if neg-p :neg-inf :pos-inf) :inf neg-p))
-    ((or (string-equal tail "nan") (%nan-payload-p tail))
+    ((or (string-equal str "nan" :start1 start :end1 len)
+         (%nan-payload-p str start len))
      (values nil :nan neg-p))
     (t (values nil nil nil))))
 
 (defun %scan-mantissa (str start radix)
   "Read the digits of RADIX, with at most one period, from START of STR.
 
-Returns the integer the digits write, how many there are, how many of them
-follow the period, and the index after them."
+Returns the integer, digit count, fraction digit count, dot index (or NIL),
+and the index after the mantissa."
   (declare (type cstring str)
            (type fixnum start)
-           (type (member 10 16) radix))
-  ;; Mantissas are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type (member 10 16) radix)
+           (inline decimal-digit-char-p hex-digit-char-p))
   (loop with mant = 0
         with digits of-type fixnum = 0
         with fraction of-type fixnum = 0
-        with dot = nil
+        with dot-pos = nil
         with j of-type fixnum = start
         while (< j (length str))
         do (let* ((c (char str j))
-                  (digit (and (ascii-char-p c)
-                              (digit-char-p c radix))))
+                  (digit (if (= radix 16)
+                             (hex-digit-char-p c)
+                             (and (decimal-digit-char-p c :ascii)
+                                  (- (char-code c) #.(char-code #\0))))))
              (cond
-               ((and (not dot) (char= c #\.))
-                (setf dot t))
+               ((and (not dot-pos) (char= c #\.))
+                (setf dot-pos j))
                (digit
                 (setf mant (+ (* mant radix) digit))
                 (incf digits)
-                (when dot
+                (when dot-pos
                   (incf fraction)))
                (t (loop-finish))))
            (incf j)
-        finally (return (values mant digits fraction j))))
+        finally (return (values mant digits fraction dot-pos j))))
 
 (defun %scan-exponent (str start marker)
   "Read the exponent, if STR has the letter MARKER at START.
 
-Returns the exponent, 0 if there is none, and the index after it.  The
-exponent is NIL if the letter has no digits after it."
+Returns the exponent (0 if none, NIL if missing digits), MARKER index (or NIL),
+and the index after it."
   (declare (type cstring str)
            (type fixnum start)
            (type character marker))
-  ;; Exponents are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((len (length str))
-        (j start)
-        (sign 1))
-    (declare (type fixnum j))
-    (if (not (and (< j len) (char-equal (char str j) marker)))
-        (values 0 start)
-        (progn
-          (incf j)
-          (when (and (< j len) (find (char str j) "+-"))
-            (when (char= (char str j) #\-)
-              (setf sign -1))
-            (incf j))
-          (let ((end (or (position-if-not
-                          (lambda (c) (decimal-digit-char-p c :ascii))
-                          str :start j)
-                         len)))
+  (let ((len (length str)))
+    (if (not (and (< start len) (char-equal (char str start) marker)))
+        (values 0 nil start)
+        (multiple-value-bind (neg-p j) (%scan-sign str (1+ start) len)
+          (let ((end (%skip-ascii-digits str j len)))
             (if (= end j)
-                (values nil end)
-                (values (* sign (parse-integer str :start j :end end))
-                        end)))))))
+                (values nil start end)
+                (let ((mag (parse-integer str :start j :end end)))
+                  (values (if neg-p (- mag) mag) start end))))))))
 
 (defun %scaled-number (mant base shift high low neg-p)
-  "Return the values of %PARSE-CL-NUMBER for MANT times BASE to SHIFT.
+  "Return (values val kind minus-zero-p) for MANT times BASE to SHIFT.
 
-Shifts above HIGH give an infinity and shifts below LOW give zero."
-  ;; Operands are exact rationals of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond
-    ((zerop mant) (values 0 :finite neg-p))
-    ((> shift high) (values (if neg-p :neg-inf :pos-inf) :inf neg-p))
-    ((< shift low) (values 0 :finite neg-p))
-    (t
-     (let* ((scale (expt base (abs shift)))
-            (magnitude (if (>= shift 0) (* mant scale) (/ mant scale)))
-            (value (if neg-p (- magnitude) magnitude)))
-       (values value :finite (and neg-p (zerop value)))))))
+Values above BASE^HIGH give an infinity and values below BASE^LOW give zero."
+  (when (zerop mant)
+    (return-from %scaled-number (values 0 :finite neg-p)))
+  (let* ((bits (integer-length mant))
+         (min-exp (if (= base 2)
+                      (1- bits)
+                      (floor (* (1- bits) 3010299) 10000000)))
+         (max-exp (if (= base 2)
+                      (1- bits)
+                      (floor (* bits 30103) 100000))))
+    (cond
+      ((> (+ shift min-exp) high)
+       (values (if neg-p :neg-inf :pos-inf) :inf neg-p))
+      ((< (+ shift max-exp) low)
+       (values 0 :finite neg-p))
+      (t
+       (let* ((scale (expt base (abs shift)))
+              (magnitude (if (>= shift 0) (* mant scale) (/ mant scale)))
+              (value (if neg-p (- magnitude) magnitude)))
+         (values value :finite (and neg-p (zerop value))))))))
 
 (defun %parse-float-digits (str start hex-p neg-p)
   "Parse the digits and exponent of a number from START of STR.
@@ -149,116 +184,99 @@ Shifts above HIGH give an infinity and shifts below LOW give zero."
 HEX-P says they are hexadecimal, the 0x already passed."
   (declare (type cstring str)
            (type fixnum start))
-  ;; Operands are exact rationals of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (mant digits fraction end)
+  (multiple-value-bind (mant digits fraction dot-pos end)
       (%scan-mantissa str start (if hex-p 16 10))
-    (multiple-value-bind (exponent stop)
+    (multiple-value-bind (exponent epos stop)
         (%scan-exponent str end (if hex-p #\p #\e))
-      (cond
-        ((or (zerop digits) (null exponent) (/= stop (length str)))
-         (values nil :invalid nil))
-        ;; A hex exponent counts bits, and each hex digit is four of them.
-        (hex-p
-         (%scaled-number mant 2 (- exponent (* 4 fraction))
-                         16384 -16450 neg-p))
-        (t
-         (%scaled-number mant 10 (- exponent fraction) 5000 -5000 neg-p))))))
-
-(defun %parse-cl-number (str)
-  "Parse STR via C-locale strtod/strtold rules.
-Returns (values value kind minus-zero-p), where kind is :FINITE, :INF, :NAN,
-or :INVALID."
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (str)
-    (let* ((len (length str))
-           (sign (or (position-if-not
-                      (lambda (c) (whitespace-char-p c :ascii))
-                      str)
-                     len))
-           (neg-p (and (< sign len) (char= (char str sign) #\-)))
-           (i (if (and (< sign len) (find (char str sign) "+-"))
-                  (1+ sign)
-                  sign)))
-      (if (>= i len)
-          (values nil :invalid nil)
-          (multiple-value-bind (value kind minus)
-              (%special-number (subseq str i) neg-p)
-            (cond
-              (kind (values value kind minus))
-              ((and (<= (+ i 2) len)
-                    (char= (char str i) #\0)
-                    (char-equal (char str (1+ i)) #\x))
-               (%parse-float-digits str (+ i 2) t neg-p))
-              (t (%parse-float-digits str i nil neg-p))))))))
+      (if (or (zerop digits) (null exponent) (/= stop (length str)))
+          (values nil :invalid nil nil 0 nil 0)
+          (multiple-value-bind (val kind minus)
+              (if hex-p
+                  ;; A hex exponent counts bits; each hex digit is four bits.
+                  (%scaled-number mant 2 (- exponent (* 4 fraction))
+                                  16384 -16450 neg-p)
+                  (%scaled-number mant 10 (- exponent fraction)
+                                  5000 -5000 neg-p))
+            (values val kind minus dot-pos fraction epos exponent))))))
 
 (defun scan-arg (arg)
   "Parse command-line operand ARG into a SEQ-OPERAND; returns (values op
 error-kind)."
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (inline decimal-digit-char-p))
   (with-cstrings (arg)
-    (multiple-value-bind (val kind minus-zero-p) (%parse-cl-number arg)
-      (ecase kind
-        (:invalid (return-from scan-arg (values nil :invalid)))
-        (:nan (return-from scan-arg (values nil :nan)))
-        ((:finite :inf)
-         (let* ((len (length arg))
-                (start (loop for k from 0 below len
-                             while (or (whitespace-char-p (char arg k) :ascii)
-                                       (char= (char arg k) #\+))
-                             finally (return k)))
-                (s (subseq arg start))
-                (slen (length s))
-                (dp (position #\. s))
-                (has-p (or (position #\p s) (position #\P s)))
-                (has-x (or (position #\x s) (position #\X s)))
-                (width 0)
-                (prec (when (and (not dp) (not has-p)) 0)))
-           (when (and (not has-x) (eq kind :finite))
-             (let ((frac-len 0)
-                   (epos (or (position #\e s) (position #\E s))))
-               (setf width slen)
-               (when dp
-                 (setf frac-len (- (or epos slen) (1+ dp))
-                       prec frac-len)
-                 (incf width
-                       (if (zerop frac-len)
-                           -1
-                           (if (or (zerop dp)
-                                   (not (decimal-digit-char-p
-                                         (char s (1- dp)) :ascii)))
-                               1
-                               0))))
-               (when epos
-                 (let ((exponent (max (parse-integer s :start (1+ epos))
-                                      (- +long-max+))))
-                   (when prec
-                     (incf prec (if (< exponent 0)
-                                    (- exponent)
-                                    (- (min prec exponent)))))
-                   (decf width (- slen epos))
-                   (cond
-                     ((< exponent 0)
-                      (if dp
-                          (when (= epos (1+ dp)) (incf width))
-                          (incf width))
-                      (setf exponent (- exponent)))
-                     (t
-                      (when (and dp (eql prec 0) (plusp frac-len))
-                        (decf width))
-                      (decf exponent (min frac-len exponent))))
-                   (incf width exponent)))))
-           ;; Too large a precision counts as unknown, as in seq.c.
-           (when (and prec (>= prec +int-max+))
-             (setf prec nil))
-           (setf width (min width +int-max+))
-           (values (make-seq-operand :value val
-                                     :minus-zero-p minus-zero-p
-                                     :width width
-                                     :precision prec)
-                   nil)))))))
+    (let* ((len (length arg))
+           (ws-end (%skip-ws arg))
+           (start (if (and (< ws-end len) (char= (char arg ws-end) #\+))
+                      (1+ ws-end)
+                      ws-end)))
+      (multiple-value-bind (neg-p i) (%scan-sign arg ws-end len)
+        (when (>= i len)
+          (return-from scan-arg (values nil :invalid)))
+        (multiple-value-bind (sval skind sminus)
+            (%special-number arg i len neg-p)
+          (when skind
+            (return-from scan-arg
+              (if (eq skind :nan)
+                  (values nil :nan)
+                  (values (make-seq-operand :value sval
+                                            :minus-zero-p sminus
+                                            :width 0
+                                            :precision 0)
+                          nil)))))
+        (let ((hex-p (and (<= (+ i 2) len)
+                          (char= (char arg i) #\0)
+                          (char-equal (char arg (1+ i)) #\x))))
+          (multiple-value-bind (val kind minus-zero-p dot-pos frac-len epos
+                                exponent)
+              (%parse-float-digits arg (if hex-p (+ i 2) i) hex-p neg-p)
+            (when (eq kind :invalid)
+              (return-from scan-arg (values nil :invalid)))
+            (let ((width 0)
+                  (prec (when (and (null dot-pos) (not (and hex-p epos))) 0)))
+              (cond
+                ((and hex-p (null dot-pos) (null epos) (eq kind :finite))
+                 (setf width (if (and minus-zero-p (zerop val))
+                                 2
+                                 (length (write-to-string val :base 10)))))
+                ((and (not hex-p) (eq kind :finite))
+                 (let ((slen (- len start)))
+                   (setf width slen)
+                   (when dot-pos
+                     (setf prec frac-len)
+                     (incf width
+                           (if (zerop frac-len)
+                               -1
+                               (if (or (= dot-pos start)
+                                       (not (decimal-digit-char-p
+                                             (char arg (1- dot-pos)) :ascii)))
+                                   1
+                                   0))))
+                   (when epos
+                     (let ((exp (max exponent (- +long-max+))))
+                       (when prec
+                         (incf prec (if (< exp 0)
+                                        (- exp)
+                                        (- (min prec exp)))))
+                       (decf width (- len epos))
+                       (cond
+                         ((< exp 0)
+                          (when (or (null dot-pos) (= epos (1+ dot-pos)))
+                            (incf width))
+                          (setf exp (- exp)))
+                         (t
+                          (when (and dot-pos (eql prec 0) (plusp frac-len))
+                            (decf width))
+                          (decf exp (min frac-len exp))))
+                       (incf width exp))))))
+              ;; Too large a precision counts as unknown, as in seq.c.
+              (when (and prec (>= prec +int-max+))
+                (setf prec nil))
+              (setf width (min width +int-max+))
+              (values (make-seq-operand :value val
+                                        :minus-zero-p minus-zero-p
+                                        :width width
+                                        :precision prec)
+                      nil))))))))
 
 (defun validate-format (fmt)
   "Validate printf format FMT for seq; returns a double-compatible C format
@@ -274,14 +292,12 @@ string or signals an error diagnostic and exits 1."
           ((char/= (char fmt i) #\%) (incf i))
           ((and (< (1+ i) len) (char= (char fmt (1+ i)) #\%)) (incf i 2))
           (t (return))))
-      (incf i)
-      (loop while (and (< i len) (find (char fmt i) "-+#0 '")) do (incf i))
-      (loop while (and (< i len) (decimal-digit-char-p (char fmt i) :ascii))
-            do (incf i))
+      (setf i (or (position-if-not (lambda (c) (find c "-+#0 '"))
+                                   fmt :start (1+ i))
+                  len))
+      (setf i (%skip-ascii-digits fmt i len))
       (when (and (< i len) (char= (char fmt i) #\.))
-        (incf i)
-        (loop while (and (< i len) (decimal-digit-char-p (char fmt i) :ascii))
-              do (incf i)))
+        (setf i (%skip-ascii-digits fmt (1+ i) len)))
       (let ((len-mod-off i)
             (has-l (and (< i len) (char= (char fmt i) #\L))))
         (when has-l (incf i))
@@ -292,16 +308,17 @@ string or signals an error diagnostic and exits 1."
           (diag "format ~a has unknown %~c directive" (quote-arg fmt)
                 (char fmt i))
           (maybe-exit +exit-failure+))
-        (let ((j (1+ i)))
-          (loop while (< j len)
-                do (if (char= (char fmt j) #\%)
-                       (if (and (< (1+ j) len) (char= (char fmt (1+ j)) #\%))
-                           (incf j 2)
-                           (progn
-                             (diag "format ~a has too many % directives"
-                                   (quote-arg fmt))
-                             (maybe-exit +exit-failure+)))
-                       (incf j))))
+        (loop
+          with j = (1+ i)
+          while (< j len)
+          do (if (char= (char fmt j) #\%)
+                 (if (and (< (1+ j) len) (char= (char fmt (1+ j)) #\%))
+                     (incf j 2)
+                     (progn
+                       (diag "format ~a has too many % directives"
+                             (quote-arg fmt))
+                       (maybe-exit +exit-failure+)))
+                 (incf j)))
         ;; Strip optional 'L' modifier so glibc snprintf expects double-float.
         (if has-l
             (concatenate 'string (subseq fmt 0 len-mod-off)
@@ -309,9 +326,10 @@ string or signals an error diagnostic and exits 1."
             fmt)))))
 
 (defun all-digits-p (s)
+  (declare (inline decimal-digit-char-p))
   (with-cstrings (s)
     (and (plusp (length s))
-         (loop for c across s always (decimal-digit-char-p c :ascii)))))
+         (every (lambda (c) (decimal-digit-char-p c :ascii)) s))))
 
 
 ;;; Fast arbitrary-precision integer emitter (seq-fast)
@@ -322,98 +340,98 @@ string or signals an error diagnostic and exits 1."
   (with-cstrings (digits)
     (let* ((len (length digits))
            ;; The last digit stays, were it a zero.
-           (start (loop for i of-type fixnum from 0 below (1- len)
-                        while (char= (char digits i) #\0)
-                        count t))
+           (start (or (position #\0 digits :end (1- len) :test #'char/=)
+                      (1- len)))
            (bytes (make-array (- len start) :element-type '(unsigned-byte 8))))
       (loop for i of-type fixnum from start below len
             for j of-type fixnum from 0
             do (setf (aref bytes j) (char-code (char digits i))))
       bytes)))
 
-(defun %seq-cmp (a b)
-  (declare (type (simple-array (unsigned-byte 8) (*)) a b))
-  (let ((la (length a))
-        (lb (length b)))
-    (cond ((< la lb) -1)
-          ((> la lb) 1)
-          (t (loop for i from 0 below la
-                   for va = (aref a i)
-                   for vb = (aref b i)
-                   do (cond ((< va vb) (return -1))
-                            ((> va vb) (return 1)))
-                   finally (return 0))))))
+(locally (declare (optimize (speed 3) (safety 1)))
+  (defun %seq-cmp (a b)
+    (declare (type (simple-array (unsigned-byte 8) (*)) a b))
+    (let ((la (length a))
+          (lb (length b)))
+      (cond ((< la lb) -1)
+            ((> la lb) 1)
+            (t (loop for i from 0 below la
+                     for va = (aref a i)
+                     for vb = (aref b i)
+                     do (cond ((< va vb) (return -1))
+                              ((> va vb) (return 1)))
+                     finally (return 0))))))
 
-(defun %seq-add (digits step)
-  "Add STEP to the decimal number in the byte vector DIGITS, in place; return
+  (defun %seq-add (digits step)
+    "Add STEP to the decimal number in the byte vector DIGITS, in place; return
 the vector holding the sum."
-  (declare (type octets digits)
-           (type (integer 0 #.(ash 1 40)) step))
-  (let ((carry step))
-    (declare (type (integer 0 #.(ash 1 40)) carry))
-    (loop for i of-type fixnum from (1- (length digits)) downto 0
-          while (plusp carry)
-          do (multiple-value-bind (tens ones)
-                 (truncate (+ carry (the (integer 0 9) (- (aref digits i) 48)))
-                           10)
-               (setf (aref digits i) (+ 48 ones)
-                     carry tens)))
-    (if (zerop carry)
-        digits
-        ;; The sum is longer than the number was.
-        (concatenate 'octets (integer-octets carry) digits))))
+    (declare (type octets digits)
+             (type (integer 0 #.(ash 1 40)) step))
+    (let ((carry step))
+      (declare (type (integer 0 #.(ash 1 40)) carry))
+      (loop for i of-type fixnum from (1- (length digits)) downto 0
+            while (plusp carry)
+            do (multiple-value-bind (tens ones)
+                   (truncate (+ carry
+                                (the (integer 0 9)
+                                     (- (aref digits i) #.(char-code #\0))))
+                             10)
+                 (setf (aref digits i) (+ #.(char-code #\0) ones)
+                       carry tens)))
+      (if (zerop carry)
+          digits
+          ;; The sum is longer than the number was.
+          (concatenate 'octets (integer-octets carry) digits))))
 
-(defun %check-write (err)
-  "Complain and fail if ERR, what a write returned, is an errno."
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when err
-    (diag-errno err "write error")
-    (maybe-exit +exit-failure+)))
+  (defun %check-write (err)
+    "Complain and fail if ERR, what a write returned, is an errno."
+    ;; The errno is boxed.
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (when err
+      (diag-errno err "write error")
+      (maybe-exit +exit-failure+)))
 
-(defun %write-bytes (octets count)
-  "Write the first COUNT bytes of OCTETS to the output."
-  (declare (type octets octets)
-           (type fixnum count))
-  (%check-write (write-all 1 octets 0 count *out-stream*)))
+  (defun %write-bytes (octets count)
+    "Write the first COUNT bytes of OCTETS to the output."
+    (declare (type octets octets)
+             (type fixnum count))
+    (%check-write (write-all 1 octets 0 count *out-stream*)))
 
-(defun seq-fast (start-str end-str-or-inf step-int sep-byte)
-  "Fast path matching seq.c's seq_fast for non-negative integers up to inf."
-  (declare (type string start-str end-str-or-inf)
-           (type (integer 0 #.(ash 1 40)) step-int)
-           (type (unsigned-byte 8) sep-byte))
-  (let* ((inf-p (string-equal end-str-or-inf "inf"))
-         (cur (%digit-bytes start-str))
-         (lim (unless inf-p (%digit-bytes end-str-or-inf)))
-         (out (make-array 8192 :element-type '(unsigned-byte 8)))
-         (pos 0))
-    (declare (type octets cur out)
-             (type (or null octets) lim)
-             (type (integer 0 8192) pos))
-    (loop while (or inf-p (<= (%seq-cmp cur lim) 0))
-          do (let ((n (length cur)))
-               ;; Flushing before a number, not after its separator, leaves
-               ;; the last separator here to be made a newline.
-               (when (>= (+ pos n) (length out))
-                 (%write-bytes out pos)
-                 (setf pos 0))
-               (cond ((< n (length out))
-                      (replace out cur :start1 pos)
-                      (incf pos n))
-                     (t (%write-bytes cur n)))
-               (setf (aref out pos) sep-byte)
-               (incf pos))
-             (setf cur (%seq-add cur step-int)))
-    (when (plusp pos)
-      (setf (aref out (1- pos)) 10)
-      (%write-bytes out pos))))
+  (defun seq-fast (start-str end-str-or-inf step-int sep-byte)
+    "Fast path matching seq.c's seq_fast for non-negative integers up to inf."
+    (declare (type string start-str end-str-or-inf)
+             (type (integer 0 #.(ash 1 40)) step-int)
+             (type (unsigned-byte 8) sep-byte))
+    (let* ((inf-p (string-equal end-str-or-inf "inf"))
+           (cur (%digit-bytes start-str))
+           (lim (unless inf-p (%digit-bytes end-str-or-inf)))
+           (out (make-array 8192 :element-type '(unsigned-byte 8)))
+           (pos 0))
+      (declare (type octets cur out)
+               (type (or null octets) lim)
+               (type (integer 0 8192) pos))
+      (loop while (or inf-p (<= (%seq-cmp cur lim) 0))
+            do (let ((n (length cur)))
+                 ;; Flushing before a number, not after its separator, leaves
+                 ;; the last separator here to be made a newline.
+                 (when (>= (+ pos n) (length out))
+                   (%write-bytes out pos)
+                   (setf pos 0))
+                 (cond ((< n (length out))
+                        (replace out cur :start1 pos)
+                        (incf pos n))
+                       (t (%write-bytes cur n)))
+                 (setf (aref out pos) sep-byte)
+                 (incf pos))
+               (setf cur (%seq-add cur step-int)))
+      (when (plusp pos)
+        (setf (aref out (1- pos)) #.(char-code #\Newline))
+        (%write-bytes out pos)))))
 
 
 ;;; General formatting and sequence printing
 
 (defun %num< (a b)
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((eq a b) nil)
         ((eq a :neg-inf) t)
         ((eq b :neg-inf) nil)
@@ -422,23 +440,20 @@ the vector holding the sum."
         (t (< a b))))
 
 (defun %num+ (x step)
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((or (eq x :pos-inf) (eq x :neg-inf)) x)
-        ((eq step :pos-inf) :pos-inf)
-        ((eq step :neg-inf) :neg-inf)
+  (cond ((and (eq x :pos-inf) (eq step :neg-inf)) :nan)
+        ((and (eq x :neg-inf) (eq step :pos-inf)) :nan)
+        ((%infp x) x)
+        ((%infp step) step)
         (t (+ x step))))
 
 (defun %val-to-double (val minus-zero-p)
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((eq val :pos-inf) +pos-inf-dbl+)
     ((eq val :neg-inf) +neg-inf-dbl+)
     ((zerop val) (if minus-zero-p +neg-zero-dbl+ 0.0d0))
-    ((>= (abs val) (ash 1 1024))
+    ((>= (abs val) +dbl-overflow-bound+)
      (if (minusp val) +neg-inf-dbl+ +pos-inf-dbl+))
-    ((<= (abs val) (/ 1 (ash 1 1075)))
+    ((<= (abs val) +dbl-underflow-bound+)
      (if (minusp val) +neg-zero-dbl+ 0.0d0))
     (t (coerce val 'double-float))))
 
@@ -456,15 +471,16 @@ the vector holding the sum."
   (when (>= (length *out*) +out-limit+)
     (%check-write (flush-output-buffer))))
 
-(defun %out-padding (byte count)
-  "Add BYTE COUNT times, writing as it goes however large COUNT is."
-  (declare (type (unsigned-byte 8) byte)
-           (type fixnum count))
-  (loop while (plusp count)
-        do (let ((n (min count +out-limit+)))
-             (out-repeat byte n)
-             (decf count n)
-             (%flush-if-full))))
+(locally (declare (optimize (speed 3) (safety 1)))
+  (defun %out-padding (byte count)
+    "Add BYTE COUNT times, writing as it goes however large COUNT is."
+    (declare (type (unsigned-byte 8) byte)
+             (type fixnum count))
+    (loop while (plusp count)
+          do (let ((n (min count +out-limit+)))
+               (out-repeat byte n)
+               (decf count n)
+               (%flush-if-full)))))
 
 ;;; Numbers
 
@@ -472,15 +488,18 @@ the vector holding the sum."
   "Add VAL as the printf format C-FMT writes it, formatted in the vector
 SCRATCH.  Returns the vector to use next time, a larger one if needed."
   (declare (type octets scratch))
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((dbl (%val-to-double val minus-zero-p)))
     (loop
+      (clear-errno)
       (let ((needed (sb-sys:with-pinned-objects (scratch)
                       (%snprintf-dbl (sb-sys:vector-sap scratch)
                                      (length scratch) c-fmt dbl))))
         (when (< needed 0)
-          (error "snprintf formatting failed"))
+          (let ((err (errno)))
+            (flush-output-buffer)
+            (diag-errno err "format ~a failed" (quote-arg c-fmt))
+            (maybe-exit +exit-failure+)
+            (return scratch)))
         (when (< needed (length scratch))
           (out-octets scratch :end needed)
           (return scratch))
@@ -498,8 +517,6 @@ SCRATCH.  Returns the vector to use next time, a larger one if needed."
 (defun %fixed-style (precision zero-width decimal-point)
   "Return the style of numbers with PRECISION decimals, padded with zeros to
 ZERO-WIDTH if that is not NIL."
-  ;; The precision is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((exact (min precision +exact-decimals+)))
     (make-fixed-style :exact exact
                       :zeros (- precision exact)
@@ -510,53 +527,55 @@ ZERO-WIDTH if that is not NIL."
 (defun %emit-infinity (negative-p zero-width)
   "Add an infinity to the output, padded with blanks to ZERO-WIDTH."
   (declare (type (or null fixnum) zero-width))
-  ;; The padding is computed from a width of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((text (string-bytes (if negative-p "-inf" "inf"))))
+  (let ((text (if negative-p +neg-inf-octets+ +inf-octets+)))
     (when zero-width
-      (%out-padding 32 (- zero-width (length text))))
+      (%out-padding #.(char-code #\Space) (- zero-width (length text))))
     (out-octets text)))
 
-(defun %emit-digits (style digits)
-  "Add the number whose digits, scaled by STYLE, are DIGITS."
-  (declare (type fixed-style style)
-           (type octets digits))
-  (let* ((exact (fixed-style-exact style))
-         (n (length digits))
-         (whole (- n exact)))
-    (cond
-      ((zerop exact) (out-octets digits))
-      ((plusp whole)
-       (out-octets digits :end whole)
-       (out-octets (fixed-style-point style))
-       (out-octets digits :start whole :end n))
-      (t
-       (out-byte 48)
-       (out-octets (fixed-style-point style))
-       (%out-padding 48 (- whole))
-       (out-octets digits)))
-    (%out-padding 48 (fixed-style-zeros style))))
+(locally (declare (optimize (speed 3) (safety 1)))
+  (defun %emit-digits (style digits)
+    "Add the number whose digits, scaled by STYLE, are DIGITS."
+    (declare (type fixed-style style)
+             (type octets digits))
+    (let* ((exact (fixed-style-exact style))
+           (n (length digits))
+           (whole (- n exact)))
+      (cond
+        ((zerop exact) (out-octets digits))
+        ((plusp whole)
+         (out-octets digits :end whole)
+         (out-octets (fixed-style-point style))
+         (out-octets digits :start whole :end n))
+        (t
+         (out-byte #.(char-code #\0))
+         (out-octets (fixed-style-point style))
+         (%out-padding #.(char-code #\0) (- whole))
+         (out-octets digits)))
+      (%out-padding #.(char-code #\0) (fixed-style-zeros style)))))
 
-(defun %emit-fixed (style val minus-zero-p)
-  "Add VAL in the fixed notation STYLE."
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (or (eq val :pos-inf) (eq val :neg-inf))
-      (%emit-infinity (eq val :neg-inf) (fixed-style-zero-width style))
-      (let* ((negative-p (or (minusp val) (and (zerop val) minus-zero-p)))
+(defun %emit-fixed-scaled (style scaled-val minus-zero-p)
+  "Add SCALED-VAL (already scaled by STYLE's scale) in the fixed notation STYLE."
+  (if (%infp scaled-val)
+      (%emit-infinity (eq scaled-val :neg-inf) (fixed-style-zero-width style))
+      (let* ((negative-p (or (minusp scaled-val)
+                             (and (zerop scaled-val) minus-zero-p)))
+             (abs-scaled (abs scaled-val))
              (digits (integer-octets
-                      (round (* (abs val) (fixed-style-scale style)))))
+                      (if (integerp abs-scaled)
+                          abs-scaled
+                          (round abs-scaled))))
              (exact (fixed-style-exact style))
              (width (fixed-style-zero-width style)))
         (when negative-p
-          (out-byte 45))
+          (out-byte #.(char-code #\-)))
         (when width
           (let ((body (+ (max (length digits) (1+ exact))
                          (if (zerop exact)
                              0
                              (length (fixed-style-point style)))
                          (fixed-style-zeros style))))
-            (%out-padding 48 (- width (if negative-p 1 0) body))))
+            (%out-padding #.(char-code #\0)
+                          (- width (if negative-p 1 0) body))))
         (%emit-digits style digits))))
 
 ;;; Sequence printing
@@ -564,8 +583,6 @@ ZERO-WIDTH if that is not NIL."
 (defun %equal-width (first-op last-op prec p1 p3)
   "Return the width every number is padded to, PREC being their precision and
 P1 and P3 that of the first and last operands."
-  ;; The widths and precisions are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((fw (+ (seq-operand-width first-op) (- prec p1)))
         (lw (+ (seq-operand-width last-op) (- prec p3))))
     (when (and (plusp p3) (zerop prec)) (decf lw))
@@ -574,10 +591,7 @@ P1 and P3 that of the first and last operands."
     (max fw lw)))
 
 (defun %emitter (first-op step-op last-op format-str equal-width-p)
-  "Return a function adding to the output a number and whether it is minus
-zero."
-  ;; The precisions are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  "Return (values emit-fn scale) for formatting numbers in a sequence."
   (let ((p1 (seq-operand-precision first-op))
         (p2 (seq-operand-precision step-op))
         (p3 (seq-operand-precision last-op)))
@@ -588,49 +602,57 @@ zero."
                        (when equal-width-p
                          (%equal-width first-op last-op prec p1 p3))
                        (if *locale-ok* (decimal-point) "."))))
-          (lambda (x minus-zero-p)
-            (%emit-fixed style x minus-zero-p)))
+          (values (lambda (scaled-x minus-zero-p)
+                    (%emit-fixed-scaled style scaled-x minus-zero-p))
+                  (fixed-style-scale style)))
         (let ((c-fmt (or format-str "%g"))
               (scratch (make-array 128 :element-type '(unsigned-byte 8))))
-          (lambda (x minus-zero-p)
-            (setf scratch
-                  (%emit-snprintf scratch c-fmt x minus-zero-p)))))))
+          (values (lambda (x minus-zero-p)
+                    (setf scratch
+                          (%emit-snprintf scratch c-fmt x minus-zero-p)))
+                  1)))))
+
+(declaim (inline %scale-val))
+(defun %scale-val (val scale)
+  "Multiply VAL by SCALE when finite, preserving infinities."
+  (if (or (= scale 1) (%infp val))
+      val
+      (* val scale)))
 
 (defun %separator-octets (separator)
   "Return the bytes to write for SEPARATOR."
-  ;; A separator given to the library may hold any character.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (every (lambda (c) (< (char-code c) 256)) separator)
-      (string-bytes separator)
-      (to-octets separator)))
+  (etypecase separator
+    (octets separator)
+    (string (to-octets separator))))
 
 (defun print-numbers
     (first-op step-op last-op format-str equal-width-p separator)
   "Emit the numeric sequence from FIRST-OP to LAST-OP by STEP-OP."
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((step (seq-operand-value step-op))
         (last (seq-operand-value last-op))
         (x (seq-operand-value first-op)))
     (flet ((past-last-p (value)
              (if (%num< step 0) (%num< value last) (%num< last value))))
       (unless (past-last-p x)
-        (let ((*out* (make-array (* 2 +out-limit+)
-                                 :element-type '(unsigned-byte 8)
-                                 :adjustable t :fill-pointer 0))
-              (emit (%emitter first-op step-op last-op
-                              format-str equal-width-p))
-              (between (%separator-octets separator))
-              (minus-zero-p (seq-operand-minus-zero-p first-op)))
-          (loop
-            (funcall emit x minus-zero-p)
-            (setf minus-zero-p nil
-                  x (%num+ x step))
-            (when (past-last-p x)
-              (return))
-            (out-octets between)
-            (%flush-if-full))
-          (out-byte 10)
-          (%check-write (flush-output-buffer)))))))
+        (multiple-value-bind (emit scale)
+            (%emitter first-op step-op last-op format-str equal-width-p)
+          (setf x (%scale-val x scale)
+                step (%scale-val step scale)
+                last (%scale-val last scale))
+          (let ((*out* (make-array (* 2 +out-limit+)
+                                   :element-type '(unsigned-byte 8)
+                                   :adjustable t :fill-pointer 0))
+                (between (%separator-octets separator))
+                (minus-zero-p (seq-operand-minus-zero-p first-op)))
+            (loop
+              (funcall emit x minus-zero-p)
+              (setf minus-zero-p nil
+                    x (%num+ x step))
+              (when (or (eq x :nan) (past-last-p x))
+                (return))
+              (out-octets between)
+              (%flush-if-full))
+            (out-byte #.(char-code #\Newline))
+            (%check-write (flush-output-buffer))))))))
 
 ;;; api.cl ends here

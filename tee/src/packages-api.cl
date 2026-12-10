@@ -19,14 +19,15 @@
 (defpackage #:tee.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
+   #:fd-mode
+   #:mode-type-p
+   #:+s-ifblk+
+   #:+s-ififo+
+   #:+s-ifreg+
    #:errno
-   #:cstr
-   #:with-cstrings
    #:strerror
    #:quote-name
    #:%read
-   #:*program-name*
    #:diag
    #:argmatch
    #:%tee
@@ -34,7 +35,6 @@
   (:import-from #:consutils.io
    #:%write
    #:%splice
-   #:%free
    #:alloc-pages
    #:set-pipe-size
    #:null-sap)
@@ -43,8 +43,6 @@
    #:*output-errors*
    #:copy-read-write
    #:copy-splice
-   #:make-buffer
-   #:free-buffer
    #:isapipe
    #:iopoll-input-ok
    #:tee-exit))

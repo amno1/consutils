@@ -22,18 +22,12 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
-   #:usage-fail
    #:*invocation-name*
    #:program-usage-failure
    #:quote-arg
    #:parse-standard-args
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:unlink.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:path-separator-p)
   (:export
    #:unlink-file
    #:+unlink-success+
@@ -42,8 +36,6 @@
    #:parse-cli-args
    #:print-help
    #:print-version
-   #:shell-quote
-   #:needs-shell-quote-p
    #:main))
 
 ;;; packages.cl ends here

@@ -36,8 +36,9 @@ WC_BENCH_TARGETS := \
 	bench-wc-avx512 bench-wc-scaling bench-wc-chunk-size
 
 .PHONY: all bundle multicall symlinks programs build-all test test-shellutils test-all \
-	bench bench-basenc bench-basenc-data bench-cat bench-cat-hyperfine bench-wc \
-	bench-wc-fastlwc $(WC_BENCH_TARGETS) \
+	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-wc \
+	bench-wc-fastlwc bench-wc-in-memory bench-wc-array-vs-alien bench-wc-threshold \
+	$(WC_BENCH_TARGETS) \
 	clean clean-progs clean-all help \
 	$(addprefix build-,$(PROGS) base64 base32) \
 	$(addprefix test-,$(TESTABLE_PROGS)) \
@@ -64,7 +65,8 @@ help:
 	@echo "Benchmark targets:"
 	@echo "  bench              Run basenc, cat, and wc benchmark suites"
 	@echo "  bench-basenc-data  Generate basenc/tests/bench/data/ and compile libb64shim.so"
-	@echo "  bench-basenc       Run basenc 3x3 benchmark -> basenc/tests/bench/3x3-result.txt"
+	@echo "  bench-basenc       Run basenc 3x3 base64 benchmark -> basenc/tests/bench/3x3-result.txt"
+	@echo "  bench-basenc-cli   Run basenc 3x3 all-encodings CLI benchmark -> basenc/tests/bench/3x3-cli-result.txt"
 	@echo "  bench-cat          Quick best-of-$(BENCH_RUNS) cat vs GNU cat (BENCH_FILE, BENCH_RUNS)"
 	@echo "  bench-cat-hyperfine Full hyperfine cat benchmark -> cat/tools/bench-report.md (HYPERFINE_RUNS)"
 	@echo "  bench-wc           Run wc CLI benchmarks (avx512, scaling, chunk-size) on BENCH_FILE"
@@ -242,6 +244,27 @@ bench-basenc: basenc/tests/bench/libb64shim.so
 	@test -d basenc/tests/bench/data || sh basenc/tests/bench/make-data.sh
 	LISP="$(LISP)" $(LISP) --script basenc/tests/bench/3x3.lisp "" basenc/tests/bench/3x3-result.txt
 
+basenc/tests/bench/basenc-generic: basenc/basenc.asd basenc/src/*.cl basenc/src/*/*.cl
+	@mkdir -p bin
+	@rm -f basenc/tests/bench/basenc-generic bin/basenc
+	@cd basenc && BASENC_NO_SIMD=1 $(LISP) $(LISPFLAGS) \
+		--eval '(require :asdf)' \
+		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
+		--eval '(asdf:compile-system :basenc/api :force t)' \
+		--eval '(asdf:compile-system :basenc-common :force t)' \
+		--eval '(asdf:make "basenc")' >/dev/null
+	@mv bin/basenc basenc/tests/bench/basenc-generic
+	@cd basenc && $(LISP) $(LISPFLAGS) \
+		--eval '(require :asdf)' \
+		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
+		--eval '(asdf:compile-system :basenc/api :force t)' \
+		--eval '(asdf:compile-system :basenc-common :force t)' >/dev/null
+	@$(MAKE) build-basenc >/dev/null
+
+bench-basenc-cli: build-basenc basenc/tests/bench/basenc-generic
+	@test -f basenc/tests/bench/data/random-64k.b58 || sh basenc/tests/bench/make-data.sh
+	LISP="$(LISP)" $(LISP) --script basenc/tests/bench/3x3-cli.lisp basenc/tests/bench/3x3-cli-result.txt
+
 bench-cat: build-cat $(BENCH_DATA_DEP)
 	OURS="$(CURDIR)/bin/cat" bash cat/tools/bench.sh "$(BENCH_FILE)" "$(BENCH_RUNS)"
 
@@ -282,7 +305,7 @@ $(addprefix clean-,$(ASD_PROGS)): clean-%:
 	rm -f bin/$* $*/src/*.fasl $*/*.fasl
 
 clean-basenc:
-	rm -f bin/basenc bin/base64 bin/base32 \
+	rm -f bin/basenc bin/base64 bin/base32 basenc/tests/bench/basenc-generic \
 		basenc/src/*.fasl basenc/src/kernels/*.fasl basenc/*.fasl basenc/tests/*.fasl
 
 clean-progs: $(addprefix clean-,$(PROGS))

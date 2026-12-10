@@ -90,15 +90,9 @@ Richard M. Stallman"
 (defun %parse-integer-option (option string min max)
   (declare (type fixnum min max))
   (with-cstrings (string)
-    (multiple-value-bind (n end) (parse-integer string :junk-allowed t)
-      (declare (type fixnum end))
-      (unless (and n
-                   (loop for i of-type fixnum from end below (length string)
-                         always (member (char string i)
-                                        '(#\Space #\Tab #\Newline #\Return
-                                          #\Page)))
-                   (typep n 'fixnum)
-                   (<= min n max))
+    (let ((n (handler-case (parse-integer string)
+               (parse-error () nil))))
+      (unless (and n (typep n 'fixnum) (<= min n max))
         (usage-failure "invalid argument ~a for '--~a' (expected ~d to ~d)"
                        (quote-arg string) option min max))
       n)))

@@ -45,13 +45,9 @@
 (defun %input-status (file)
   "Return the status of the input FILE, NIL or \"-\" standing for standard
 input, or NIL if there is none."
-  ;; sb-posix returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case
-      (if (or (null file) (equal file "-"))
-          (sb-posix:fstat 0)
-          (sb-posix:stat file))
-    (sb-posix:syscall-error () nil)))
+  (if (or (null file) (equal file "-"))
+      (fd-status 0)
+      (path-status file)))
 
 (defun %width-of (files)
   "Compute the field width for the counts of FILES as wc.c does."
@@ -66,8 +62,8 @@ input, or NIL if there is none."
       ((null (first statuses)) 1)
       (t (dolist (status statuses)
            (when status
-             (if (sb-posix:s-isreg (sb-posix:stat-mode status))
-                 (incf regular-total (sb-posix:stat-size status))
+             (if (mode-type-p (file-status-mode status) +s-ifreg+)
+                 (incf regular-total (file-status-size status))
                  (setf minimum-width 7))))
          (max minimum-width
               (length (write-to-string regular-total :base 10 :radix nil)))))))

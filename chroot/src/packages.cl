@@ -31,12 +31,10 @@
   (:import-from #:chroot.api
    #:cstr
    #:cstring
-   #:with-cstrings
    #:*invocation-name*
    #:*program-name*
    #:diag
-   #:diag-errno
-   #:errno)
+   #:diag-errno)
   (:export
    #:+exit-canceled+
    #:+exit-cannot-invoke+
@@ -47,6 +45,8 @@
    #:user-groups
    #:apply-setgroups
    #:exec-command
+   #:find-chroot-program
+   #:spawn-chroot
    #:chroot-config
    #:make-chroot-config
    #:parse-cli-args

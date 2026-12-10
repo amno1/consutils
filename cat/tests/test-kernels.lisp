@@ -18,11 +18,11 @@
   (make-array (length bytes) :element-type '(unsigned-byte 8)
               :initial-contents bytes))
 
-(defun ref-cat (bytes &key number nonblank squeeze ends vmode tabs)
+(defun ref-cat (bytes &key number nonblank squeeze ends vmode tabs (line 0))
   "Reference model.  BYTES is the whole concatenated input."
   (let ((out (make-array 0 :element-type '(unsigned-byte 8) :adjustable t
                          :fill-pointer 0))
-        (nls 0) (line 0) (len (length bytes))
+        (nls 0) (len (length bytes))
         (number (or number nonblank)))
     (labels ((emit (b) (vector-push-extend b out))
              (emit-string (s) (loop for c across s do (emit (char-code c))))
@@ -92,6 +92,8 @@
 (defun show (v)
   (let ((*print-length* 80)) (format nil "~s" (coerce v 'list))))
 
+(declaim (ftype (function () fixnum) run-regression-tests))
+
 (defun run-tests (&key (rounds 200) (max-len 400) (seed 1))
   (let ((*random-state* (sb-ext:seed-random-state seed))
         (failures 0)
@@ -116,6 +118,298 @@
                         impl flags bs (show input) (show expected)
                         (show got)))))))
       (format t "~d cases so far, ~d failures~%" cases failures))
-    (format t "~&~:[ALL PASSED~;FAILED~] (~d cases, ~d failures)~%"
-            (plusp failures) cases failures)
-    (zerop failures)))
+    ;; Wide line numbers (6->7->8 digit transitions across counter-emit and
+    ;; %counter-copy), exercising multi-word line counters and small blocks.
+    (let ((input (octets 97 10 10 98 10 99 10)))
+      (dolist (impl (cat::available-implementations))
+        (dolist (start-line '(999998 9999998))
+          (dolist (bs '(nil 1 2 3))
+            (dolist (flags '((:number t) (:nonblank t) (:number t :squeeze t :ends t)))
+              (incf cases)
+              (let ((got (apply #'cat:format-octets input
+                                :implementation impl
+                                :block-size bs
+                                :line start-line
+                                flags))
+                    (expected (apply #'ref-cat input :line start-line flags)))
+                (unless (equalp expected got)
+                  (incf failures)
+                  (when (<= failures 5)
+                    (format t "~&FAIL wide-line ~(~a~) line=~d bs=~s ~s~%"
+                            impl start-line bs flags)))))))))
+    (let ((reg-failures (run-regression-tests)))
+      (incf failures reg-failures)
+      (format t "~&~:[ALL PASSED~;FAILED~] (~d kernel cases, ~d total failures)~%"
+              (plusp failures) cases failures)
+      (zerop failures))))
+
+(defmacro %expect-error (form &optional (condition 'error))
+  `(handler-case (progn ,form nil)
+     (,condition () t)))
+
+(defun %temp-file (octets)
+  (let ((path (format nil "/tmp/cat-test-~d-~d.tmp"
+                      (sb-posix:getpid) (random 1000000))))
+    (with-open-file (s path :direction :output :element-type '(unsigned-byte 8)
+                            :if-exists :supersede)
+      (write-sequence octets s))
+    path))
+
+(defun run-regression-tests ()
+  (let ((failures 0))
+    (flet ((check (name ok)
+             (unless ok
+               (incf failures)
+               (format t "~&FAIL regression: ~a~%" name))))
+      ;; 1. Exported free-line-counter + idempotence + 31-digit overflow guard.
+      (check "free-line-counter exported"
+             (and (eq (nth-value 1 (find-symbol "FREE-LINE-COUNTER" :cat.api)) :external)
+                  (eq (nth-value 1 (find-symbol "FREE-LINE-COUNTER" :cat)) :external)))
+      (let ((lc (cat:make-line-counter 42)))
+        (check "line-counter value"
+               (string= (cat:line-counter-next lc) (format nil "    43~c" #\Tab)))
+        (cat:free-line-counter lc)
+        (cat:free-line-counter lc)
+        (check "free-line-counter idempotent"
+               (zerop (sb-sys:sap-int (cat.api::line-counter-sap lc)))))
+      (let ((lc (cat:make-line-counter 0)))
+        (unwind-protect
+             (let ((sap (cat.api::line-counter-sap lc)))
+               (dotimes (i 31) (setf (sb-sys:sap-ref-8 sap i) 57))
+               (setf (sb-sys:sap-ref-8 sap cat.api::+counter-first-slot+) 0)
+               (check "counter-next 31-digit overflow errors"
+                      (%expect-error (cat.api::counter-next sap))))
+          (cat:free-line-counter lc)))
+
+      ;; 2. format-octets validation, :implementation nil, bignum block-size, CAT_NO_SIMD="".
+      (let* ((sample (octets 1 9 10 13 10 65))
+             (expected (ref-cat sample :number t :ends t :vmode t :tabs t)))
+        (check "format-octets :implementation nil"
+               (equalp expected
+                       (cat:format-octets sample :number t :ends t :vmode t :tabs t
+                                          :implementation nil)))
+        (check "format-octets invalid impl errors"
+               (%expect-error (cat:format-octets sample :implementation :no-such-impl)))
+        (check "format-octets bignum block-size errors"
+               (%expect-error (cat:format-octets sample
+                                                 :block-size (1+ most-positive-fixnum))
+                              type-error))
+        (check "format-octets huge fixnum block-size clamped"
+               (equalp expected
+                       (cat:format-octets sample :number t :ends t :vmode t :tabs t
+                                          :block-size 100000000))))
+      (let ((orig (sb-ext:posix-getenv "CAT_NO_SIMD")))
+        (unwind-protect
+             (progn
+               (sb-posix:setenv "CAT_NO_SIMD" "" 1)
+               (check "CAT_NO_SIMD=\"\" does not disable SIMD"
+                      (equal (let ((before (cat:available-implementations)))
+                               (sb-posix:unsetenv "CAT_NO_SIMD")
+                               (equal before (cat:available-implementations)))
+                             t))
+               (sb-posix:setenv "CAT_NO_SIMD" "1" 1)
+               (check "CAT_NO_SIMD=1 disables SIMD"
+                      (equal (cat:available-implementations) '(:generic)))
+               (check "format-octets rejects :avx512 when disabled"
+                      (%expect-error (cat:format-octets #(1 2 3) :implementation :avx512))))
+          (if orig
+              (sb-posix:setenv "CAT_NO_SIMD" orig 1)
+              (sb-posix:unsetenv "CAT_NO_SIMD"))))
+
+      ;; 3. count-numbered never reads past IN + N (guard-page check).
+      (let* ((page 4096)
+             (mem (sb-posix:mmap (sb-sys:int-sap 0) (* 2 page)
+                                 (logior sb-posix:prot-read sb-posix:prot-write)
+                                 (logior sb-posix:map-private sb-posix:map-anon)
+                                 -1 0)))
+        (unwind-protect
+             (progn
+               (sb-posix:mprotect (sb-sys:sap+ mem page) page sb-posix:prot-none)
+               (dolist (impl (cons nil (cat:available-implementations)))
+                 (dolist (n '(0 1 2 3 7 31 63 64 65 127 128 129))
+                   (let ((ptr (sb-sys:sap+ mem (- page n)))
+                         (buf (make-array n :element-type '(unsigned-byte 8))))
+                     (dotimes (k n)
+                       (let ((b (if (zerop (mod k 3)) 10 65)))
+                         (setf (aref buf k) b
+                               (sb-sys:sap-ref-8 ptr k) b)))
+                     (dolist (prev1 '(0 1))
+                       (dolist (prev2 '(0 1))
+                         (dolist (sq '(nil t))
+                           (dolist (nb '(nil t))
+                             (let ((got (cat:count-numbered ptr n prev1 prev2
+                                                            :squeeze sq :nonblank nb
+                                                            :implementation impl))
+                                   (exp (let ((c 0) (p1 prev1) (p2 prev2))
+                                          (dotimes (k n c)
+                                            (let ((nl (if (= (aref buf k) 10) 1 0)))
+                                              (if (= nl 1)
+                                                  (when (and (= p1 1) (not nb)
+                                                             (not (and sq (= p2 1))))
+                                                    (incf c))
+                                                  (when (= p1 1) (incf c)))
+                                              (setf p2 p1 p1 nl))))))
+                               (unless (= got exp)
+                                 (incf failures)
+                                 (format t "~&FAIL count-numbered guard n=~d impl=~s~%"
+                                         n impl)))))))))))
+          (sb-posix:munmap mem (* 2 page))))
+
+      ;; 4. cat :threads validation.
+      (check "cat :threads 0 errors"
+             (%expect-error (cat:cat '("x") :threads 0) type-error))
+      (check "cat :threads -1 errors"
+             (%expect-error (cat:cat '("x") :threads -1) type-error))
+      (check "cat :threads > +max-threads+ errors"
+             (%expect-error (cat:cat '("x") :threads (1+ cat.api::+max-threads+))
+                            type-error))
+      (check "cat :threads string errors"
+             (%expect-error (cat:cat '("x") :threads "4") type-error))
+
+      ;; 5. %input-is-output-p: 1<> self-redirection and O_APPEND offset preservation.
+      (let ((path (%temp-file (octets 104 105 10)))
+            (empty (%temp-file #())))
+        (unwind-protect
+             (let ((in-fd (sb-posix:open path sb-posix:o-rdonly))
+                   (out-fd (sb-posix:open path (logior sb-posix:o-wronly sb-posix:o-append)))
+                   (emp-fd (sb-posix:open empty sb-posix:o-rdwr)))
+               (unwind-protect
+                    (let ((in-st (cat.api::%stat in-fd))
+                          (out-st (cat.api::%stat out-fd))
+                          (emp-st (cat.api::%stat emp-fd)))
+                      (check "%input-is-output-p detects non-empty same file"
+                             (and (cat.api::%input-is-output-p in-fd in-st out-st) t))
+                      (check "%input-is-output-p leaves O_APPEND out-fd offset at 0"
+                             (zerop (sb-posix:lseek out-fd 0 sb-posix:seek-cur)))
+                      (check "%input-is-output-p allows empty file"
+                             (not (cat.api::%input-is-output-p emp-fd emp-st emp-st))))
+                 (ignore-errors (sb-posix:close in-fd))
+                 (ignore-errors (sb-posix:close out-fd))
+                 (ignore-errors (sb-posix:close emp-fd))))
+          (ignore-errors (delete-file path))
+          (ignore-errors (delete-file empty))))
+
+      ;; 6. drain-pipe / empty-pipe error reporting on premature EOF / EBADF.
+      (multiple-value-bind (rd wr) (sb-posix:pipe)
+        (unwind-protect
+             (progn
+               (sb-posix:close wr)
+               (setf wr -1)
+               (cat.api::with-shared
+                 (multiple-value-bind (kind errno) (cat.api::drain-pipe rd 1 10)
+                   (check "drain-pipe premature EOF returns :READ EIO"
+                          (and (eq kind :read) (eql errno sb-posix:eio))))
+                 (multiple-value-bind (state kind errno) (cat.api::empty-pipe rd 1 10)
+                   (check "empty-pipe premature EOF returns :ERROR :READ EIO"
+                          (and (eq state :error) (eq kind :read)
+                               (eql errno sb-posix:eio))))))
+          (ignore-errors (sb-posix:close rd))
+          (when (>= wr 0) (ignore-errors (sb-posix:close wr)))))
+
+      ;; 7. Parallel ring-buffer bases, spill buffering, and concurrent truncation states.
+      (labels ((run-parallel-case (actual-octets end chunk init-nls init-cr)
+                 (let ((in-path (%temp-file actual-octets))
+                       (out-path (%temp-file #()))
+                       (cfg (cat:make-cat-config :number t :show-ends t :squeeze-blank t)))
+                   (unwind-protect
+                        (let ((fd (sb-posix:open in-path sb-posix:o-rdonly))
+                              (out-fd (sb-posix:open out-path
+                                                     (logior sb-posix:o-wronly sb-posix:o-trunc)))
+                              (fmt (cat.api::make-fmt cfg :implementation :generic)))
+                          (unwind-protect
+                               (progn
+                                 (setf (cat.api::fmt-newlines fmt) init-nls
+                                       (cat.api::fmt-pending-cr fmt) init-cr)
+                                 (let ((err (cat.api::format-file-parallel
+                                             fmt fd out-fd 0 end chunk 3)))
+                                   (values err
+                                           (cat.api::fmt-newlines fmt)
+                                           (cat.api::fmt-pending-cr fmt)
+                                           out-path)))
+                            (cat.api::free-fmt fmt)
+                            (sb-posix:close fd)
+                            (sb-posix:close out-fd)))
+                     (ignore-errors (delete-file in-path))
+                     (ignore-errors (delete-file out-path))))))
+        ;; 7a. Bounded ring buffer with chunk=1, 200 chunks, 3 threads.
+        (let* ((data (coerce (loop for i below 200
+                                   collect (if (zerop (mod i 4)) 10 (+ 97 (mod i 5))))
+                             '(simple-array (unsigned-byte 8) (*))))
+               (in-path (%temp-file data))
+               (out-path (%temp-file #())))
+          (unwind-protect
+               (let ((out-fd (sb-posix:open out-path
+                                            (logior sb-posix:o-wronly sb-posix:o-trunc))))
+                 (unwind-protect
+                      (cat:cat (list in-path) :number t :squeeze t :ends t
+                                              :threads 3 :chunk-size 1 :out-fd out-fd)
+                   (sb-posix:close out-fd))
+                 (with-open-file (s out-path :element-type '(unsigned-byte 8))
+                   (let ((got (make-array (file-length s) :element-type '(unsigned-byte 8))))
+                     (read-sequence got s)
+                     (check "parallel ring buffer chunk=1 matches ref-cat"
+                            (equalp got (ref-cat data :number t :squeeze t :ends t))))))
+            (ignore-errors (delete-file in-path))
+            (ignore-errors (delete-file out-path))))
+        ;; 7b. Truncated right after chunk 0 ending in CR: pending-cr preserved.
+        (let ((bytes (make-array 100 :element-type '(unsigned-byte 8) :initial-element 97)))
+          (setf (aref bytes 99) 13)
+          (multiple-value-bind (err nls pcr) (run-parallel-case bytes 200 100 0 nil)
+            (check "parallel truncation keeps trailing pending-cr from non-final chunk"
+                   (and (null err) (= nls -1) (eq pcr t)))))
+        ;; 7c. Truncated to 0 bytes with nchunks > 1 and incoming pending-cr: preserved.
+        (multiple-value-bind (err nls pcr) (run-parallel-case #() 200 100 1 t)
+          (check "parallel empty truncation preserves entry-cr and entry-newlines"
+                 (and (null err) (= nls 1) (eq pcr t))))
+        ;; 7d. Truncated inside chunk 1 lookbehind (got < nback): newlines from actual tail.
+        (let ((bytes (make-array 99 :element-type '(unsigned-byte 8) :initial-element 97)))
+          (multiple-value-bind (err nls pcr) (run-parallel-case bytes 200 100 0 nil)
+            (check "parallel lookbehind truncation keeps -1 newlines instead of entry-newlines"
+                   (and (null err) (= nls -1) (null pcr)))))
+        ;; 7e. Narrow truncate-then-grow CR+LF race: pjob-last-cr = t before k = 1.
+        (let ((out-path (%temp-file #()))
+              (cfg (cat:make-cat-config :show-ends t)))
+          (unwind-protect
+               (let ((out-fd (sb-posix:open out-path
+                                            (logior sb-posix:o-wronly sb-posix:o-trunc)))
+                     (fmt (cat.api::make-fmt cfg :implementation :generic))
+                     (in (cat.api::make-buffer 64)))
+                 (unwind-protect
+                      (let ((job (cat.api::make-pjob
+                                  :out-fd out-fd :chunk 100 :nchunks 2
+                                  :proto fmt :turn 1 :last-newlines -1 :last-cr t)))
+                        (setf (sb-sys:sap-ref-8 in 0) 10
+                              (cat.api::fmt-newlines fmt) 0
+                              (cat.api::fmt-pending-cr fmt) nil)
+                        (check "truncate-then-grow CR+LF reformats to ^M$"
+                               (and (cat.api::%format-and-write job fmt in 1 -1 1 0)
+                                    (cat.api::%pass-turn job fmt 1 1))))
+                   (cat.api::free-buffer in)
+                   (cat.api::free-fmt fmt)
+                   (sb-posix:close out-fd))
+                 (with-open-file (s out-path :element-type '(unsigned-byte 8))
+                   (let ((got (make-array (file-length s) :element-type '(unsigned-byte 8))))
+                     (read-sequence got s)
+                     (check "truncate-then-grow CR+LF output bytes"
+                            (equalp got #(94 77 36 10))))))
+            (ignore-errors (delete-file out-path))))
+        ;; 7f. Spill buffering when formatted chunk exceeds worker fmt-out-cap.
+        (let* ((data (make-array 300000 :element-type '(unsigned-byte 8) :initial-element 10))
+               (in-path (%temp-file data))
+               (out-path (%temp-file #())))
+          (unwind-protect
+               (let ((out-fd (sb-posix:open out-path
+                                            (logior sb-posix:o-wronly sb-posix:o-trunc))))
+                 (unwind-protect
+                      (cat:cat (list in-path) :number t :threads 3 :chunk-size 100000
+                                              :out-fd out-fd)
+                   (sb-posix:close out-fd))
+                 (with-open-file (s out-path :element-type '(unsigned-byte 8))
+                   (let ((got (make-array (file-length s) :element-type '(unsigned-byte 8))))
+                     (read-sequence got s)
+                     (check "parallel spill buffering matches ref-cat"
+                            (equalp got (ref-cat data :number t))))))
+            (ignore-errors (delete-file in-path))
+            (ignore-errors (delete-file out-path))))))
+    (format t "~&regression tests: ~d failures~%" failures)
+    failures))

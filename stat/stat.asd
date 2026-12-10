@@ -8,8 +8,18 @@
                                  :name nil :type nil))
              (common (merge-pathnames
                       (make-pathname :directory '(:relative :up "common"))
-                      dir)))
-        (pushnew common asdf:*central-registry* :test #'equal)))))
+                      dir))
+             (cc-asd (probe-file
+                      (merge-pathnames
+                       (make-pathname
+                        :directory '(:relative :up :up "character-classes")
+                        :name "character-classes" :type "asd")
+                       dir))))
+        (pushnew common asdf:*central-registry* :test #'equal)
+        (when cc-asd
+          (pushnew (make-pathname :directory (pathname-directory cc-asd)
+                                  :name nil :type nil)
+                   asdf:*central-registry* :test #'equal))))))
 
 (in-package :stat.system)
 
@@ -21,8 +31,8 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "consutils-common" "consutils-selinux"
-               "consutils-util")
+  :depends-on ("sb-posix" "character-classes" "consutils-common"
+               "consutils-selinux" "consutils-util")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -35,7 +45,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:stat/api "sb-posix" "consutils-common" "consutils-selinux")
+  :depends-on (:stat/api "consutils-common" "consutils-selinux")
   :build-operation program-op
   :build-pathname "../bin/stat"
   :entry-point "stat::main"

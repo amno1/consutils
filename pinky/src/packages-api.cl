@@ -21,18 +21,13 @@
   (:import-from #:character-classes
    #:lowercase-char-p)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
    #:cstr
    #:with-cstrings
    #:quotef-arg
-   #:*program-name*
-   #:diag
    #:diag-errno
    #:lookup-pwnam
    #:hard-locale-time-p
    #:format-local-time
-   #:name-external-format
    #:+unix-to-universal+
    #:+exit-failure+)
   (:import-from #:consutils.utmp

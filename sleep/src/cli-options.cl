@@ -22,8 +22,6 @@
 
 (in-package :sleep)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a NUMBER[SUFFIX]...
   or:  ~a OPTION

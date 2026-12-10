@@ -27,16 +27,11 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *program-name* "yes"
-  "Name shown in usage/error messages, set from argv[0].")
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [STRING]...~%  or:  ~a OPTION~%"
-          *program-name* *program-name*)
+          *invocation-name* *invocation-name*)
   (format stream
           "Repeatedly output a line with all specified STRING(s), or 'y'.~%~%~
-                  Mandatory arguments to long options are mandatory for short ~
-           options too.~%~
                   ~8@T--help     display this help and exit~%~
                   ~8@T--version  output version information and exit
 ~%~?" *help-header* '("yes")))

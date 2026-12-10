@@ -42,20 +42,30 @@
 
 (defun %parse-id-number (str)
   "Parse STR as an unsigned 32-bit decimal ID (xstrtoul base 10), rejecting -1.
-   Returns the integer or NIL."
+   Returns (VALUES ID-OR-NIL NONWS-START)."
   (with-cstrings (str)
     (let* ((len (length str))
-           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
-                                   str)
-                  len)))
+           (start (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                                       str)
+                      len))
+           (i start))
+      (declare (type (integer 0 #.array-dimension-limit) len start i))
       (when (and (< i len) (char= (char str i) #\+))
         (incf i))
-      (when (and (< i len)
-                 (loop for k fixnum from i below len
-                       always (decimal-digit-char-p (char str k) :ascii)))
-        (let ((n (parse-integer str :start i)))
-          (when (typep n '(integer 0 4294967294))
-            n))))))
+      (when (= i len)
+        (return-from %parse-id-number (values nil start)))
+      (let ((acc 0))
+        (declare (type (integer 0 4294967294) acc))
+        (loop for k fixnum from i below len
+              for c = (char str k)
+              unless (decimal-digit-char-p c :ascii)
+                do (return-from %parse-id-number (values nil start))
+              do (let ((d (- (char-code c) 48)))
+                   (when (or (> acc 429496729)
+                             (and (= acc 429496729) (> d 4)))
+                     (return-from %parse-id-number (values nil start)))
+                   (setf acc (+ (* acc 10) d))))
+        (values acc start)))))
 
 (defun %resolve-user-part (u sep-pos has-group)
   "Resolve user token U. Returns (VALUES UID INFERRED-GID ERR-MSG)."
@@ -71,12 +81,10 @@
                 nil)))
     (when syserr
       (return-from %resolve-user-part (values nil nil (strerror syserr)))))
-  (when (and sep-pos (not has-group))
-    (return-from %resolve-user-part (values nil nil "invalid spec")))
   (let ((n (%parse-id-number u)))
-    (if n
-        (values n nil nil)
-        (values nil nil "invalid user"))))
+    (cond ((null n) (values nil nil "invalid user"))
+          ((and sep-pos (not has-group)) (values nil nil "invalid spec"))
+          (t (values n nil nil)))))
 
 (defun %resolve-group-part (g)
   "Resolve group token G. Returns (VALUES GID ERR-MSG)."
@@ -147,17 +155,18 @@
 (defun %lookup-group-token (tok)
   "Resolve supplementary group token TOK to (VALUES GID ERRNO)."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((num (%parse-id-number tok))
-         (trimmed (string-left-trim '(#\Space #\Tab #\Newline #\Return) tok))
-         (lookup-key (cond ((null num) tok)
-                           ((and (plusp (length trimmed))
-                                 (char/= (char trimmed 0) #\+))
-                            trimmed))))
-    (multiple-value-bind (gr err)
-        (when lookup-key (lookup-grnam lookup-key))
-      (cond (gr (values (the gid (sb-posix:group-gid gr)) nil))
-            (num (values num nil))
-            (t (values nil err))))))
+  (multiple-value-bind (num start) (%parse-id-number tok)
+    (let ((lookup-key (cond ((null num) tok)
+                            ((and (< start (length tok))
+                                  (char/= (char tok start) #\+))
+                             (if (plusp start)
+                                 (subseq tok start)
+                                 tok)))))
+      (multiple-value-bind (gr err)
+          (when lookup-key (lookup-grnam lookup-key))
+        (cond (gr (values (the gid (sb-posix:group-gid gr)) nil))
+              (num (values num nil))
+              (t (values nil err)))))))
 
 (defun %group-or-complain (token show-errors)
   "Return the gid of TOKEN, or NIL, saying so if SHOW-ERRORS."
@@ -166,25 +175,27 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (gid err) (%lookup-group-token token)
     (when (and (not gid) show-errors)
-      (diag-errno (or err (errno)) "invalid group ~a" (quote-arg token)))
+      (diag-errno (or err 0) "invalid group ~a" (quote-arg token)))
     gid))
 
 (defun parse-additional-groups (groups-str &key show-errors)
   "Parse comma-separated supplementary group names/IDs.
    Returns (VALUES GID-LIST OK-P)."
   (with-cstrings (groups-str)
-    (let* ((tokens (split-string groups-str #\,))
-           (gids (loop for token in tokens
-                       for gid = (%group-or-complain (cstr token) show-errors)
-                       when gid
-                         collect gid))
-           (ok (= (length gids) (length tokens))))
+    (let ((tokens (split-string groups-str #\,))
+          (ok t))
       (declare (type list tokens))
-      (when (and ok (null gids))
-        (setf ok nil)
-        (when show-errors
-          (diag "invalid group list ~a" (quote-arg groups-str))))
-      (values gids ok))))
+      (let ((gids (loop for token in tokens
+                        for gid = (%group-or-complain (cstr token) show-errors)
+                        if gid
+                          collect gid
+                        else
+                          do (setf ok nil))))
+        (when (and ok (null gids))
+          (setf ok nil)
+          (when show-errors
+            (diag "invalid group list ~a" (quote-arg groups-str))))
+        (values gids ok)))))
 
 (defun apply-setgroups (gids)
   "Call setgroups(2) with GIDS list. Returns NIL on success, or ERRNO."
@@ -194,12 +205,84 @@
         (if (zerop (%setgroups 0 (sb-sys:int-sap 0)))
             nil
             (errno))
-        (let ((buf (make-array n :element-type '(unsigned-byte 32))))
-          (loop for g in gids for i from 0
-                do (setf (aref buf i) g))
+        (let ((buf (make-array n :element-type '(unsigned-byte 32)
+                                 :initial-contents gids)))
           (if (zerop (sb-sys:with-pinned-objects (buf)
                        (%setgroups n (sb-sys:vector-sap buf))))
               nil
               (errno))))))
+
+(defun %executable-file-p (path)
+  "Return T if PATH resolves to an executable regular file."
+  ;; sb-posix:stat and sb-posix:access box pathnames/stat objects.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case
+      (let ((st (sb-posix:stat path)))
+        (when (sb-posix:s-isreg (sb-posix:stat-mode st))
+          (sb-posix:access path sb-posix:x-ok)
+          t))
+    (error () nil)))
+
+(defun find-chroot-program ()
+  "Locate the standalone `chroot' executable (bin/, multi/, runtime dir, or PATH)."
+  ;; Pathname and probe operations box strings.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((exe (or sb-ext:*runtime-pathname* (first sb-ext:*posix-argv*)))
+         (raw-dir (and exe (directory-namestring (pathname exe))))
+         (exe-dir (and raw-dir (plusp (length raw-dir))
+                       (string-right-trim "/" raw-dir)))
+         (candidates
+           (loop for dir in (remove nil (list *build-bin-dir* exe-dir))
+                 nconc (list (format nil "~a/chroot" dir)
+                             (format nil "~a/multi/chroot" dir)))))
+    (or (find-if #'%executable-file-p candidates)
+        "chroot")))
+
+(defun spawn-chroot (newroot &key command userspec groups skip-chdir program-path
+                                  (wait t))
+  "Spawn `chroot' cleanly in a child process without running Lisp after fork.
+
+When WAIT is T (default), returns (VALUES EXIT-STATUS NIL 0) on child exit or
+\(VALUES NIL FAIL-CODE ERRNO). When WAIT is NIL, returns (VALUES PID NIL 0) or
+\(VALUES NIL FAIL-CODE ERRNO)."
+  ;; Public API accepting arbitrary Lisp path/option values.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (unless (or (is-root-p newroot) (not skip-chdir))
+    (error "chroot: --skip-chdir is only permitted when NEWROOT is \"/\""))
+  (let* ((prog (or program-path (find-chroot-program)))
+         (cmd-list (if (listp command) command (list command)))
+         (argv (append (list prog)
+                       (when userspec
+                         (list (format nil "--userspec=~a" userspec)))
+                       (when groups
+                         (list (format nil "--groups=~a" groups)))
+                       (when skip-chdir (list "--skip-chdir"))
+                       (list "--" newroot)
+                       cmd-list)))
+    (multiple-value-bind (res stage-or-sig serr)
+        (spawn-process argv :flags +spawn-reset-signals+ :wait wait)
+      (cond
+        ((integerp stage-or-sig)
+         (values (if (integerp res) res (+ 128 stage-or-sig)) nil 0))
+        ((and (null res)
+              (or (null stage-or-sig) (eq stage-or-sig :already-reaped)))
+         (diag-errno serr "cannot wait for ~a" (quote-arg prog))
+         (values nil +exit-canceled+ serr))
+        ((null res)
+         (diag-errno serr "cannot run ~a" (quote-arg prog))
+         (values nil
+                 (if (eq stage-or-sig :execve)
+                     (if (= serr sb-posix:enoent)
+                         +exit-enoent+
+                         +exit-cannot-invoke+)
+                     +exit-canceled+)
+                 serr))
+        ((not wait)
+         (values res nil 0))
+        ((integerp res)
+         (values res nil 0))
+        (t
+         (diag-errno serr "cannot wait for ~a" (quote-arg prog))
+         (values nil +exit-canceled+ serr))))))
 
 ;;; api.cl ends here

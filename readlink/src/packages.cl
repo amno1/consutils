@@ -26,24 +26,23 @@
    #:define-main
    #:with-cli-args
    #:print-version-info
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:+exit-failure+
    #:*invocation-name*
    #:program-usage-failure
+   #:diag
    #:diag-errno
+   #:quotef-arg
    #:out-byte
    #:flush-output-buffer
    #:*out*)
-  (:import-from #:readlink.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag
-   #:quotef-arg
-   #:to-octets)
   (:export
    #:quote-string
    #:*quoting-styles*
    #:match-quoting-style
+   #:canonicalize-mode
    #:read-symlink
    #:canonicalize-path
    #:+can-existing+
@@ -51,6 +50,7 @@
    #:+can-missing+
    #:readlink-config
    #:make-readlink-config
+   #:readlink-config-action
    #:readlink-config-canonicalize
    #:readlink-config-no-newline
    #:readlink-config-verbose

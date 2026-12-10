@@ -101,7 +101,7 @@
     (multiple-value-bind (gnu-out gnu-ok) (gnu-decode encoding input ignore)
       ;; Small blocks, which puts the boundaries of the stream decoder in the
       ;; way, and the default, which is the direct path for an array if not -i.
-      (dolist (buffer-size '(4096 nil))
+      (dolist (buffer-size '(1024 2048 4096 nil))
         (multiple-value-bind (our-out our-ok)
             (decode-octets encoding input :ignore-garbage ignore
                            :buffer-size buffer-size)

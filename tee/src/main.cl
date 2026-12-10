@@ -25,14 +25,16 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("tee")
-  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
-    (when (tee-config-ignore-interrupts config)
-      (sb-sys:enable-interrupt sb-unix:sigint :ignore))
-    ;; By default die quietly of SIGPIPE, as the C program does;
-    ;; with --output-error a broken pipe is an ordinary EPIPE.
-    ;; define-main has already given SIGPIPE its inherited setting.
-    (unless (eq (tee-config-output-error config) :sigpipe)
-      (sb-sys:enable-interrupt sb-unix:sigpipe :ignore))
-    (run config :close-stdin t)))
+  (multiple-value-bind (config action)
+      (parse-cli-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version action
+      (when (tee-config-ignore-interrupts config)
+        (sb-sys:enable-interrupt sb-unix:sigint :ignore))
+      ;; By default die quietly of SIGPIPE, as the C program does;
+      ;; with --output-error a broken pipe is an ordinary EPIPE.
+      ;; define-main has already given SIGPIPE its inherited setting.
+      (unless (eq (tee-config-output-error config) :sigpipe)
+        (sb-sys:enable-interrupt sb-unix:sigpipe :ignore))
+      (run config :close-stdin t))))
 
 ;;; main.cl ends here

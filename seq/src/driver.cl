@@ -22,8 +22,6 @@
 
 (in-package :seq)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %parse-or-die (arg)
   (declare (type string arg))
   (multiple-value-bind (op err) (scan-arg arg)
@@ -33,33 +31,46 @@
                               (quote-arg arg)))
       ((eq err :nan)
        (program-usage-failure "invalid ~a argument: ~a"
-                        (quote-arg "not-a-number")
-                        (quote-arg arg)))
+                              (quote-arg "not-a-number")
+                              (quote-arg arg)))
       (t op))))
 
-(defun %digit-operands-p (ops)
-  "Return true if OPS are digits only, with a step the fast path can take."
-  ;; The step is an integer of any size.
-  (declare (type list ops)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (destructuring-bind (a &optional b c) ops
-    (and (all-digits-p a)
-         (or (null b) (all-digits-p b))
-         (or (null c)
-             (and (let ((step (parse-integer b)))
-                    (and (plusp step) (<= step +seq-fast-step-limit+)))
-                  (all-digits-p c))))))
+(defun %parse-fast-step (s)
+  "If S is ASCII digits in 1..+SEQ-FAST-STEP-LIMIT+, return it; else NIL."
+  (declare (type string s)
+           (inline decimal-digit-char-p))
+  (with-cstrings (s)
+    (let ((len (length s)))
+      (when (plusp len)
+        (loop with n of-type fixnum = 0
+              for i of-type fixnum from 0 below len
+              for ch = (char s i)
+              do (unless (decimal-digit-char-p ch :ascii)
+                   (return nil))
+                 (setf n (+ (* n 10) (- (char-code ch) #.(char-code #\0))))
+                 (when (> n +seq-fast-step-limit+)
+                   (return nil))
+              finally (return (when (plusp n) n)))))))
 
-(defun %run-digit-fast (ops separator)
-  "Run the fast path on OPS, which %DIGIT-OPERANDS-P accepts."
-  ;; The step is an integer of any size.
+(defun %digit-operands-p (ops)
+  "If OPS are digits only with a fast-path step, return that step; else NIL."
+  (declare (type list ops))
+  (destructuring-bind (a &optional b c) ops
+    (cond
+      ((not (all-digits-p a)) nil)
+      ((null b) 1)
+      ((null c) (and (all-digits-p b) 1))
+      (t (and (all-digits-p c) (%parse-fast-step b))))))
+
+(defun %run-digit-fast (ops step separator)
+  "Run the fast path on OPS with integer STEP and single-byte SEPARATOR."
   (declare (type list ops)
-           (type character separator)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type fixnum step)
+           (type character separator))
   (let ((n (length ops)))
     (seq-fast (if (= n 1) "1" (first ops))
               (car (last ops))
-              (if (= n 3) (parse-integer (second ops)) 1)
+              step
               (char-code separator))))
 
 (defun %parse-operands (ops)
@@ -76,24 +87,18 @@
                 (t
                  (when (eql (seq-operand-value y) 0)
                    (program-usage-failure "invalid Zero increment value: ~a"
-                                    (quote-arg b)))
+                                          (quote-arg b)))
                  (values x y (%parse-or-die c))))))))))
 
 (declaim (inline %no-decimals-p))
 (defun %no-decimals-p (operand)
   "Return true if OPERAND was written without decimals."
   (declare (type seq-operand operand))
-  ;; The precision is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (eql (seq-operand-precision operand) 0))
 
 (defun %integer-fast-p (first step last)
   "Return true if the fast path can count FIRST by STEP up to LAST."
-  (declare (type seq-operand first)
-           (type seq-operand step)
-           (type seq-operand last))
-  ;; Operands are exact rationals of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type seq-operand first step last))
   (let ((increment (seq-operand-value step))
         (limit (seq-operand-value last)))
     (and (%no-decimals-p first)
@@ -109,12 +114,8 @@
 
 (defun %run-integer-fast (first step last separator)
   "Run the fast path on parsed operands that %INTEGER-FAST-P accepts."
-  (declare (type seq-operand first)
-           (type seq-operand step)
-           (type seq-operand last)
+  (declare (type seq-operand first step last)
            (type character separator))
-  ;; Operands are exact rationals of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (flet ((digits (value)
            (write-to-string (truncate value) :base 10)))
     (seq-fast (digits (seq-operand-value first))
@@ -126,24 +127,28 @@
 
 (defun run (config)
   "Validate operands in CONFIG, dispatch seq-fast or print-numbers, return 0."
-  ;; Operands are exact rationals of any size: generic arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((ops (mapcar #'cstr (seq-config-operands config)))
+  (let* ((ops (seq-config-operands config))
          (equal-width (seq-config-equal-width-p config))
          (format (seq-config-format-str config))
-         (separator (cstr (seq-config-separator config)))
+         (separator (seq-config-separator config))
+         (raw-sep-p (seq-config-raw-separator-p config))
          (fast-p (and (not equal-width)
                       (null format)
                       (= (length separator) 1)
-                      (< (char-code (char separator 0)) 256))))
-    ;; Fast non-negative integer check before scan-arg
-    (if (and fast-p (%digit-operands-p ops))
-        (%run-digit-fast ops (char separator 0))
+                      (< (char-code (char separator 0))
+                         (if raw-sep-p 256 128))))
+         (fast-step (and fast-p (%digit-operands-p ops))))
+    ;; Fast non-negative integer check before scan-arg.
+    (if fast-step
+        (%run-digit-fast ops fast-step (char separator 0))
         (multiple-value-bind (first step last) (%parse-operands ops)
-          ;; Secondary fast path for integers like 1e1 or 'inf' end
+          ;; Secondary fast path for integers like 1e1 or 'inf' end.
           (if (and fast-p (%integer-fast-p first step last))
               (%run-integer-fast first step last (char separator 0))
-              (print-numbers first step last format equal-width separator))))
+              (print-numbers first step last format equal-width
+                             (if raw-sep-p
+                                 (string-bytes separator)
+                                 separator)))))
     0))
 
 ;;; driver.cl ends here

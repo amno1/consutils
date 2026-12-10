@@ -1,0 +1,3 @@
+[submodule "wc/data/udhr"]
+	path = wc/data/udhr
+	url = https://github.com/eric-muller/udhr

@@ -22,20 +22,17 @@
 
 (in-package :logname)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun run (&key (out-fd 1))
-  "Print the login name; returns 0, or 1 if there is none."
-  ;; The name is a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  "Print the login name; returns 0, or +EXIT-FAILURE+ if there is none."
   (let ((name (login-name)))
     (cond
-      ((null name) (diag "no login name") 1)
-      (t (setf (fill-pointer *out*) 0)
-         (out-octets (system-octets name))
-         (out-byte 10)
-         (let ((e (flush-output-buffer out-fd)))
-           (cond (e (diag-errno e "write error") 1)
-                 (t 0)))))))
+      ((null name) (diag "no login name") +exit-failure+)
+      (t (let ((*out* (make-array 64 :element-type '(unsigned-byte 8)
+                                     :fill-pointer 0 :adjustable t)))
+           (out-octets (system-octets name))
+           (out-byte #.(char-code #\Newline))
+           (let ((e (flush-output-buffer out-fd)))
+             (cond (e (diag-errno e "write error") +exit-failure+)
+                   (t 0))))))))
 
 ;;; driver.cl ends here

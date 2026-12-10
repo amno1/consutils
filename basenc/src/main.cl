@@ -40,6 +40,7 @@
 (defun run-cli-main (mode default-name)
   "Run the applet MODE (:base64, :base32 or :basenc) and exit the process."
   (sb-ext:disable-debugger)
+  (%setlocale +lc-all+ "")
   (consutils.common:close-substitute-descriptor)
   (consutils.common:restore-sigpipe)
   (consutils.common:initialize-program-name default-name)
@@ -49,9 +50,7 @@
         (finish-output)
         (sb-ext:exit :code status :abort t))
     (error (e)
-      (format *error-output* "~a: ~a~%" *program-name*
-              (consutils.common:error-text e))
-      (ignore-errors (finish-output *error-output*))
+      (consutils.common:diag "~a" (consutils.common:error-text e))
       (sb-ext:exit :code 1 :abort t))))
 
 ;;; main.cl ends here

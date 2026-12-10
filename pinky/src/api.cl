@@ -23,55 +23,48 @@
 
 (in-package :pinky.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defvar *idle-now* nil
-  "Cached current Unix timestamp for idle-string, mirroring pinky.c's static
-now.")
+  "When bound, cached current Unix timestamp for IDLE-STRING during a run; NIL
+reads the current time per call.")
 
-(defun create-fullname (gecos-name user-name)
-  "Expand each '&' in GECOS-NAME to USER-NAME with its first character
-capitalized."
+(defun create-fullname (gecos-name user-name &key end)
+  "Expand each '&' in GECOS-NAME (up to END) to USER-NAME with its first
+character capitalized."
   (with-cstrings (gecos-name user-name)
-    (with-output-to-string (out)
-      (loop for ch across gecos-name
-            do (if (char= ch #\&)
-                   (when (plusp (length user-name))
-                     (let ((first-ch (char user-name 0)))
-                       (write-char
-                        (if (lowercase-char-p first-ch :ascii)
-                            (char-upcase first-ch)
-                            first-ch)
-                        out)
-                       (write-string user-name out :start 1)))
-                   (write-char ch out))))))
+    (let ((limit (or end (length gecos-name))))
+      (with-output-to-string (out)
+        (loop for i below limit
+              for ch = (char gecos-name i)
+              do (if (char= ch #\&)
+                     (when (plusp (length user-name))
+                       (let ((first-ch (char user-name 0)))
+                         (write-char
+                          (if (lowercase-char-p first-ch :ascii)
+                              (char-upcase first-ch)
+                              first-ch)
+                          out)
+                         (write-string user-name out :start 1)))
+                     (write-char ch out)))))))
 
 (defun %gecos-fullname (pw)
   (let* ((gecos (cstr (sb-posix:passwd-gecos pw)))
-         (comma (position #\, gecos))
-         (prefix (if comma (subseq gecos 0 comma) gecos)))
-    (create-fullname prefix (sb-posix:passwd-name pw))))
+         (comma (position #\, gecos)))
+    (create-fullname gecos (sb-posix:passwd-name pw) :end comma)))
 
 (defun idle-string (when)
   "Format idle duration since WHEN: spaces (<60s), HH:MM (<24h), or <days>d."
-  (declare (type (signed-byte 62) when))
-  ;; Times are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (unless *idle-now*
-    (setf *idle-now* (- (get-universal-time) +unix-to-universal+)))
-  (let ((seconds-idle (- *idle-now* when)))
+  (let* ((now (or *idle-now* (- (get-universal-time) +unix-to-universal+)))
+         (seconds-idle (- now when)))
     (cond
       ((< seconds-idle 60) "     ")
       ((< seconds-idle (* 24 60 60))
-       (format nil "~2,'0d:~2,'0d"
-               (floor seconds-idle 3600)
-               (floor (mod seconds-idle 3600) 60)))
+       (multiple-value-bind (hours rem) (floor seconds-idle 3600)
+         (format nil "~2,'0d:~2,'0d" hours (floor rem 60))))
       (t
        (format nil "~dd" (floor seconds-idle (* 24 60 60)))))))
 
 (defun time-string (unix-seconds iso-p)
   "Format UNIX-SECONDS as `%Y-%m-%d %H:%M' if ISO-P, else `%b %e %H:%M'."
-  (declare (type (signed-byte 62) unix-seconds))
   (format-local-time unix-seconds
                      (if iso-p "%Y-%m-%d %H:%M" "%b %e %H:%M")))
 
@@ -80,8 +73,6 @@ capitalized."
 
 (defun %user-fullname (user)
   "Return the full name of USER, or NIL if there is no such user."
-  ;; sb-posix returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (name found)
       (if *fullnames* (gethash user *fullnames*) (values nil nil))
     (if found
@@ -92,31 +83,23 @@ capitalized."
             (setf (gethash user *fullnames*) fullname))
           fullname))))
 
-(defun print-heading (config iso-p)
-  (let ((time-width (if iso-p 16 12)))
-    (format t "~8a" "Login")
-    (when (pinky-config-include-fullname-p config)
-      (format t " ~19a" "Name"))
-    (format t " ~9a" " TTY")
-    (when (pinky-config-include-idle-p config)
-      (format t " ~6a" "Idle"))
-    (format t " ~va" time-width "When")
-    (when (pinky-config-include-where-p config)
-      (format t " ~a" "Where"))
-    (terpri)))
+(defun print-heading (config iso-p &optional (stream *standard-output*))
+  (format stream "~8a~@[ ~19a~] ~9a~@[ ~6a~] ~va~@[ ~a~]~%"
+          "Login"
+          (and (pinky-config-include-fullname-p config) "Name")
+          " TTY"
+          (and (pinky-config-include-idle-p config) "Idle")
+          (if iso-p 16 12) "When"
+          (and (pinky-config-include-where-p config) "Where")))
 
-(defun %print-where (config host)
-  "Print the ut_host HOST after a blank."
-  (declare (type string host))
-  ;; The host is a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (machine display)
-      (split-host host (pinky-config-do-lookup-p config))
-    (format t " ~a~@[:~a~]" machine display)))
+(defun %short-fullname (user)
+  "Return USER's full name truncated to 19 chars, or centered \"???\" if absent."
+  (let ((fullname (%user-fullname user)))
+    (cond ((null fullname) "        ???")
+          ((> (length fullname) 19) (subseq fullname 0 19))
+          (t fullname))))
 
-(defun print-short-entry (config entry iso-p)
-  ;; Entries are formatted from strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun print-short-entry (config entry iso-p &optional (stream *standard-output*))
   (let* ((user (utmp-entry-ut-user entry))
          (line (utmp-entry-ut-line entry))
          (st (utmp-line-status line))
@@ -126,57 +109,63 @@ capitalized."
                    #\?))
          (last-change (if st (sb-posix:stat-atime st) 0))
          (host (utmp-entry-ut-host entry)))
-    (format t "~8a" user)
-    (when (pinky-config-include-fullname-p config)
-      (let ((fullname (%user-fullname user)))
-        (if fullname
-            (format t " ~19a" (subseq fullname 0 (min 19 (length fullname))))
-            (format t " ~19@a" "        ???"))))
-    (format t " ~c~8a" mesg line)
-    (when (pinky-config-include-idle-p config)
-      (format t " ~6a" (if (zerop last-change)
-                           "?????"
-                           (idle-string last-change))))
-    (format t " ~a" (time-string (utmp-entry-ut-tv-sec entry) iso-p))
-    (when (and (pinky-config-include-where-p config) (plusp (length host)))
-      (%print-where config host))
-    (terpri)))
+    (multiple-value-bind (machine display)
+        (if (and (pinky-config-include-where-p config) (plusp (length host)))
+            (split-host host (pinky-config-do-lookup-p config))
+            (values nil nil))
+      (format stream "~8a~@[ ~19a~] ~c~8a~@[ ~6a~] ~a~@[ ~a~]~@[:~a~]~%"
+              user
+              (when (pinky-config-include-fullname-p config)
+                (%short-fullname user))
+              mesg line
+              (when (pinky-config-include-idle-p config)
+                (if (zerop last-change)
+                    "?????"
+                    (idle-string last-change)))
+              (time-string (utmp-entry-ut-tv-sec entry) iso-p)
+              machine display))))
 
-(defun %cat-dotfile (header home file)
-  "If the file FILE of the directory HOME opens, print HEADER and the file."
-  ;; Names and contents are strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun %dotfile-external-format (stream)
+  "Choose the dotfile external format matching STREAM's output encoding."
+  (let* ((target (if (typep stream 'synonym-stream)
+                     (symbol-value (synonym-stream-symbol stream))
+                     stream))
+         (fmt (ignore-errors (stream-external-format target))))
+    (if (member (if (consp fmt) (car fmt) fmt) '(:latin-1 :iso-8859-1))
+        :latin-1
+        '(:utf-8 :replacement #\?))))
+
+(defun %cat-dotfile (header home file &optional (stream *standard-output*))
+  "If the file FILE of the directory HOME can be read, print HEADER and the file."
   (let ((path (concatenate 'string home "/" file)))
     (handler-case
         (with-open-file
             (in (sb-ext:parse-native-namestring path)
-                :external-format (list (name-external-format)
-                                       :replacement #\?))
-          (write-string header)
-          (let ((buffer (make-string 4096)))
-            (loop for n = (read-sequence buffer in)
-                  while (plusp n)
-                  do (write-string buffer *standard-output* :end n))))
+                :external-format (%dotfile-external-format stream))
+          (let* ((buffer (make-string 4096))
+                 (n (read-sequence buffer in)))
+            (write-string header stream)
+            (loop while (plusp n)
+                  do (write-string buffer stream :end n)
+                     (setf n (read-sequence buffer in)))))
       ;; As pinky, say nothing of a file that cannot be read.
       ((or file-error stream-error) () nil))))
 
-(defun print-long-entry (config name)
-  ;; Entries are formatted from strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun print-long-entry (config name &optional (stream *standard-output*))
   (let ((pw (lookup-pwnam name)))
-    (format t "Login name: ~28aIn real life: " name)
+    (format stream "Login name: ~28aIn real life: " name)
     (unless pw
-      (format t " ???~%")
+      (format stream " ???~%")
       (return-from print-long-entry nil))
-    (format t " ~a~%" (%gecos-fullname pw))
+    (format stream " ~a~%" (%gecos-fullname pw))
     (let ((dir (sb-posix:passwd-dir pw))
           (shell (sb-posix:passwd-shell pw)))
       (when (pinky-config-include-home-shell-p config)
-        (format t "Directory: ~29aShell:  ~a~%" dir shell))
+        (format stream "Directory: ~29aShell:  ~a~%" dir shell))
       (when (pinky-config-include-project-p config)
-        (%cat-dotfile "Project: " dir ".project"))
+        (%cat-dotfile "Project: " dir ".project" stream))
       (when (pinky-config-include-plan-p config)
-        (%cat-dotfile (format nil "Plan:~%") dir ".plan"))
-      (terpri))))
+        (%cat-dotfile #.(format nil "Plan:~%") dir ".plan" stream))
+      (terpri stream))))
 
 ;;; api.cl ends here

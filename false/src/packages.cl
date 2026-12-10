@@ -21,17 +21,12 @@
   (:use #:cl #:false.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:define-main
-   #:write-all
-   #:print-version-info)
-  (:import-from #:false.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
    #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:strerror)
+   #:define-main
+   #:diag-errno
+   #:print-version-info
+   #:system-octets
+   #:write-all)
   (:export
    #:+exit-failure+
    #:classify-args

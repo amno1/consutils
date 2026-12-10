@@ -20,23 +20,21 @@
   (:nicknames #:stty)
   (:use #:cl #:stty.api)
   (:import-from #:consutils.common
-   #:*help-header*
-   #:define-main
-   #:match-long-option-arg
-   #:print-version-info)
-  (:import-from #:stty.api
    #:cstr
    #:cstring
-   #:with-cstrings
    #:%close
    #:%dup2
+   #:*help-header*
    #:*invocation-name*
-   #:*program-name*
    #:clear-errno
+   #:define-main
    #:diag
    #:diag-errno
    #:errno
+   #:match-long-option-arg
    #:maybe-exit
+   #:print-version-info)
+  (:import-from #:consutils.util
    #:out-push-string
    #:quotef)
   (:export
@@ -44,6 +42,8 @@
    #:+tcsanow+
    #:+tcsadrain+
    #:+tcsaflush+
+   #:mode-info
+   #:control-info
    #:termios-buf
    #:make-termios-buf
    #:read-termios

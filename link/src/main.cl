@@ -25,6 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("link")
+  (%setlocale +lc-all+ "")
   (multiple-value-bind (operands terminal)
       (parse-cli-args (rest sb-ext:*posix-argv*))
     (with-help-and-version terminal

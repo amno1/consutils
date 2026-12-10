@@ -34,11 +34,13 @@
   "The MODE arguments of --output-error and the policy each one means.
    The default policy, with no --output-error, is :SIGPIPE.")
 
+(declaim (inline match-output-error))
 (defun match-output-error (string)
   "The policy that STRING (a MODE or an abbreviation of one) selects.
    Returns (VALUES POLICY NIL) or (VALUES NIL :INVALID/:AMBIGUOUS)."
   (argmatch string *output-errors*))
 
+(declaim (inline reportable-error-p))
 (defun reportable-error-p (errno policy)
   (declare (type errno errno))
   "fail_output's test: is a write failure with ERRNO to be reported?

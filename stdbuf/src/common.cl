@@ -26,6 +26,24 @@
 
 
 (defparameter *lib-name* "libstdbuf.so")
+(defparameter *build-bin-dir*
+  #.(let ((src (or *compile-file-truename* *load-truename*)))
+      (when src
+        (string-right-trim
+         "/"
+         (namestring
+          (merge-pathnames (make-pathname :directory '(:relative :up :up "bin"))
+                           (make-pathname :directory (pathname-directory src)
+                                          :name nil :type nil)))))))
+(defparameter *build-stdbuf-dir*
+  #.(let ((src (or *compile-file-truename* *load-truename*)))
+      (when src
+        (string-right-trim
+         "/"
+         (namestring
+          (merge-pathnames (make-pathname :directory '(:relative :up))
+                           (make-pathname :directory (pathname-directory src)
+                                          :name nil :type nil)))))))
 (defparameter *fallback-lib-dirs*
   '("/usr/lib/coreutils" "/usr/libexec/coreutils"))
 

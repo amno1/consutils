@@ -24,28 +24,18 @@
    #:%strcoll
    #:system-octets
    #:system-string
-   #:byte-string
-   #:cstring
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
    #:clear-errno
    #:quote-arg
-   #:%setlocale
    #:%free
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:write-string-fd
    #:diag
    #:diag-errno
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code
-   #:maybe-exit
-   #:+lc-all+)
+   #:maybe-exit)
   (:export
    #:expr-value
    #:make-int-value

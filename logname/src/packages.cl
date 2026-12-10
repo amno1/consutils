@@ -29,17 +29,15 @@
    #:quote-arg
    #:with-help-and-version
    #:system-octets
+   #:diag
    #:diag-errno
+   #:+exit-failure+
+   #:+lc-all+
+   #:%setlocale
    #:*out*
    #:out-byte
    #:out-octets
    #:flush-output-buffer)
-  (:import-from #:logname.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag)
   (:export
    #:login-name
    #:parse-cli-args

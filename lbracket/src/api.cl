@@ -431,7 +431,6 @@ integer."
         (return val)))
     (%advance st nil)))
 
-(declaim (inline %expr))
 (defun %expr (st)
   (when (>= (test-state-pos st) (test-state-argc st))
     (%beyond st))

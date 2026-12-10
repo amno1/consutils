@@ -1,6 +1,8 @@
 LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
 LISPFLAGS := --noinform --no-userinit --non-interactive
 
+.PHONY: all clean
+
 all: ../bin/link
 
 ../bin/link: link.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
@@ -12,4 +14,4 @@ all: ../bin/link
 		--eval '(asdf:make "link")'
 
 clean:
-	rm -f ../bin/link src/*.fasl
+	rm -f ../bin/link

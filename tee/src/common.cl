@@ -25,20 +25,10 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline make-buffer))
-(defun make-buffer (size)
-  (alloc-pages size))
-
-(declaim (inline free-buffer))
-(defun free-buffer (sap)
-  (%free sap))
-
 (defun isapipe (fd)
   ;; Buffers and poll structures are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((st (handler-case (sb-posix:fstat fd) (error () nil))))
-    (and st (sb-posix:s-isfifo (sb-posix:stat-mode st)))))
-
+  (mode-type-p (fd-mode fd) +s-ififo+))
 
 ;;; poll(2): iopoll.c
 
@@ -94,9 +84,9 @@
   "False for a regular file or block device, which are always ready."
   ;; Buffers and poll structures are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((st (handler-case (sb-posix:fstat fd) (error () nil))))
-    (not (and st (or (sb-posix:s-isreg (sb-posix:stat-mode st))
-                     (sb-posix:s-isblk (sb-posix:stat-mode st)))))))
+  (let ((mode (fd-mode fd)))
+    (not (or (mode-type-p mode +s-ifreg+)
+             (mode-type-p mode +s-ifblk+)))))
 
 (defun wait-writable (fd)
   "After EAGAIN: wait until FD can be written.  True if it can."

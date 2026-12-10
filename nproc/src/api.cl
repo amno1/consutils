@@ -28,18 +28,28 @@
 
 (in-package :nproc.api)
 
-(declaim (optimize (speed 3) (safety 1)))
+(declaim (inline skip-ascii-whitespace))
+(defun skip-ascii-whitespace (string &optional (start 0))
+  "Return the index of the first non-whitespace ASCII char in STRING from
+START, or (LENGTH STRING)."
+  (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+                       string :start start)
+      (length string)))
 
-(declaim (inline clamp-ulong))
-
-(defun clamp-ulong (n)
-  "Return N brought into the range of an unsigned long."
-  (declare (type integer n))
-  ;; The integer is of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((minusp n) 0)
-        ((typep n '(unsigned-byte 64)) n)
-        (t +ulong-max+)))
+(defun parse-clamped-ulong (string &optional (start 0) (end (length string)))
+  "Parse unsigned decimal digits in STRING[START..END), clamping at +ULONG-MAX+
+without allocating overflowing bignums."
+  (loop with value = 0
+        for i of-type fixnum from start below end
+        for c = (char string i)
+        while (decimal-digit-char-p c :ascii)
+        do (let ((digit (- (char-code c) #.(char-code #\0))))
+             (when (or (> value #.(floor +ulong-max+ 10))
+                       (and (= value #.(floor +ulong-max+ 10))
+                            (> digit #.(mod +ulong-max+ 10))))
+               (return +ulong-max+))
+             (setf value (+ (* value 10) digit)))
+        finally (return value)))
 
 (declaim
  (ftype (function ((or null string)) (values (unsigned-byte 64) &optional))
@@ -48,30 +58,18 @@
   "parse_omp_threads: a positive decimal number, with optional white
    space around it, or the first number of a comma separated list; 0 if
    STRING is NIL or anything else."
-  ;; The result can be any unsigned long, so it is boxed on return.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (null string)
       0
       (with-cstrings (string)
         (let* ((n (length string))
-               (i (or (position-if-not
-                       (lambda (c) (whitespace-char-p c :ascii))
-                       string)
-                      n)))
-          (declare (type fixnum n i))
+               (i (skip-ascii-whitespace string)))
           (if (and (< i n) (decimal-digit-char-p (char string i) :ascii))
-              (let*
-                  ((end (or (position-if-not
-                             (lambda (c) (decimal-digit-char-p c :ascii))
-                             string :start i)
-                            n))
-                   (value
-                    (clamp-ulong (parse-integer string :start i :end end)))
-                   (rest (or (position-if-not
-                              (lambda (c) (whitespace-char-p c :ascii))
-                              string :start end)
-                             n)))
-                (declare (type fixnum end rest))
+              (let* ((end (or (position-if-not
+                               (lambda (c) (decimal-digit-char-p c :ascii))
+                               string :start i)
+                              n))
+                     (value (parse-clamped-ulong string i end))
+                     (rest (skip-ascii-whitespace string end)))
                 (cond ((= rest n) value)
                       ((char= (char string rest) #\,) value)
                       (t 0)))
@@ -83,8 +81,6 @@
 Returns the number of CPUs in it, or NIL and the errno."
   (declare (type sb-sys:system-area-pointer mask)
            (type (integer 8 1048576) size))
-  ;; The count and errno are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (dotimes (i (floor size 8))
     (setf (sb-sys:sap-ref-64 mask (* 8 i)) 0))
   (if (zerop (%sched-getaffinity 0 size mask))
@@ -96,8 +92,6 @@ Returns the number of CPUs in it, or NIL and the errno."
 
 (defun %large-affinity-count ()
   "AFFINITY-COUNT where the mask takes more than 128 bytes."
-  ;; The mask is passed as a raw pointer.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop for size of-type (integer 256 2097152) = 256 then (* 2 size)
         while (<= size 1048576)
         do (let ((mask (make-array (floor size 8)
@@ -114,8 +108,6 @@ Returns the number of CPUs in it, or NIL and the errno."
 
 (defun affinity-count ()
   "The number of CPUs in the affinity mask of the process, or 0."
-  ;; The mask is passed as a raw pointer.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-alien:with-alien ((mask (array (sb-alien:unsigned 64) 16)))
     (multiple-value-bind (count err)
         (%mask-count (sb-alien:alien-sap mask) 128)
@@ -135,8 +127,6 @@ Returns the number of CPUs in it, or NIL and the errno."
 (declaim
  (ftype (function () (values (or null cstring) &optional)) %cgroup2-mount))
 (defun %cgroup2-mount ()
-  ;; The lines are strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (values
     (if (probe-file "/sys/fs/cgroup/cgroup.controllers")
         "/sys/fs/cgroup"
@@ -166,8 +156,6 @@ Returns the number of CPUs in it, or NIL and the errno."
 (defun %parse-quota (line)
   "Return the quota and the period that LINE of cpu.max gives, or NIL."
   (declare (type string line))
-  ;; The numbers are of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (flet ((blank-p (c) (char= c #\Space)))
     (let* ((q-start (position-if-not #'blank-p line))
            (q-end (and q-start (position-if #'blank-p line :start q-start)))
@@ -188,9 +176,8 @@ Returns the number of CPUs in it, or NIL and the errno."
 (defun %quota-at (directory)
   "Return the CPUs, as a ratio, that the cpu.max of DIRECTORY allows, or NIL."
   (declare (type string directory))
-  ;; The ratio is of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((line (%read-file-line (concatenate 'string directory "/cpu.max"))))
+  (let* ((prefix (if (string= directory "/") "" directory))
+         (line (%read-file-line (concatenate 'string prefix "/cpu.max"))))
     ;; "max" does not parse as a number.
     (when line
       (multiple-value-bind (quota period) (%parse-quota line)
@@ -200,8 +187,6 @@ Returns the number of CPUs in it, or NIL and the errno."
 (defun %parent-cgroup (cgroup)
   "Return the cgroup above CGROUP, or NIL if it is the top one."
   (declare (type string cgroup))
-  ;; The positions are of a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((slash (position #\/ cgroup :from-end t)))
     (cond ((null slash) nil)
           ((and (zerop slash) (> (length cgroup) 1)) "/")
@@ -211,15 +196,16 @@ Returns the number of CPUs in it, or NIL and the errno."
 (defun cgroup-cpu-quota ()
   "The lowest CPU quota (as a number of CPUs, at least 1) along the cgroup
 v2 hierarchy of this process, or NIL if there is none."
-  ;; The quotas are ratios of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((cgroup (%own-cgroup))
          (mount (and cgroup (%cgroup2-mount)))
          (quota nil))
     (when mount
       (loop for group = cgroup then (%parent-cgroup group)
             while group
-            do (let ((cpus (%quota-at (concatenate 'string mount group))))
+            do (let* ((dir (cond ((string= group "/") mount)
+                                 ((string= mount "/") group)
+                                 (t (concatenate 'string mount group))))
+                      (cpus (%quota-at dir)))
                  (when (and cpus (or (null quota) (< cpus quota)))
                    (setf quota (max 1 (min most-positive-fixnum
                                            (floor (+ cpus 1/2)))))))
@@ -243,7 +229,7 @@ v2 hierarchy of this process, or NIL if there is none."
            n
            (online-processors))))
     (:all
-     (let ((n (the fixnum (%sysconf +sc-nprocessors-conf+))))
+     (let ((n (%sysconf +sc-nprocessors-conf+)))
        (when (or (= n 1) (= n 2))
          (setf n (max n (affinity-count))))
        (if (> n 0) n 1)))))
@@ -255,8 +241,6 @@ v2 hierarchy of this process, or NIL if there is none."
   "QUERY is :ALL, :CURRENT or :CURRENT-OVERRIDABLE."
   (let ((limit +ulong-max+))
     (declare (type (unsigned-byte 64) limit))
-    ;; An unsigned long is not always a fixnum.
-    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
     (when (eq query :current-overridable)
       (let ((threads
              (parse-omp-threads (funcall environment "OMP_NUM_THREADS")))

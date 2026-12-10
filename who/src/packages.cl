@@ -23,7 +23,6 @@
    #:*help-header*
    #:define-main
    #:*invocation-name*
-   #:usage-fail
    #:program-usage-failure
    #:quote-arg
    #:usage-failure
@@ -31,11 +30,6 @@
    #:print-version-info
    #:with-help-and-version)
   (:import-from #:who.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:apply-who-option
-   #:finish-who-config
    #:who-config-my-line-only)
   (:export
    #:utmp-entry
@@ -57,8 +51,6 @@
    #:extract-trimmed-name
    #:is-tty-writable-p
    #:hard-locale-time-p
-   #:quote-auto
-   #:needs-shell-quote-p
    #:print-line
    #:print-user
    #:print-boottime

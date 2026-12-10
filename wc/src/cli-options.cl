@@ -73,9 +73,7 @@
 
 (defun %regular-stat-p (st)
   "Return true if the stat structure ST, which may be NIL, is of a file."
-  (and st
-       (= (logand (the (unsigned-byte 32) (sb-posix:stat-mode st)) #o170000)
-          #o100000)))
+  (and st (mode-type-p (file-status-mode st) +s-ifreg+)))
 
 (defun %files0-stream (from-file)
   "Open FROM-FILE, - being standard input, to read names from.
@@ -93,7 +91,7 @@ not a regular file."
                    from-file why)
            (sb-ext:exit :code 1 :abort t)))
     (if (string= from-file "-")
-        (let ((st (ignore-errors (sb-posix:fstat 0))))
+        (let ((st (fd-status 0)))
           (values (bytes-from 0) nil (not (%regular-stat-p st))))
         (handler-case
             (let ((fd (sb-posix:open from-file sb-posix:o-rdonly)))

@@ -18,8 +18,6 @@
 
 (in-package #:cl-user)
 
-;; SB-SIMD-AVX512* are not :USEd, only given local nicknames, for the
-;; same reason as in wordcount: their exports clash with the AVX2 ones.
 (defpackage #:basenc.cli
   (:use #:cl #:basenc.api)
   (:import-from #:character-classes
@@ -30,23 +28,21 @@
    #:*invocation-name*
    #:diag
    #:cstring
-   #:cstr
    #:with-cstrings
-   #:usage-fail
+   #:+lc-all+
+   #:%setlocale
    #:program-usage-failure
    #:usage-failure
    #:with-cli-args
    #:quote-arg
    #:print-version-info)
-  (:import-from #:basenc.api
-   #:encode-base64-generic
-   #:+base64-alphabet-bytes+
-   #:+base64url-alphabet-bytes+
-   #:*simd-decode*)
   (:export
    ;; Re-exported from basenc.api
    #:encode-base64 #:encode-base64url #:encode-base64-into
-   #:encode-base64-sap #:encode-base64-lines-sap #:wrap-lines-sap
+   #:encode-base64-sap #:encode-base64-lines-sap
+   #:encode-base32-sap #:encode-base32-lines-sap
+   #:encode-base16-sap #:encode-base2-sap #:encode-z85-sap
+   #:wrap-lines-sap
    #:resolve-implementation
    #:encode-base32 #:encode-base32hex
    #:encode-base16

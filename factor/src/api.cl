@@ -53,7 +53,9 @@
 (defparameter *small-primes* #.(%build-small-primes +small-prime-limit+)
   "Odd and even primes up to +SMALL-PRIME-LIMIT+.")
 
-(declaim (type simple-vector *mr-deterministic-bases*))
+(declaim (type simple-vector *mr-32-bases* *mr-64-bases* *mr-deterministic-bases*))
+(defparameter *mr-32-bases* #(2 7 61))
+(defparameter *mr-64-bases* #(2 325 9375 28178 450775 9780504 1795265022))
 (defparameter *mr-deterministic-bases*
   #(2 3 5 7 11 13 17 19 23 29 31 37))
 
@@ -92,26 +94,77 @@ Returns non-negative integer on success, or NIL if invalid."
   "Format N and sorted ((prime . exp) ...) alist in GNU factor output format."
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-output-to-string (out)
-    (write n :stream out :base 10)
-    (write-char #\: out)
-    (dolist (pair factors)
-      (let ((p (car pair))
-            (e (cdr pair)))
-        (cond
-          (exponents-p
-           (write-char #\Space out)
-           (write p :stream out :base 10)
-           (when (> e 1)
-             (write-char #\^ out)
-             (write e :stream out :base 10)))
-          (t
-           (dotimes (k e)
+  (let ((*print-radix* nil))
+    (with-output-to-string (out)
+      (write n :stream out :base 10)
+      (write-char #\: out)
+      (dolist (pair factors)
+        (let ((p (car pair))
+              (e (cdr pair)))
+          (cond
+            (exponents-p
              (write-char #\Space out)
-             (write p :stream out :base 10))))))))
+             (write p :stream out :base 10)
+             (when (> e 1)
+               (write-char #\^ out)
+               (write e :stream out :base 10)))
+            (t
+             (dotimes (k e)
+               (write-char #\Space out)
+               (write p :stream out :base 10)))))))))
 
 
 ;;; Primality testing: deterministic Miller-Rabin + Selfridge strong Lucas
+
+(declaim (inline %mulmod))
+(defun %mulmod (a b n)
+  "Return A times B modulo N, for A and B below N, without consing."
+  (declare (type (unsigned-byte 64) a b n))
+  ;; Words out of the full range are boxed where this is not inlined.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (high low) (sb-bignum:%multiply a b)
+    (nth-value 1 (sb-bignum:%bigfloor high low n))))
+
+(defun %mod-expt-word (base exp mod)
+  "Compute (mod (expt BASE EXP) MOD) without consing for 64-bit MOD."
+  (declare (type (unsigned-byte 64) base exp mod))
+  ;; 64-bit results are boxed at non-inlined boundaries.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (= mod 1)
+    (return-from %mod-expt-word 0))
+  (let ((res 1)
+        (b (mod base mod))
+        (e exp))
+    (declare (type (unsigned-byte 64) res b e))
+    (loop while (plusp e)
+          do (when (oddp e)
+               (setf res (%mulmod res b mod)))
+             (setf e (ash e -1))
+             (when (plusp e)
+               (setf b (%mulmod b b mod))))
+    res))
+
+(defun %mr-witness-word-p (n d s a)
+  "Return T if A witnesses that 64-bit odd N is composite."
+  (declare (type (unsigned-byte 64) n d a)
+           (type (integer 1 64) s))
+  ;; 64-bit arithmetic.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((base (mod a n)))
+    (declare (type (unsigned-byte 64) base))
+    (when (zerop base)
+      (return-from %mr-witness-word-p nil))
+    (let ((x (%mod-expt-word base d n))
+          (n-1 (1- n)))
+      (declare (type (unsigned-byte 64) x n-1))
+      (when (or (= x 1) (= x n-1))
+        (return-from %mr-witness-word-p nil))
+      (dotimes (r (1- s) t)
+        (setf x (%mulmod x x n))
+        (when (= x n-1)
+          (return-from %mr-witness-word-p nil))
+        (when (= x 1)
+          (return-from %mr-witness-word-p t))))))
 
 (defun %mod-expt (base exp mod)
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
@@ -131,6 +184,8 @@ Returns non-negative integer on success, or NIL if invalid."
   "Return T if A witnesses that N is composite."
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (zerop (mod a n))
+    (return-from %mr-witness-p nil))
   (let ((x (%mod-expt a d n)))
     (when (or (= x 1) (= x (1- n)))
       (return-from %mr-witness-p nil))
@@ -235,7 +290,7 @@ found."
                   thereis (zerop v)))))))
 
 (defun prime-p (n)
-  "Return T if N is prime (deterministic for N < 2^81, Baillie-PSW + MR above)."
+  "Return T if N is prime (deterministic for N < 2^81, Baillie-PSW above)."
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (< n 2)
@@ -243,15 +298,22 @@ found."
   (loop for p across *mr-deterministic-bases*
         do (when (= n p) (return-from prime-p t))
            (when (zerop (mod n p)) (return-from prime-p nil)))
-  (when (< n (* 37 37))
+  (when (< n #.(* 37 37))
     (return-from prime-p t))
   (multiple-value-bind (d s) (%split-pow2 (1- n))
-    (loop for a across *mr-deterministic-bases*
-          when (%mr-witness-p n d s a)
-            do (return-from prime-p nil)))
-  (when (< n +mr-12-bound+)
-    (return-from prime-p t))
-  (%strong-lucas-p n))
+    (cond
+      ((< n #.(ash 1 32))
+       (loop for a across *mr-32-bases*
+             never (%mr-witness-word-p n d s a)))
+      ((< n #.(ash 1 64))
+       (loop for a across *mr-64-bases*
+             never (%mr-witness-word-p n d s a)))
+      ((< n +mr-12-bound+)
+       (loop for a across *mr-deterministic-bases*
+             never (%mr-witness-p n d s a)))
+      (t
+       (and (not (%mr-witness-p n d s 2))
+            (%strong-lucas-p n))))))
 
 
 ;;; Factorization: trial division + Pollard-Brent rho
@@ -299,31 +361,24 @@ found."
          (when (> g 1)
            (return (and (< g ,n) g)))))))
 
-(declaim (inline %mulmod))
-(defun %mulmod (a b n)
-  "Return A times B modulo N, for A and B below N, without consing."
-  (declare (type (unsigned-byte 64) a b n))
-  ;; Words out of the full range are boxed where this is not inlined.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (high low) (sb-bignum:%multiply a b)
-    (nth-value 1 (sb-bignum:%bigfloor high low n))))
-
 (defun %pb-try-word (n c)
   "%PB-TRY-C where N fits in a word."
   (declare (type (unsigned-byte 64) n c))
   ;; The factor is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (flet ((next (y)
-           (declare (type (unsigned-byte 64) y))
-           (let ((square (%mulmod y y n)))
-             (if (>= square (- n c))
-                 (- square (- n c))
-                 (+ square c))))
-         (times-difference (q x y)
-           (declare (type (unsigned-byte 64) q x y))
-           (%mulmod q (if (> x y) (- x y) (- y x)) n)))
-    (declare (inline next times-difference))
-    (%brent-attempt n (unsigned-byte 64) next times-difference)))
+  (let ((c (mod c n)))
+    (declare (type (unsigned-byte 64) c))
+    (flet ((next (y)
+             (declare (type (unsigned-byte 64) y))
+             (let ((square (%mulmod y y n)))
+               (if (>= square (- n c))
+                   (- square (- n c))
+                   (+ square c))))
+           (times-difference (q x y)
+             (declare (type (unsigned-byte 64) q x y))
+             (%mulmod q (if (> x y) (- x y) (- y x)) n)))
+      (declare (inline next times-difference))
+      (%brent-attempt n (unsigned-byte 64) next times-difference))))
 
 (defun %pb-try-big (n c)
   "%PB-TRY-C for a number of any size."
@@ -359,7 +414,40 @@ found."
     ((prime-p n) (%insert-factor acc n 1))
     (t
      (let ((d (%pollard-brent n)))
-       (%factor-composite (/ n d) (%factor-composite d acc))))))
+       (multiple-value-bind (q r) (truncate n d)
+         (declare (ignore r))
+         (if (= d q)
+             (dolist (pair (%factor-composite d nil) acc)
+               (setf acc (%insert-factor acc (car pair) (* 2 (cdr pair)))))
+             (%factor-composite q (%factor-composite d acc))))))))
+
+(defun %trial-divide-word (n start-idx acc)
+  "Divide odd 64-bit N by primes from START-IDX onward; return (VALUES N ACC)."
+  (declare (type (unsigned-byte 64) n)
+           (type fixnum start-idx)
+           (type list acc))
+  ;; Final boxed N and list consing are expected.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((primes *small-primes*)
+        (count (length *small-primes*)))
+    (declare (type (simple-array (unsigned-byte 16) (*)) primes)
+             (type fixnum count))
+    (loop for idx of-type fixnum from start-idx below count
+          for p of-type (unsigned-byte 16) = (aref primes idx)
+          for p2 of-type fixnum = (* p p)
+          while (<= p2 n)
+          do (multiple-value-bind (q r) (truncate n p)
+               (when (zerop r)
+                 (let ((e 1))
+                   (declare (type fixnum e))
+                   (setf n q)
+                   (loop
+                     (multiple-value-bind (q2 r2) (truncate n p)
+                       (unless (zerop r2) (return))
+                       (setf n q2)
+                       (incf e)))
+                   (push (cons p e) acc)))))
+    (values n acc)))
 
 (defun factorize (n)
   "Return sorted ascending alist ((prime . exp) ...) of prime
@@ -369,22 +457,36 @@ factors of N >= 0."
   (when (< n 2)
     (return-from factorize nil))
   (let ((acc nil))
-    ;; The small primes come in order, so each goes at the front.
-    (loop for p across *small-primes*
-          for e = 0
-          while (<= (* p p) n)
-          when (zerop (mod n p)) do
-            (loop
-              (multiple-value-bind (q r) (truncate n p)
-                (unless (zerop r) (return))
-                (setf n q)
-                (incf e)))
-            (push (cons p e) acc))
-    (setf acc (nreverse acc))
+    (when (evenp n)
+      (multiple-value-bind (odd tz) (%split-pow2 n)
+        (setf n odd)
+        (push (cons 2 tz) acc)))
+    (if (typep n '(unsigned-byte 64))
+        (multiple-value-setq (n acc) (%trial-divide-word n 1 acc))
+        (let ((primes *small-primes*)
+              (count (length *small-primes*)))
+          (loop for idx of-type fixnum from 1 below count
+                for p of-type (unsigned-byte 16) = (aref primes idx)
+                while (<= (* p p) n)
+                do (multiple-value-bind (q r) (truncate n p)
+                     (when (zerop r)
+                       (let ((e 1))
+                         (declare (type fixnum e))
+                         (setf n q)
+                         (loop
+                           (multiple-value-bind (q2 r2) (truncate n p)
+                             (unless (zerop r2) (return))
+                             (setf n q2)
+                             (incf e)))
+                         (push (cons p e) acc)
+                         (when (typep n '(unsigned-byte 64))
+                           (multiple-value-setq (n acc)
+                             (%trial-divide-word n (1+ idx) acc))
+                           (return))))))))
     (cond
-      ((<= n 1) acc)
-      ((< n (* +small-prime-limit+ +small-prime-limit+))
-       (%insert-factor acc n 1))
-      (t (%factor-composite n acc)))))
+      ((<= n 1) (nreverse acc))
+      ((< n #.(* +small-prime-limit+ +small-prime-limit+))
+       (nreverse (cons (cons n 1) acc)))
+      (t (%factor-composite n (nreverse acc))))))
 
 ;;; api.cl ends here

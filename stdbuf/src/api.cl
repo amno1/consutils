@@ -171,7 +171,8 @@ STRING without its leading blanks."
                 (t (parse-size text)))
         (values mode problem text)))))
 
-(defun %accessible-p (path mode)
+(declaim (inline %accessiblep))
+(defun %accessiblep (path mode)
   "True when access(2) grants MODE on PATH."
   (handler-case (progn (sb-posix:access path mode) t)
     (sb-posix:syscall-error () nil)))
@@ -192,16 +193,19 @@ STRING without its leading blanks."
           (let ((candidate (format nil "~a/~a"
                                    (if (string= dir "") "." dir)
                                    invocation-name)))
-            (when (%accessible-p candidate sb-posix:x-ok)
+            (when (%accessiblep candidate sb-posix:x-ok)
               (return-from find-program-path (dir-name candidate)))))))
     (first *fallback-lib-dirs*)))
 
 (defun locate-libstdbuf (program-path)
-  "Return full path to libstdbuf.so or NIL if not found."
-  (dolist (dir (cons program-path *fallback-lib-dirs*))
+  "Return full path to libstdbuf.so or NIL if not found.
+Checks PROGRAM-PATH, the ASDF-derived build/stdbuf directories
+\(*BUILD-BIN-DIR* and *BUILD-STDBUF-DIR*), and *FALLBACK-LIB-DIRS*."
+  (dolist (dir (list* program-path *build-bin-dir* *build-stdbuf-dir*
+                      *fallback-lib-dirs*))
     (when (and dir (plusp (length (the string dir))))
       (let ((candidate (format nil "~a/~a" dir *lib-name*)))
-        (when (%accessible-p candidate sb-posix:f-ok)
+        (when (%accessiblep candidate sb-posix:f-ok)
           (return-from locate-libstdbuf candidate)))))
   nil)
 
@@ -236,5 +240,120 @@ Return NIL or (values errno kv)."
       (sb-posix:syscall-error (e)
         (values (sb-posix:syscall-errno e)
                 (format nil "LD_PRELOAD=~a" new-val))))))
+
+(defun %normalize-stdbuf-mode (stream value)
+  "Normalize VALUE for STREAM (:INPUT/:OUTPUT/:ERROR) or report invalid mode."
+  (cond
+    ((null value) nil)
+    ((eq value :L)
+     (when (eq stream :input)
+       (diag "line buffering is meaningless for stdin")
+       (return-from %normalize-stdbuf-mode (values nil nil)))
+     (values :L t))
+    ((integerp value)
+     (if (>= value 0)
+         (values value t)
+         (progn
+           (diag "invalid mode ~s for ~(~a~)" value stream)
+           (values nil nil))))
+    (t
+     (multiple-value-bind (mode problem)
+         (parse-mode stream (princ-to-string value))
+       (cond
+         (problem
+          (diag "~a for ~(~a~): ~a"
+                (case problem
+                  (:line-buffered-input "line buffering is meaningless")
+                  (:overflow "size too large")
+                  (t "invalid mode"))
+                stream (quote-arg (princ-to-string value)))
+          (values nil nil))
+         (t (values mode t)))))))
+
+(defun %build-stdbuf-env (base-env modes libstdbuf-path)
+  "Return child ENVP octet list setting _STDBUF_* and LD_PRELOAD from BASE-ENV."
+  (let ((env (or base-env (read-environ-octets))))
+    (loop for var in '("_STDBUF_I" "_STDBUF_O" "_STDBUF_E")
+          for mode in modes
+          when mode
+            do (let ((val (if (eq mode :L) "L" (format nil "~d" mode))))
+                 (setf env (envp-set env var val))))
+    (let* ((old (envp-get env "LD_PRELOAD"))
+           (lib-oct (string-bytes libstdbuf-path))
+           (new-val (if (and old (plusp (length old)))
+                        (let ((buf (make-array (+ (length old) 1 (length lib-oct))
+                                               :element-type '(unsigned-byte 8))))
+                          (replace buf old)
+                          (setf (aref buf (length old)) #.(char-code #\:))
+                          (replace buf lib-oct :start1 (1+ (length old)))
+                          buf)
+                        lib-oct)))
+      (envp-set env "LD_PRELOAD" new-val))))
+
+(defun spawn-stdbuf (command &key input output error program-path
+                                  lib-path environment (wait nil))
+  "Spawn COMMAND cleanly in a child process with _STDBUF_{I,O,E} and LD_PRELOAD
+configured in the child envp, without mutating the current Lisp process's
+environment.
+
+When WAIT is NIL (default), returns (VALUES PID 0 NIL) on spawn success or
+\(VALUES NIL EXIT-CODE ERRNO) on failure.
+When WAIT is T, waits for the child and returns (VALUES STATUS 0 NIL) or
+\(VALUES NIL EXIT-CODE ERRNO)."
+  (assert (consp command) (command)
+          "COMMAND must be a non-empty list of strings or octet vectors, got ~S"
+          command)
+  (multiple-value-bind (in-m in-ok) (%normalize-stdbuf-mode :input input)
+    (when (and input (not in-ok))
+      (return-from spawn-stdbuf (values nil +exit-canceled+ nil)))
+    (multiple-value-bind (out-m out-ok) (%normalize-stdbuf-mode :output output)
+      (when (and output (not out-ok))
+        (return-from spawn-stdbuf (values nil +exit-canceled+ nil)))
+      (multiple-value-bind (err-m err-ok) (%normalize-stdbuf-mode :error error)
+        (when (and error (not err-ok))
+          (return-from spawn-stdbuf (values nil +exit-canceled+ nil)))
+        (let ((modes (list in-m out-m err-m)))
+          (unless (some #'identity modes)
+            (diag "you must specify a buffering mode option")
+            (return-from spawn-stdbuf (values nil +exit-canceled+ nil)))
+          (let ((so-path (or lib-path
+                             (locate-libstdbuf
+                              (or program-path
+                                  (find-program-path "stdbuf"))))))
+            (unless so-path
+              (diag "failed to find ~a" (quote-arg *lib-name*))
+              (return-from spawn-stdbuf (values nil +exit-canceled+ nil)))
+            (let ((child-env (%build-stdbuf-env environment modes so-path)))
+              (multiple-value-bind (pid stage serr warnings)
+                  (spawn-process command :environment child-env :wait nil)
+                (declare (ignore warnings))
+                (cond
+                  ((null pid)
+                   (if (eq stage :execve)
+                       (progn
+                         (diag-errno serr "failed to run command ~a"
+                                     (quote-arg (first command)))
+                         (values nil
+                                 (if (eql serr sb-posix:enoent)
+                                     +exit-enoent+
+                                     +exit-cannot-invoke+)
+                                 serr))
+                       (progn
+                         (diag-errno serr "cannot spawn ~a"
+                                     (quote-arg (first command)))
+                         (values nil +exit-canceled+ serr))))
+                  (wait
+                   (multiple-value-bind (status sig werr) (wait-process pid)
+                     (let ((exit (or status (and sig (+ 128 sig)))))
+                       (if (and exit (null werr))
+                           (values exit 0 nil)
+                           (progn
+                             (if (eq sig :already-reaped)
+                                 (diag "child ~d already reaped" pid)
+                                 (diag-errno werr "cannot wait for ~a"
+                                             (quote-arg (first command))))
+                             (values nil +exit-canceled+ werr))))))
+                  (t
+                   (values pid 0 nil)))))))))))
 
 ;;; api.cl ends here

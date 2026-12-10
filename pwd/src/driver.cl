@@ -1,4 +1,4 @@
-;;; pwd-driver.cl
+;;; driver.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,48 +16,23 @@
 
 ;;; Commentary:
 
-;;; Output layer. RUN prints the path (or an error diagnostic) and returns
-;;; the exit status so library callers can inspect it without sb-ext:exit.
+;;; Execution driver for pwd.
 
 ;;; Code:
 
-(in-package :pwd.api)
+(in-package :pwd)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-(defun run
-    (&key logical (stream *standard-output*) (error-stream *error-output*))
-  "Print the current directory to STREAM using physical or logical mode.
-   Return 0 on success, 1 on failure."
+(defun run (config)
+  "Print the current working directory according to CONFIG; return the exit
+status."
+  (when (pwd-config-extra-args config)
+    (diag "ignoring non-option arguments"))
   (handler-case
-      (let ((path (current-directory :logical logical)))
-        (write-line path stream)
-        (finish-output stream)
-        0)
+      (write-names
+       (format nil "~a~%" (current-directory
+                           :logical (pwd-config-logical config))))
     (error (e)
-      (format error-stream "pwd: ~a~%" e)
-      (ignore-errors (finish-output error-stream))
-      1)))
+      (diag "~a" e)
+      +exit-failure+)))
 
-(defun print-help (&optional (stream *standard-output*))
-  (format stream "Usage: ~a [OPTION]...~%" "pwd")
-  (format stream "Print the full filename of the current working directory.~%~%~
-                  Mandatory arguments to long options are mandatory for short ~
-                  options too.~%~
-                    -L, --logical     use PWD from environment, even if it ~
-                  contains symlinks~%~
-                    -P, --physical    resolve all symlinks~%~
-                        --help        display this help and exit~%~
-                        --version     output version information and exit~%~%~
-                  If no option is specified, -P is assumed.~%~%~
-                  NOTE: your shell may have its own version of pwd, which ~
-                  usually supersedes~%~
-                  the version described here.  Please refer to your shell's ~
-                  documentation~%~
-                  for details about the options it supports.
-~%~?" *help-header* '("pwd")))
-
-(defun print-version (&optional (stream *standard-output*))
-  (print-version-info "pwd" "Jim Meyering" stream))
-
-;;; pwd-driver.cl ends here
+;;; driver.cl ends here

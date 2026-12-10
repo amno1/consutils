@@ -21,21 +21,20 @@
   (:import-from #:character-classes
    #:alphabetic-char-p
    #:decimal-digit-char-p
+   #:hex-digit-char-p
    #:whitespace-char-p
    #:word-char-p)
   (:import-from #:consutils.common
    #:read-all-fd
    #:signal-number
    #:sig-to-str
-   #:%read
    #:cstring
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
-   #:utf8-locale-p
-   #:to-octets
    #:byte-string
+   #:name-external-format
+   #:%c-environ
    #:*quoting-styles*
    #:match-quoting-style
    #:format-entry
@@ -45,19 +44,15 @@
    #:quotef-arg
    #:c-escape-byte
    #:with-c-argv
+   #:spawn-process
+   #:+spawn-reset-signals+
    #:%execvp
    #:%sigemptyset
-   #:%sigfillset
    #:%sigaddset
    #:%sigdelset
    #:%sigismember
    #:%sigprocmask
    #:%sigaction
-   #:%isatty
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:string-bytes
    #:diag
    #:diag-errno
    #:*exit-on-error*
@@ -81,6 +76,8 @@
    #:reset-signal-handlers
    #:apply-signal-mask
    #:list-signal-handling
+   #:env-signals->masks
+   #:spawn-env
    #:read-env0-file
    #:env-vector-unset
    #:env-vector-set

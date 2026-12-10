@@ -31,6 +31,11 @@
    #:clear-errno
    #:quote-arg
    #:exec-command
+   #:read-environ-octets
+   #:envp-get
+   #:envp-set
+   #:spawn-process
+   #:wait-process
    #:%getenv
    #:%write
    #:write-all
@@ -53,6 +58,7 @@
    #:locate-libstdbuf
    #:set-libstdbuf-options
    #:set-ld-preload
-   #:exec-command))
+   #:exec-command
+   #:spawn-stdbuf))
 
 ;;; packages-api.cl ends here

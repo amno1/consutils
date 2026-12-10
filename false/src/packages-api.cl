@@ -19,13 +19,7 @@
 (defpackage #:false.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
    #:cstr
-   #:with-cstrings
-   #:strerror
-   #:*program-name*
-   #:diag
    #:+exit-failure+)
   (:export
    #:+exit-failure+

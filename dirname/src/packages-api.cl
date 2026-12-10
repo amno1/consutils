@@ -19,13 +19,8 @@
 (defpackage #:dirname.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
    #:needs-shell-quote-p
    #:shell-quote
-   #:path-separator-p
    #:dir-name
    #:dir-len
    #:last-component-start)

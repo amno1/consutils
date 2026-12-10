@@ -19,11 +19,7 @@
 (defpackage #:runcon.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
    #:sap-byte-string
    #:clear-errno
    #:quote-arg
@@ -35,6 +31,8 @@
    #:exit-error
    #:exit-error-code
    #:maybe-exit
+   #:spawn-process
+   #:+spawn-reset-signals+
    #:+exit-canceled+
    #:+exit-cannot-invoke+
    #:+exit-enoent+
@@ -51,7 +49,9 @@
    #:selinux-enabled-p
    #:get-current-context
    #:exec-command
+   #:compute-selinux-context
    #:apply-selinux-context
+   #:spawn-runcon
    #:*exit-on-error*
    #:exit-error
    #:exit-error-code))

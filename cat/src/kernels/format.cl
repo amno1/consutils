@@ -52,6 +52,11 @@
 ;;; less than this much room is left.
 (defconstant +out-headroom+ 4096)
 
+(defconstant +flag-number+ 1)
+(defconstant +flag-numbering-blanks+ 2)
+(defconstant +flag-ends+ 4)
+(defconstant +flag-squeeze+ 8)
+
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (fmt (:copier copy-fmt-struct)
                   (:constructor make-fmt-struct))
@@ -147,7 +152,7 @@ release what FMT holds."
            fmt)
       (unless done (free-fmt fmt)))))
 
-(defun make-fmt (config &key (implementation :generic) (out-cap (* 256 1024)))
+(defun make-fmt (config &key (implementation :generic) (out-cap (* 512 1024)))
   "Build the formatting state for CONFIG, with an output buffer of
    OUT-CAP bytes (it must exceed +OUT-HEADROOM+)."
   (declare (type cat-config config)
@@ -169,15 +174,19 @@ release what FMT holds."
   (when (fmt-counter fmt)
     (free-line-counter (fmt-counter fmt))))
 
-(defun fmt-clone (fmt)
+(defun fmt-clone (fmt &optional (out-cap (fmt-out-cap fmt)))
   "A new FMT with the same options and tables but its own state and
-   buffers (one per worker thread)."
+   buffers (one per worker thread), optionally with output capacity OUT-CAP."
   ;; Buffers are raw memory.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type fmt fmt)
+           (type fixnum out-cap)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (assert (> out-cap (* 2 +out-headroom+)))
   (let ((new (copy-fmt-struct fmt)))
     (setf (fmt-counter new) nil
           (fmt-etab new) (sb-sys:int-sap 0)
           (fmt-out new) (sb-sys:int-sap 0)
+          (fmt-out-cap new) out-cap
           (fmt-out-len new) 0)
     (%allocate-fmt new)))
 
@@ -234,36 +243,91 @@ release what FMT holds."
        (ldb (byte 64 0)
             (* (ash m -7) #x0102040810204080))))
 
-(defmacro %classify-generic ()
-  "Mask of bytes of the block at IN+I that need attention, eight bytes
-   at a time (SWAR)."
-  `(let ((m 0))
-     (declare (type (unsigned-byte 64) m))
-     (loop for k of-type (integer 0 64) from 0 below 64 by 8
-           do (let* ((w (sb-sys:sap-ref-64 in (+ i k)))
-                     (s 0)
-                     ;; Wanted only where one of NL and VMODE holds.
-                     (nlbits (if (eq nl vmode) 0 (%swar-eq w 10))))
-                (declare (type (unsigned-byte 64) w s nlbits))
-                (when vmode
-                  (setf s (logxor +highs+ (%swar-printable w))))
-                (when (and vmode (not tabs))
-                  (setf s (logandc2 s (%swar-eq w 9))))
-                (when (and vmode (not nl))
-                  (setf s (logandc2 s nlbits)))
-                ;; With VMODE both are in S already.
-                (when (and tabs (not vmode))
-                  (setf s (logior s (%swar-eq w 9))))
-                (when (and nl (not vmode))
-                  (setf s (logior s nlbits)))
-                (when cr-event
-                  (setf s (logior s (%swar-eq w 13))))
-                (setf m (logior m (ldb (byte 64 0) (ash (%swar-gather s) k))))))
-     m))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun %reduce-tree (op forms)
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (if (null (cdr forms))
+        (car forms)
+        (let* ((mid (ash (length forms) -1))
+               (left (subseq forms 0 mid))
+               (right (subseq forms mid)))
+          `(,op ,(%reduce-tree op left)
+                ,(%reduce-tree op right)))))
+
+  (defun %combine-classify-mask
+      (vmode-p tabs-p nl-p cr-p nonprintable eq-byte-fn andc2-fn ior-fn)
+    "Combine backend-specific byte-class primitives into an attention bitmask
+     form for compile-time option flags VMODE-P, TABS-P, NL-P, CR-P."
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (cond
+      (vmode-p
+       (let ((drop nil))
+         (unless tabs-p (push (funcall eq-byte-fn 9) drop))
+         (unless nl-p (push (funcall eq-byte-fn 10) drop))
+         (cond ((null drop) nonprintable)
+               ((null (cdr drop))
+                (funcall andc2-fn nonprintable (car drop)))
+               (t
+                (funcall andc2-fn nonprintable
+                         (funcall ior-fn (car drop) (cadr drop)))))))
+      (t
+       (let ((parts nil))
+         (when cr-p (push (funcall eq-byte-fn 13) parts))
+         (when nl-p (push (funcall eq-byte-fn 10) parts))
+         (when tabs-p (push (funcall eq-byte-fn 9) parts))
+         (cond ((null parts) 0)
+               ((null (cdr parts)) (car parts))
+               ((null (cddr parts))
+                (funcall ior-fn (car parts) (cadr parts)))
+               (t
+                (funcall ior-fn (car parts)
+                         (funcall ior-fn (cadr parts) (caddr parts))))))))))
+
+(defmacro %word-swar-mask (k vmode-p tabs-p nl-p cr-p)
+  `(let ((w (sb-sys:sap-ref-64 in (+ i ,k))))
+     (declare (type (unsigned-byte 64) w))
+     ,(%combine-classify-mask
+       vmode-p tabs-p nl-p cr-p
+       '(logxor +highs+ (%swar-printable w))
+       (lambda (b) `(%swar-eq w ,b))
+       (lambda (a b) `(logandc2 ,a ,b))
+       (lambda (a b) `(logior ,a ,b)))))
+
+(defmacro %classify-generic-any (vmode-p tabs-p nl-p cr-p)
+  "Non-zero iff any byte in IN[I..I+63] needs attention (no %SWAR-GATHER)."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (not (or vmode-p tabs-p nl-p cr-p))
+      0
+      (%reduce-tree
+       'logior
+       (loop for k of-type fixnum from 0 below 64 by 8
+             collect `(%word-swar-mask ,k ,vmode-p ,tabs-p ,nl-p ,cr-p)))))
+
+(defmacro %classify-generic (vmode-p tabs-p nl-p cr-p)
+  "64-bit attention mask for IN[I..I+63], tree-reduced."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (not (or vmode-p tabs-p nl-p cr-p))
+      0
+      (%reduce-tree
+       'logior
+       (loop for k of-type fixnum from 0 below 64 by 8
+             for g = `(%swar-gather (%word-swar-mask ,k ,vmode-p ,tabs-p ,nl-p ,cr-p))
+             collect (if (zerop k)
+                         g
+                         `(ldb (byte 64 0) (ash ,g ,k)))))))
+
+(defmacro %copy-run-generic (run)
+  "Copy RUN bytes (1..63) from IN+I+Q to OUT+O, 8 bytes at a time."
+  `(let ((s (sb-sys:sap+ in (+ i q)))
+         (d (sb-sys:sap+ out o))
+         (n ,run))
+     (declare (type (integer 1 63) n))
+     (loop for off of-type (integer 0 64) from 0 below n by 8
+           do (setf (sb-sys:sap-ref-64 d off) (sb-sys:sap-ref-64 s off)))))
 
 (defmacro %copy64-generic ()
-  "Copy 64 bytes from IN+I+Q to OUT+O."
-  `(let ((s (sb-sys:sap+ in (+ i q)))
+  "Copy 64 bytes from IN+I to OUT+O."
+  `(let ((s (sb-sys:sap+ in i))
          (d (sb-sys:sap+ out o)))
      (setf (sb-sys:sap-ref-64 d 0)  (sb-sys:sap-ref-64 s 0)
            (sb-sys:sap-ref-64 d 8)  (sb-sys:sap-ref-64 s 8)
@@ -274,31 +338,22 @@ release what FMT holds."
            (sb-sys:sap-ref-64 d 48) (sb-sys:sap-ref-64 s 48)
            (sb-sys:sap-ref-64 d 56) (sb-sys:sap-ref-64 s 56))))
 
-#+avx512
+#+cat-avx512
 (progn
-  (defmacro %classify-avx512 ()
+  (defmacro %classify-avx512 (vmode-p tabs-p nl-p cr-p)
     "Uses the block V that the kernel has loaded."
-    `(let ((sp 0))
-       (declare (type (unsigned-byte 64) sp))
-       (macrolet ((bits (form)
-                    `(the (unsigned-byte 64) (avx512bw:m8.64-value ,form))))
-         (when vmode
-           ;; bytes below 32 and from 127 up: (b - 32) >= 95 as unsigned
-           (setf sp (bits (avx512bw:u8.64-mask>= (avx512bw:u8.64- v c32) c95)))
-           (unless tabs
-             (setf sp (logandc2 sp (bits (avx512bw:u8.64-mask= v c9)))))
-           (unless nl
-             (setf sp (logandc2 sp (bits (avx512bw:u8.64-mask= v c10))))))
-         ;; With VMODE both are in SP already.
-         (when (and tabs (not vmode))
-           (setf sp (logior sp (bits (avx512bw:u8.64-mask= v c9)))))
-         (when (and nl (not vmode))
-           (setf sp (logior sp (bits (avx512bw:u8.64-mask= v c10)))))
-         (when cr-event
-           (setf sp (logior sp (bits (avx512bw:u8.64-mask= v c13))))))
-       sp))
+    `(macrolet ((bits (form)
+                  `(the (unsigned-byte 64) (avx512bw:m8.64-value ,form))))
+       ,(%combine-classify-mask
+         vmode-p tabs-p nl-p cr-p
+         '(bits (avx512bw:u8.64-mask>= (avx512bw:u8.64- v c32) c95))
+         (lambda (b)
+           `(bits (avx512bw:u8.64-mask= v ,(ecase b (9 'c9) (10 'c10) (13 'c13)))))
+         (lambda (a b) `(logandc2 ,a ,b))
+         (lambda (a b) `(logior ,a ,b)))))
 
-  (defmacro %copy64-avx512 ()
+  (defmacro %copy64-avx512 (run)
+    (declare (ignore run))
     `(setf (avx512bw:u8.64-sap-ref out o)
            (avx512bw:u8.64-sap-ref in (+ i q))))
 
@@ -306,40 +361,32 @@ release what FMT holds."
   (defmacro %store64-avx512 ()
     `(setf (avx512bw:u8.64-sap-ref out o) v)))
 
-#+avx2
+#+cat-avx2
 (progn
-  (defmacro %classify-avx2 ()
+  (defmacro %classify-avx2 (vmode-p tabs-p nl-p cr-p)
     "Two 32-byte halves, V0 and V1, which the kernel has loaded; each yields a
 32-bit movemask."
     `(macrolet ((half (v)
-                  `(let ((v ,v)
-                         (sp 0))
+                  `(let ((v ,v))
                      (declare (type avx2:u8.32 v)
-                              (type (unsigned-byte 32) sp))
+                              (ignorable v))
                      (macrolet ((bits (form)
                                   `(ldb (byte 32 0)
                                         (avx2:u8.32-movemask ,form))))
-                       (when vmode
-                         ;; (b - 32) >= 95 unsigned, as max(t, 95) = t
-                         (let ((tt (avx2:u8.32- v c32)))
-                           (setf
-                            sp (bits (avx2:u8.32= (avx2:u8.32-max tt c95) tt))))
-                         (unless tabs
-                           (setf sp (logandc2 sp (bits (avx2:u8.32= v c9)))))
-                         (unless nl
-                           (setf sp (logandc2 sp (bits (avx2:u8.32= v c10))))))
-                       (when (and tabs (not vmode))
-                         (setf sp (logior sp (bits (avx2:u8.32= v c9)))))
-                       (when (and nl (not vmode))
-                         (setf sp (logior sp (bits (avx2:u8.32= v c10)))))
-                       (when cr-event
-                         (setf sp (logior sp (bits (avx2:u8.32= v c13))))))
-                     sp)))
+                       ,(%combine-classify-mask
+                         ,vmode-p ,tabs-p ,nl-p ,cr-p
+                         '(let ((tt (avx2:u8.32- v c32)))
+                            (bits (avx2:u8.32= (avx2:u8.32-max tt c95) tt)))
+                         (lambda (b)
+                           `(bits (avx2:u8.32= v ,(ecase b (9 'c9) (10 'c10) (13 'c13)))))
+                         (lambda (a b) `(logandc2 ,a ,b))
+                         (lambda (a b) `(logior ,a ,b)))))))
        (logior (the (unsigned-byte 32) (half v0))
                (the (unsigned-byte 64)
                     (ash (the (unsigned-byte 32) (half v1)) 32)))))
 
-  (defmacro %copy64-avx2 ()
+  (defmacro %copy64-avx2 (run)
+    (declare (ignore run))
     `(setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in (+ i q))
            (avx2:u8.32-sap-ref out (+ o 32))
            (avx2:u8.32-sap-ref in (+ i q 32))))
@@ -359,38 +406,43 @@ release what FMT holds."
 
 ;; Work common to every output byte of a line's content: a deferred CR, then
 ;; the line number at line start.
-(defmacro %prelude ()
+(defmacro %prelude (nl-p cr-event-p)
   `(progn
-     (when pcr
-       (%emit 13)
-       (setf pcr nil))
-     (when (>= nls 0)
-       (when number
-         (setf o (counter-emit cbuf out o)))
-       (setf nls -1))))
+     ,@(when cr-event-p
+         `((when pcr
+             (%emit 13)
+             (setf pcr nil))))
+     ,@(when nl-p
+         `((when (>= nls 0)
+             (when (logtest flags +flag-number+)
+               (setf o (counter-emit cbuf out o)))
+             (setf nls -1))))))
 
-(defmacro %format-newline ()
+(defmacro %format-newline (cr-event-p)
   `(block newline
      (incf nls)
      (when (> nls 0)
        (when (>= nls 2)
          (setf nls 2)
-         (when squeeze
+         (when (logtest flags +flag-squeeze+)
            (return-from newline)))
-       (when numbering-blanks
+       (when (logtest flags +flag-numbering-blanks+)
          (setf o (counter-emit cbuf out o))))
-     (when ends
-       (when pcr
-         (%emit 94) (%emit 77)
-         (setf pcr nil))
-       (%emit 36))
+     ,(if cr-event-p
+          `(progn
+             (when pcr
+               (%emit 94) (%emit 77)
+               (setf pcr nil))
+             (%emit 36))
+          `(when (logtest flags +flag-ends+)
+             (%emit 36)))
      (%emit 10)))
 
 ;; A CR at position P of the chunk, which is to be shown as ^M if a newline
 ;; follows it.
-(defmacro %format-cr ()
+(defmacro %format-cr (nl-p)
   `(progn
-     (%prelude)
+     (%prelude ,nl-p t)
      (let ((next (if (< (+ i p 1) end)
                      (sb-sys:sap-ref-8 in (+ i p 1))
                      lookahead)))
@@ -400,9 +452,9 @@ release what FMT holds."
              (t (%emit 13))))))
 
 ;; Any other byte B is replaced by what the table ETAB has for it.
-(defmacro %format-escape ()
+(defmacro %format-escape (nl-p cr-event-p)
   `(progn
-     (%prelude)
+     (%prelude ,nl-p ,cr-event-p)
      (let* ((e (sb-sys:sap-ref-64 etab (* 8 b)))
             (len (ash e -32)))
        (declare (type (unsigned-byte 64) e)
@@ -410,25 +462,34 @@ release what FMT holds."
        (setf (sb-sys:sap-ref-32 out o) (ldb (byte 32 0) e))
        (incf o len))))
 
-(defmacro %format-marked-byte ()
+(defmacro %format-marked-byte (nl-p cr-event-p)
   `(let ((b (sb-sys:sap-ref-8 in (+ i p))))
      (cond
-       ((= b 10) (%format-newline))
-       ((and cr-event (= b 13)) (%format-cr))
-       (t (%format-escape)))))
+       ,@(when nl-p
+           `(((= b 10) (%format-newline ,cr-event-p))))
+       ,@(when cr-event-p
+           `(((= b 13) (%format-cr ,nl-p))))
+       (t (%format-escape ,nl-p ,cr-event-p)))))
 
 ;; A chunk with nothing to replace is copied as it is.
-(defmacro %format-plain-chunk (copy64)
-  `(let ((q 0))
-     (declare (type fixnum q) (ignorable q))
-     (when (or pcr (>= nls 0))
-       (%prelude))
-     ,copy64
+(defmacro %format-plain-chunk (plain nl-p cr-event-p)
+  `(progn
+     ,(cond
+        ((and nl-p cr-event-p)
+         `(when (or pcr (>= nls 0))
+            (%prelude t t)))
+        (cr-event-p
+         `(when pcr
+            (%prelude nil t)))
+        (nl-p
+         `(when (>= nls 0)
+            (%prelude t nil))))
+     ,plain
      (incf o vn)))
 
 ;; Otherwise the runs between the bytes marked in SP are copied, and each
 ;; marked byte is dealt with on its own.
-(defmacro %format-marked-chunk (copy64)
+(defmacro %format-marked-chunk (copy-run nl-p cr-event-p)
   `(let ((q 0))
      (declare (type fixnum q))
      (loop
@@ -436,59 +497,124 @@ release what FMT holds."
          (declare (type (integer 0 63) p))
          (setf sp (logand sp (1- sp)))
          (when (> p q)
-           (%prelude)
-           ,copy64
-           (incf o (- p q)))
-         (%format-marked-byte)
+           (let ((run (- p q)))
+             (declare (type (integer 1 63) run))
+             (%prelude ,nl-p ,cr-event-p)
+             (,copy-run run)
+             (incf o run)))
+         (%format-marked-byte ,nl-p ,cr-event-p)
          (setf q (1+ p))
          (when (zerop sp)
            (return))))
      (when (< q vn)
-       (%prelude)
-       ,copy64
-       (incf o (- vn q)))))
+       (let ((run (- vn q)))
+         (declare (type (integer 1 63) run))
+         (%prelude ,nl-p ,cr-event-p)
+         (,copy-run run)
+         (incf o run)))))
 
 ;; One chunk of VN bytes.  BLOCK is the bindings it needs, MARKS the bytes
 ;; that need work, and PLAIN copies the chunk when none does.
-(defmacro %format-chunk (block marks vn copy64 plain)
+(defmacro %format-chunk (block marks vn copy-run plain nl-p cr-event-p)
   `(let* (,@block
           (vn ,vn)
           (sp ,marks))
      (declare (type (integer 1 64) vn)
               (type (unsigned-byte 64) sp))
      (if (zerop sp)
-         (%format-plain-chunk ,plain)
-         (%format-marked-chunk ,copy64))
+         (%format-plain-chunk ,plain ,nl-p ,cr-event-p)
+         (%format-marked-chunk ,copy-run ,nl-p ,cr-event-p))
      (incf i vn)))
 
 ;; Binds the state carried in FMT, and the kernel's other variables.
-(defmacro %with-format-state ((vector-constants) &body body)
+(defmacro %with-format-state ((vector-constants nl-p cr-event-p) &body body)
   `(let* ((out (fmt-out fmt))
           (limit (- (fmt-out-cap fmt) +out-headroom+))
           (etab (fmt-etab fmt))
-          (cbuf (line-counter-sap (fmt-counter fmt)))
-          (number (fmt-number fmt))
-          (numbering-blanks (and number (not (fmt-nonblank fmt))))
-          (ends (fmt-ends fmt))
-          (squeeze (fmt-squeeze fmt))
-          (vmode (fmt-vmode fmt))
-          (tabs (fmt-tabs fmt))
-          (nl (fmt-need-newlines-p fmt))
-          (cr-event (fmt-cr-event-p fmt))
-          (nls (if nl (fmt-newlines fmt) -1))
-          (pcr (fmt-pending-cr fmt))
+          ,@(when nl-p
+              `((cbuf (line-counter-sap (fmt-counter fmt)))
+                (flags (logior (if (fmt-number fmt) +flag-number+ 0)
+                               (if (and (fmt-number fmt)
+                                        (not (fmt-nonblank fmt)))
+                                   +flag-numbering-blanks+
+                                   0)
+                               (if (fmt-ends fmt) +flag-ends+ 0)
+                               (if (fmt-squeeze fmt) +flag-squeeze+ 0)))
+                (nls (fmt-newlines fmt))))
+          ,@(when cr-event-p
+              `((pcr (fmt-pending-cr fmt))))
           (o (fmt-out-len fmt))
           (i start)
           ,@vector-constants)
-     (declare (type sb-sys:system-area-pointer out etab cbuf)
-              (type fixnum limit nls o i)
-              (type boolean number numbering-blanks ends squeeze vmode tabs
-                    nl cr-event pcr)
-              (ignorable etab cbuf tabs vmode cr-event))
+     (declare (type sb-sys:system-area-pointer out etab)
+              (type fixnum limit o i)
+              ,@(when nl-p
+                  `((type sb-sys:system-area-pointer cbuf)
+                    (type (unsigned-byte 4) flags)
+                    (type fixnum nls)))
+              ,@(when cr-event-p
+                  `((type boolean pcr)))
+              (ignorable etab ,@(when nl-p '(cbuf flags))
+                         ,@(mapcar #'car vector-constants)))
      ,@body))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun %variant-name (base vmode-k tabs-k nl-k cr-k)
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (intern (format nil "%~A-~D~D~D~D"
+                    base
+                    (if vmode-k 1 0)
+                    (if tabs-k 1 0)
+                    (if nl-k 1 0)
+                    (if cr-k 1 0))
+            :cat.api)))
+
+(defmacro %define-format-variant
+    (fn-name classify copy-run vector-constants block plain plain-any
+     vmode-k tabs-k nl-k cr-k)
+  `(defun ,fn-name (fmt in start end lookahead)
+     (declare (type fmt fmt)
+              (type sb-sys:system-area-pointer in)
+              (type fixnum start end lookahead)
+              (ignorable lookahead)
+              (optimize (speed 3) (safety 1))
+              ,@(let ((sym (find-symbol "UNPIN-NIL" "SB-EXT")))
+                  (when sym `((,sym))))
+              (sb-ext:muffle-conditions sb-ext:compiler-note))
+     (%with-format-state (,vector-constants ,nl-k ,cr-k)
+       (loop while (and (<= (+ i 64) end) (<= o limit))
+             do ,(if (and plain-any (not nl-k) (or vmode-k tabs-k cr-k))
+                     `(if (zerop (,plain-any ,vmode-k ,tabs-k ,nl-k ,cr-k))
+                          (let ((vn 64))
+                            (declare (type (integer 1 64) vn))
+                            (%format-plain-chunk ,plain ,nl-k ,cr-k)
+                            (incf i 64))
+                          (let* (,@block
+                                 (vn 64)
+                                 (sp (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k)))
+                            (declare (type (integer 1 64) vn)
+                                     (type (unsigned-byte 64) sp))
+                            (%format-marked-chunk ,copy-run ,nl-k ,cr-k)
+                            (incf i 64)))
+                     `(%format-chunk ,block
+                                     (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k)
+                                     64 ,copy-run ,plain ,nl-k ,cr-k)))
+       (when (and (<= o limit) (< i end))
+         (let ((rest (- end i)))
+           (declare (type (integer 1 63) rest))
+           (%format-chunk ,block
+                          (logand (ldb (byte 64 0) (1- (ash 1 rest)))
+                                  (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k))
+                          rest ,copy-run ,plain ,nl-k ,cr-k)))
+       ,@(when nl-k
+           `((setf (fmt-newlines fmt) nls)))
+       ,@(when cr-k
+           `((setf (fmt-pending-cr fmt) pcr)))
+       (setf (fmt-out-len fmt) o)
+       i)))
+
 (defmacro define-format-kernel
-    (name classify copy64 &key vector-constants block (plain copy64))
+    (name classify copy-run &key vector-constants block plain plain-any)
   "Define NAME, (fmt in start end lookahead) => position reached.
 
    Formats the bytes IN[START, END) onto the output buffer of FMT,
@@ -500,39 +626,62 @@ release what FMT holds."
    LOOKAHEAD is the byte that follows END in the stream, or -1 if that
    is not known (end of input, or a block boundary of a stream read
    sequentially).  It decides whether a trailing CR is shown as ^M."
-  `(defun ,name (fmt in start end lookahead)
-     (declare (type fmt fmt)
-              (type sb-sys:system-area-pointer in)
-              (type fixnum start end lookahead)
-              (optimize (speed 3) (safety 1))
-              (sb-ext:unpin-nil)
-              (sb-ext:muffle-conditions sb-ext:compiler-note))
-     (%with-format-state (,vector-constants)
-       ;; Whole chunks first, where the sizes are constants.
-       (loop while (and (<= (+ i 64) end) (<= o limit))
-             do (%format-chunk ,block ,classify 64 ,copy64 ,plain))
-       (when (and (< i end) (< (- end i) 64) (<= o limit))
-         (let ((rest (- end i)))
-           (declare (type (integer 1 63) rest))
-           (%format-chunk ,block
-                          (logand (ldb (byte 64 0) (1- (ash 1 rest)))
-                                  ,classify)
-                          rest ,copy64 ,plain)))
-       ;; Without a need for the line state, NLS never held it.
-       (when nl
-         (setf (fmt-newlines fmt) nls))
-       (setf (fmt-pending-cr fmt) pcr
-             (fmt-out-len fmt) o)
-       i)))
+  (let ((combos '((t t t nil)
+                  (t t nil nil)
+                  (t nil t nil)
+                  (t nil nil nil)
+                  (nil t t t)
+                  (nil t t nil)
+                  (nil t nil nil)
+                  (nil nil t t)
+                  (nil nil t nil)
+                  (nil nil nil nil))))
+    `(progn
+       ,@(loop for (vk tk nk ck) in combos
+               for vname = (%variant-name name vk tk nk ck)
+               collect `(%define-format-variant
+                         ,vname ,classify ,copy-run ,vector-constants ,block
+                         ,plain ,plain-any ,vk ,tk ,nk ,ck))
+       (defun ,name (fmt in start end lookahead)
+         (declare (type fmt fmt)
+                  (type sb-sys:system-area-pointer in)
+                  (type fixnum start end lookahead)
+                  (optimize (speed 3) (safety 1))
+                  (sb-ext:muffle-conditions sb-ext:compiler-note))
+         (let ((vmode (fmt-vmode fmt))
+               (tabs (fmt-tabs fmt))
+               (nl (fmt-need-newlines-p fmt))
+               (cr-event (fmt-cr-event-p fmt)))
+           (if vmode
+               (if tabs
+                   (if nl
+                       (,(%variant-name name t t t nil) fmt in start end lookahead)
+                       (,(%variant-name name t t nil nil) fmt in start end lookahead))
+                   (if nl
+                       (,(%variant-name name t nil t nil) fmt in start end lookahead)
+                       (,(%variant-name name t nil nil nil) fmt in start end lookahead)))
+               (if tabs
+                   (if nl
+                       (if cr-event
+                           (,(%variant-name name nil t t t) fmt in start end lookahead)
+                           (,(%variant-name name nil t t nil) fmt in start end lookahead))
+                       (,(%variant-name name nil t nil nil) fmt in start end lookahead))
+                   (if nl
+                       (if cr-event
+                           (,(%variant-name name nil nil t t) fmt in start end lookahead)
+                           (,(%variant-name name nil nil t nil) fmt in start end lookahead))
+                       (,(%variant-name name nil nil nil nil) fmt in start end lookahead)))))))))
 
 (define-format-kernel format-block-generic
-  (%classify-generic)
-  (%copy64-generic))
+  %classify-generic
+  %copy-run-generic
+  :plain (%copy64-generic)
+  :plain-any %classify-generic-any)
 
-#+avx2
+#+cat-avx2
 (define-format-kernel format-block-avx2
-  (%classify-avx2)
-  (%copy64-avx2)
+  %classify-avx2
+  %copy64-avx2
   :vector-constants
   ((c9  (avx2:u8.32 9))
    (c10 (avx2:u8.32 10))
@@ -543,10 +692,10 @@ release what FMT holds."
           (v1 (avx2:u8.32-sap-ref in (+ i 32))))
   :plain (%store64-avx2))
 
-#+avx512
+#+cat-avx512
 (define-format-kernel format-block-avx512
-  (%classify-avx512)
-  (%copy64-avx512)
+  %classify-avx512
+  %copy64-avx512
   :vector-constants
   ((c9  (avx512bw:u8.64 9))
    (c10 (avx512bw:u8.64 10))
@@ -561,11 +710,11 @@ release what FMT holds."
   (declare (type fmt fmt)
            (type sb-sys:system-area-pointer in)
            (type fixnum start end lookahead))
-  #+avx512
+  #+cat-avx512
   (when (eq (fmt-implementation fmt) :avx512)
     (return-from format-block
       (format-block-avx512 fmt in start end lookahead)))
-  #+avx2
+  #+cat-avx2
   (when (eq (fmt-implementation fmt) :avx2)
     (return-from format-block
       (format-block-avx2 fmt in start end lookahead)))
@@ -618,26 +767,26 @@ release what FMT holds."
        ;; Whole chunks first, where the sizes are constants.
        (loop while (<= (+ i 64) n)
              do (%count-chunk ,newline-bits 64 #xFFFFFFFFFFFFFFFF))
-       (when (< i n)
-         (let* ((vn (- n i))
-                (valid (ldb (byte 64 0) (1- (ash 1 vn)))))
-           (declare (type (integer 1 63) vn)
-                    (type (unsigned-byte 64) valid))
-           (%count-chunk ,newline-bits vn valid)))
+       ;; Tail (< 64 bytes): scalar loop so we never read past IN + N.
+       (loop while (< i n)
+             do (let ((nl (if (= (sb-sys:sap-ref-8 in i) 10) 1 0)))
+                  (declare (type (integer 0 1) nl))
+                  (if (= nl 1)
+                      (when (and (= prev1 1)
+                                 (not nonblank)
+                                 (not (and squeeze (= prev2 1))))
+                        (incf count))
+                      (when (= prev1 1)
+                        (incf count)))
+                  (setf prev2 prev1
+                        prev1 nl))
+                (incf i))
        count)))
 
 (define-count-kernel count-numbered-generic
-  (let ((m 0))
-    (declare (type (unsigned-byte 64) m))
-    (loop for k of-type (integer 0 64) from 0 below 64 by 8
-          do (setf m (logior m (ldb (byte 64 0)
-                                    (ash (%swar-gather
-                                          (%swar-eq
-                                           (sb-sys:sap-ref-64 in (+ i k)) 10))
-                                         k)))))
-    m))
+  (%classify-generic nil nil t nil))
 
-#+avx2
+#+cat-avx2
 (define-count-kernel count-numbered-avx2
   (let ((lo (ldb (byte 32 0)
                  (avx2:u8.32-movemask
@@ -649,27 +798,37 @@ release what FMT holds."
     (logior lo (the (unsigned-byte 64) (ash hi 32))))
   ((c10 (avx2:u8.32 10))))
 
-#+avx512
+#+cat-avx512
 (define-count-kernel count-numbered-avx512
   (the (unsigned-byte 64)
        (avx512bw:m8.64-value
         (avx512bw:u8.64-mask= (avx512bw:u8.64-sap-ref in i) c10)))
   ((c10 (avx512bw:u8.64 10))))
 
+(declaim (ftype (function (t) (values keyword &optional)) resolve-implementation))
+
+(declaim (inline %count-numbered))
+(defun %count-numbered (impl in n prev1 prev2 squeeze nonblank)
+  (declare (type keyword impl)
+           (type sb-sys:system-area-pointer in)
+           (type fixnum n)
+           (type (integer 0 1) prev1 prev2)
+           (type boolean squeeze nonblank))
+  (ecase impl
+    #+cat-avx512
+    (:avx512 (count-numbered-avx512 in n prev1 prev2 squeeze nonblank))
+    #+cat-avx2
+    (:avx2 (count-numbered-avx2 in n prev1 prev2 squeeze nonblank))
+    (:generic (count-numbered-generic in n prev1 prev2 squeeze nonblank))))
+
 (defun count-numbered
     (in n prev1 prev2 &key squeeze nonblank (implementation :generic))
   "How many line numbers the N bytes at IN consume when numbering with
    -n (or -b if NONBLANK), given that the byte before them was a newline
-   if PREV1 is 1 and the one before that if PREV2 is 1."
-  (declare (type fixnum n))
-  #+avx512
-  (when (eq implementation :avx512)
-    (return-from count-numbered
-      (count-numbered-avx512 in n prev1 prev2 squeeze nonblank)))
-  #+avx2
-  (when (eq implementation :avx2)
-    (return-from count-numbered
-      (count-numbered-avx2 in n prev1 prev2 squeeze nonblank)))
-  (count-numbered-generic in n prev1 prev2 squeeze nonblank))
+   if PREV1 is 1 and the one before that if PREV2 is 1.  Only bytes in
+   [IN, IN + N) are read."
+  (check-type n (integer 0 #.most-positive-fixnum))
+  (%count-numbered (resolve-implementation implementation)
+                   in n prev1 prev2 (and squeeze t) (and nonblank t)))
 
 ;;; kernels/format.cl ends here

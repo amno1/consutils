@@ -34,8 +34,6 @@
 (defvar *dev-debug* nil
   "When T, print verbose diagnostic trace lines (without program prefix).")
 
-(sb-alien:define-alien-variable ("environ" %environ) sb-sys:system-area-pointer)
-
 (defun vmsg (control &rest args)
   "Print debug trace message to stderr when *DEV-DEBUG* is true."
   (when *dev-debug*

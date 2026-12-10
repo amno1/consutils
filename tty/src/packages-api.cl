@@ -19,17 +19,7 @@
 (defpackage #:tty.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:%isatty
-   #:%ttyname
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:diag)
+   #:%isatty)
   (:export
    #:terminalp
    #:terminal-name

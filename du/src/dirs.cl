@@ -31,6 +31,7 @@
 
 (defconstant +f-dupfd-cloexec+ 1030)
 
+;; Linux/glibc 64-bit struct dirent layout: d_ino(8) + d_off(8) + d_reclen(2) + d_type(1).
 (defconstant +dirent-name-offset+ 19)
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -122,22 +123,32 @@ be found."
                    nil))))))
 
 (defun %entry-names (dir)
-  "Return the names in the open directory stream DIR, but for . and .."
+  "Return (VALUES NAMES ERRNO) for open directory stream DIR, skipping . and .."
   (declare (type sb-sys:system-area-pointer dir))
-  ;; Pointers and names are boxed.
+  ;; Pointers, names, and errnos are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop for entry = (%readdir dir)
-        until (zerop (sb-sys:sap-int entry))
-        for name = (sb-alien:cast
-                    (sb-alien:sap-alien
-                     (sb-sys:sap+ entry +dirent-name-offset+)
-                     (* sb-alien:char))
-                    sb-alien:c-string)
-        unless (or (string= name ".") (string= name ".."))
-          collect name))
+  (let ((names nil)
+        (byte-names-p (eq (name-external-format) :latin-1)))
+    (loop
+      (clear-errno)
+      (let ((entry (%readdir dir)))
+        (when (zerop (sb-sys:sap-int entry))
+          (let ((err (errno)))
+            (return (values (nreverse names) (and (plusp err) err)))))
+        (let* ((ptr (sb-sys:sap+ entry +dirent-name-offset+))
+               (name (if byte-names-p
+                         (sap-byte-string ptr)
+                         (handler-case
+                             (sb-alien:cast
+                              (sb-alien:sap-alien ptr (* sb-alien:char))
+                              (sb-alien:c-string :external-format :utf-8))
+                           (error ()
+                             (sap-byte-string ptr))))))
+          (unless (or (string= name ".") (string= name ".."))
+            (push name names)))))))
 
 (defun %directory-entries (link)
-  "Return the names in the directory LINK and NIL, or NIL and the errno."
+  "Return the names in the directory LINK and NIL, or partial names/NIL and errno."
   (declare (type dirlink link))
   ;; Descriptors, pointers and errnos are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -153,7 +164,7 @@ be found."
           (let ((err (errno)))
             (%close fd)
             (values nil err))
-          (unwind-protect (values (%entry-names dir) nil)
+          (unwind-protect (%entry-names dir)
             (%closedir dir))))))
 
 ;;; dirs.cl ends here

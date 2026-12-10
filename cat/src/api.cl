@@ -27,27 +27,32 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-#+avx512
+#+(or cat-avx2 cat-avx512)
+(defun %simd-enabled-p ()
+  (let ((v (sb-ext:posix-getenv "CAT_NO_SIMD")))
+    (or (null v) (zerop (length v)))))
+
+#+cat-avx512
 (defun avx512-usable-p ()
   "True when this binary has the AVX-512 kernels and the CPU it is
    running on can execute them (checked at run time, so a binary built
    on one machine still starts on another)."
-  (and (not (sb-ext:posix-getenv "CAT_NO_SIMD"))
+  (and (%simd-enabled-p)
        (sb-simd-internals:avx512f-supported-p)
        (sb-simd-internals:avx512bw-supported-p)
        t))
 
-#+avx2
+#+cat-avx2
 (defun avx2-usable-p ()
-  (and (not (sb-ext:posix-getenv "CAT_NO_SIMD"))
+  (and (%simd-enabled-p)
        (sb-simd-internals:avx2-supported-p)
        t))
 
 (defun available-implementations ()
   "Kernels this binary has and this CPU can run, the slowest first."
   (append (list :generic)
-          #+avx2 (when (avx2-usable-p) (list :avx2))
-          #+avx512 (when (avx512-usable-p) (list :avx512))))
+          #+cat-avx2 (when (avx2-usable-p) (list :avx2))
+          #+cat-avx512 (when (avx512-usable-p) (list :avx512))))
 
 (defun resolve-implementation (requested)
   "Map the user's choice (NIL for the best, or a kernel name) to a
@@ -57,7 +62,7 @@
           ((member requested available) requested)
           (t (error "the ~(~a~) kernel is not available here" requested)))))
 
-;; Where the output of FORMAT-OCTETS collects.
+;; The output of FORMAT-OCTETS
 (defstruct (sink (:copier nil) (:constructor make-sink (octets)))
   (octets (make-array 0 :element-type '(unsigned-byte 8))
    :type (simple-array (unsigned-byte 8) (*)))
@@ -151,21 +156,24 @@ NEWLINES and LINE; return the bytes and the final NEWLINES."
   "Format OCTETS as cat would with the given options and return
    (values BYTE-VECTOR NEWLINES).  NONBLANK implies NUMBER.  Input is
    delivered to the engine in BLOCK-SIZE chunks (all at once if NIL),
-   mimicking successive read(2) calls.  NEWLINES and LINE set the
+   mimicking successive read(2) calls.  NEWLINES (-1 mid-line, 0 at start
+   after non-empty line, 1..2 consecutive blank lines) and LINE set the
    initial stream state."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (check-type block-size (or null (integer 1)))
-  (let* ((src (if (typep octets '(simple-array (unsigned-byte 8) (*)))
+  (check-type block-size (or null (integer 1 #.most-positive-fixnum)))
+  (let* ((impl (resolve-implementation implementation))
+         (src (if (typep octets '(simple-array (unsigned-byte 8) (*)))
                   octets
                   (coerce octets '(simple-array (unsigned-byte 8) (*)))))
          (n (length src))
-         (bsize (the fixnum (or block-size (max 1 n))))
+         (max-bsize (max 1 n))
+         (bsize (the fixnum (if block-size (min block-size max-bsize) max-bsize)))
          (config (make-cat-config :number (or number nonblank)
                                   :number-nonblank nonblank
                                   :squeeze-blank squeeze
                                   :show-ends ends
                                   :show-nonprinting vmode
                                   :show-tabs tabs)))
-    (%format-with-config config src bsize implementation newlines line)))
+    (%format-with-config config src bsize impl newlines line)))
 
 ;;; api.cl ends here

@@ -213,6 +213,7 @@ alone never needs it."
   (limit 0 :type fixnum)                ; most bytes moved per round
   (created '() :type list)              ; every pipe descriptor to close
   (lease nil)                           ; pool workers, once the stream is long
+  (in-flight nil :type boolean)         ; whether pooled drains are running
   (assigned nil)                        ; worker index per output, or NIL
   (results nil))                        ; errno per pooled drain, or NIL
 
@@ -252,17 +253,26 @@ alone never needs it."
   ;; Pipe descriptors and sizes come back boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
-      (let ((job (splicer-job s)))
+      (let ((job (splicer-job s))
+            (main-size 0))
+        (declare (type fixnum main-size))
         (multiple-value-bind (r w) (new-pipe s)
-          (setf (splicer-main-r s) r
+          (setf main-size (grow-pipe w)
+                (splicer-main-r s) r
                 (splicer-main-w s) w
-                (splicer-limit s) (grow-pipe w)))
+                (splicer-limit s) main-size))
         (loop for i from 1 to (job-nfiles job)
               when (output-live-p job i)
                 do (multiple-value-bind (r w) (new-pipe s)
                      (setf (splicer-limit s)
                            (min (splicer-limit s) (grow-pipe w))
                            (svref (job-pipes job) i) (cons r w))))
+        ;; Shrink main to the smallest file pipe so tee(2) cannot receive more
+        ;; buffer slots than that file pipe can accept.
+        (when (< (splicer-limit s) main-size)
+          (let ((shrunk (set-pipe-size (splicer-main-w s) (splicer-limit s)
+                                       :fallback (splicer-limit s))))
+            (setf (splicer-limit s) (min (splicer-limit s) shrunk))))
         t)
     (error () nil)))
 
@@ -328,7 +338,8 @@ alone never needs it."
         for i from 1 to (job-nfiles job)
         for wi = (assigned-worker s i)
         when (and wi (output-live-p job i))
-          do (dispatch-drain s i n wi)))
+          do (setf (splicer-in-flight s) t)
+             (dispatch-drain s i n wi)))
 
 (defun drain-standard-output (s n)
   "Consume the N bytes of the main pipe into standard output."
@@ -348,8 +359,9 @@ alone never needs it."
   "Wait for the pooled drains and do the unassigned ones here."
   ;; Byte counts and descriptors are passed boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (splicer-lease s)
-    (consutils.pool:wait-lease (splicer-lease s)))
+  (when (and (splicer-lease s) (splicer-in-flight s))
+    (consutils.pool:wait-lease (splicer-lease s))
+    (setf (splicer-in-flight s) nil))
   (loop with job = (splicer-job s)
         for i from 1 to (job-nfiles job)
         when (output-live-p job i)
@@ -387,6 +399,9 @@ alone never needs it."
 
 (defun close-splicer (s)
   "Release the workers and descriptors held by splicer S."
+  (when (and (splicer-lease s) (splicer-in-flight s))
+    (ignore-errors (consutils.pool:wait-lease (splicer-lease s)))
+    (setf (splicer-in-flight s) nil))
   (when (splicer-lease s)
     (consutils.pool:release-workers (splicer-lease s)))
   (dolist (fd (splicer-created s))

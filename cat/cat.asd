@@ -8,11 +8,13 @@
 ;; builds the portable version only.  Whether the CPU running the
 ;; program can execute them is checked again when it starts.
 #+sbcl
-(unless (uiop:getenv "CAT_NO_SIMD")
-  (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
-    (pushnew :avx2 *features*))
-  (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
-    (pushnew :avx512 *features*)))
+(let ((no-simd (uiop:getenv "CAT_NO_SIMD")))
+  (unless (and no-simd (plusp (length no-simd)))
+    (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
+      (pushnew :cat-avx2 *features*))
+    (when (and (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+               (find-symbol "M8.64-VALUE" "SB-SIMD-AVX512BW"))
+      (pushnew :cat-avx512 *features*))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (unless (find-package :cat.system)

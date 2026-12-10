@@ -22,12 +22,10 @@
 
 (in-package :pathchk.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 ;; Calling C lstat directly avoids SBCL pathname parsing on `""`, wildcards, or
 ;; raw octets.
 
-(declaim (ftype (function (string) (values boolean (or null errno) &optional))
+(declaim (ftype (function (string) (values boolean errno &optional))
                 %lstat-raw)
          (ftype (function (cstring fixnum) (values fixnum &optional))
                 %component-start %component-end)
@@ -36,8 +34,6 @@
 
 (defun %lstat-raw (path)
   "Call lstat(PATH). Returns (values exists-p errno)."
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (with-file-status (status path nil)
         t)
       (values t 0)
@@ -50,25 +46,22 @@
       (case c ((#\/ #\. #\-) t))))
 
 (defun %no-leading-hyphen-p (file)
-  (with-cstrings (file)
-    (let ((len (length file)))
-      (loop for i from 0 below len
-            when (and (char= (char file i) #\-)
-                      (or (zerop i) (char= (char file (1- i)) #\/)))
-              do (diag "leading '-' in a component of file name ~a"
-                       (quoteaf-arg file))
-                 (return-from %no-leading-hyphen-p nil))
-      t)))
+  (declare (type cstring file))
+  (if (and (plusp (length file))
+           (or (char= (char file 0) #\-)
+               (search "/-" file)))
+      (progn
+        (diag "leading '-' in a component of file name ~a" (quoteaf-arg file))
+        nil)
+      t))
 
 (defun %character-length (octets)
   "Return how many of OCTETS the character they begin with takes, 1 if they
 begin with none."
   (declare (type (simple-array (unsigned-byte 8) (*)) octets))
-  ;; Sizes are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   ;; mbstate_t takes 8 bytes in glibc and 128 in the BSDs.
-  (sb-alien:with-alien ((state (array sb-alien:unsigned-char 128)))
-    (dotimes (i 128)
+  (sb-alien:with-alien ((state (array (sb-alien:unsigned 64) 16)))
+    (dotimes (i 16)
       (setf (sb-alien:deref state i) 0))
     (let ((r (sb-sys:with-pinned-objects (octets)
                (%mbrlen (sb-sys:vector-sap octets) (length octets)
@@ -77,11 +70,10 @@ begin with none."
 
 (defun %portable-chars-only-p (file)
   (declare (type cstring file))
-  ;; Positions in a string of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((bad (position-if-not #'%portable-char-p file)))
     (or (not bad)
-        (let ((tail (system-octets (subseq file bad))))
+        (let ((tail (system-octets
+                     (subseq file bad (min (length file) (+ bad 16))))))
           (diag "non-portable character ~a in file name ~a"
                 (quote-string tail :locale 0 (%character-length tail))
                 (quoteaf-arg file))
@@ -90,24 +82,18 @@ begin with none."
 (defun %component-start (file idx)
   (declare (type cstring file)
            (type fixnum idx))
-  (let ((len (length file)))
-    (loop while (and (< idx len) (char= (char file idx) #\/))
-          do (incf idx))
-    idx))
+  (or (position #\/ file :start idx :test #'char/=)
+      (length file)))
 
 (defun %component-end (file start)
   (declare (type cstring file)
            (type fixnum start))
-  (let ((len (length file)))
-    (loop while (and (< start len) (char/= (char file start) #\/))
-          do (incf start))
-    start))
+  (or (position #\/ file :start start)
+      (length file)))
 
 (defun %existence (file)
   "Return true if FILE exists, false if it may yet, or :ERROR, diagnosed."
   (declare (type cstring file))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (found err) (%lstat-raw file)
     (cond (found t)
           ((or (/= err sb-posix:enoent) (zerop (length file)))
@@ -118,13 +104,11 @@ begin with none."
 (defun %path-max (file)
   "Return the longest length of FILE's directory, NIL for none, or :ERROR."
   (declare (type cstring file))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((dir (if (and (plusp (length file)) (char= (char file 0) #\/))
                  "/"
                  ".")))
     (clear-errno)
-    (let ((size (the fixnum (%pathconf dir +pc-path-max+)))
+    (let ((size (%pathconf dir +pc-path-max+))
           (err (errno)))
       (cond ((and (< size 0) (/= err 0))
              (diag-errno err "~a: unable to determine maximum file name length"
@@ -136,8 +120,6 @@ begin with none."
 (defun %total-length-ok-p (file basic-p exists)
   "Return true if FILE as a whole is not too long, else diagnose it."
   (declare (type cstring file))
-  ;; Limits are generic integers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((length (system-length file)))
     (if (not (or basic-p (and (not exists) (<= +posix-path-max+ length))))
         t
@@ -164,11 +146,9 @@ begin with none."
 
 NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
   (declare (type string dir)
-           (type fixnum name-max))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type integer name-max))
   (clear-errno)
-  (let ((size (the fixnum (%pathconf dir +pc-name-max+)))
+  (let ((size (%pathconf dir +pc-name-max+))
         (err (errno)))
     (cond ((>= size 0) (values size nil))
           ((zerop err) (values most-positive-fixnum nil))
@@ -178,11 +158,9 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
 
 (defun %component-fits-p (file i name-max)
   "Return the end of the component at I of FILE, or NIL if it is too long."
-  ;; The end is returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (declare (type cstring file)
            (type fixnum i)
-           (type fixnum name-max))
+           (type integer name-max))
   (let* ((end (%component-end file i))
          (length (system-length file i end)))
     (cond ((< name-max length)
@@ -194,8 +172,8 @@ NAME-MAX is the limit found last.  Returns NIL after diagnosing an error."
 (defun %components-ok-p (file basic-p)
   "Return true if no component of FILE is too long, else diagnose it."
   (declare (type cstring file))
-  (loop with name-max of-type fixnum = +posix-name-max+
-        with known of-type (or null fixnum) = (and basic-p +posix-name-max+)
+  (loop with name-max of-type integer = +posix-name-max+
+        with known of-type (or null integer) = (and basic-p +posix-name-max+)
         with i of-type fixnum = (%component-start file 0)
         while (< i (length file))
         do (if known

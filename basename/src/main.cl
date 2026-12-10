@@ -28,6 +28,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("basename")
+  (%setlocale +lc-all+ "")
   (let* ((config (parse-cli-args (rest sb-ext:*posix-argv*)))
          (zero (basename-config-zero config))
          (suffix (basename-config-suffix config)))

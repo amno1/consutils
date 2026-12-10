@@ -22,24 +22,16 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:define-main
-   #:usage-fail
-   #:usage-failure
    #:program-usage-failure
    #:*usage-exit-code*
    #:*invocation-name*
    #:quote-arg
    #:system-octets
    #:diag-errno
+   #:write-all
    #:with-cli-args
+   #:with-help-and-version
    #:print-version-info)
-  (:import-from #:tty.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag
-   #:strerror
-   #:write-all)
   (:export
    #:tty-config
    #:make-tty-config

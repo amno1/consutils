@@ -88,15 +88,23 @@
 
     ;; 3. Date parsing (-d)
     (dolist (ds '("@0"
+                  "@-1"
                   "@1700000000"
                   "@1700000000.5"
+                  "@1,5"
+                  "@0000000000000000001"
                   "@-1.25"
                   "@-0.25"
+                  "1969-12-31 23:59:59"
+                  "1969-12-31 23:59:59 +0200"
                   "2026-08-14"
+                  "0000000002026-01-01"
+                  "2026-01-01 + 0000000000005 days"
                   "2026-08-14 02:34:56"
                   "2026-08-14T02:34:56Z"
                   "2026-08-14T02:34:56+02:00"
                   "2026-08-14T02:34:56.123456789-05:00"
+                  "12:00+0200Z"
                   "20260814"
                   "08/14/2026"
                   "08/14/26"
@@ -116,6 +124,9 @@
                   "2026-02-30"))
       (check-date (list "-d" ds "+%F %T.%N %z") :label (format nil "-d ~s" ds))
       (check-date (list "-u" "-d" ds "+%F %T.%N %z") :label (format nil "-u -d ~s" ds)))
+    (dolist (ds '("1/2/123" "1/2/999" "Jan 5, 10000"))
+      (check-date (list "-d" ds "+%s") :label (format nil "-d ~s" ds))
+      (check-date (list "-u" "-d" ds "+%s") :label (format nil "-u -d ~s" ds)))
 
     ;; 4. Reference file (-r), batch file (-f), stdin (-f -)
     (with-temp-dir (tmpdir "date_test_")

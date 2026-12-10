@@ -56,20 +56,26 @@
 "
   "The lines of uname's help that describe the options arch does not have.")
 
-(defun print-help (&key (stream *standard-output*) (mode :uname))
+(defun print-help (&optional (stream *standard-output*) (mode :uname))
   (format stream "Usage: ~a [OPTION]...~%" *invocation-name*)
   (if (eq mode :arch)
-      (format stream "Print machine architecture.~%~%")
-      (format stream "Print certain system information.  ~
-                      With no OPTION, same as -s.~%~%"))
-  (when (eq mode :uname)
-    (write-string *uname-options-help* stream))
-  (format stream "      --help               display this help and exit
-      --version            output version information and exit
-~%~?" *help-header* (list (if (eq mode :arch) "arch" "uname"))))
+      (format stream "Print machine architecture.
+
+      --help     display this help and exit
+      --version  output version information and exit~%")
+      (progn
+        (format stream "Print certain system information.  ~
+                        With no OPTION, same as -s.~%~%")
+        (write-string *uname-options-help* stream)
+        (format stream "      --help               display this help and exit
+      --version            output version information and exit~%")))
+  (format stream "~%~?" *help-header* (list (if (eq mode :arch) "arch" "uname"))))
 
 (defun print-version (&optional (stream *standard-output*) (mode :uname))
-  (print-version-info (if (eq mode :arch) "arch" "uname") "David MacKenzie"
+  (print-version-info (if (eq mode :arch) "arch" "uname")
+                      (if (eq mode :arch)
+                          "David MacKenzie and Karel Zak"
+                          "David MacKenzie")
                       stream))
 
 ;;; Parsing helpers

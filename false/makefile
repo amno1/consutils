@@ -1,6 +1,8 @@
 LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
 LISPFLAGS := --noinform --no-userinit --non-interactive
 
+.PHONY: all clean
+
 all: ../bin/false
 
 ../bin/false: false.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
@@ -12,4 +14,4 @@ all: ../bin/false
 		--eval '(asdf:make "false")'
 
 clean:
-	rm -f ../bin/false src/*.fasl
+	rm -f ../bin/false

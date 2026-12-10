@@ -34,8 +34,11 @@
   (declare (type (integer 0 4096) size))
   (make-array size :element-type '(unsigned-byte 8) :initial-element 0))
 
+(defparameter *sbcl-sigs* '(4 5 7 8 11 12)
+  "ILL, TRAP, BUS, FPE, SEGV and USR2, whose handlers SBCL itself relies on.")
+
 (defparameter *term-sigs*
-  '(14 2 3 1 15 13 10 12 4 5 6 7 8 11 24 25 31 26 27 29 30 16))
+  '(14 2 3 1 15 13 10 6 24 25 31 26 27 29 30 16))
 
 (defun operand-to-sig (operand)
   "Signal number [0..64] meant by OPERAND, or NIL after a diagnostic."
@@ -231,6 +234,7 @@ TIMERID-BUF then holds."
   (declare (type byte-buffer sa-buf))
   ;; The callable's address is an unsigned word.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (fill sa-buf 0)
   (let ((handler (sb-alien:alien-sap
                   (sb-alien:alien-callable-function '%noop-sig-handler))))
     (sb-sys:with-pinned-objects (sa-buf)
@@ -253,13 +257,15 @@ TIMERID-BUF then holds."
       (let ((set (sb-sys:vector-sap wait-set)))
         (%sigemptyset set)
         (dolist (s *term-sigs*)
-          (when (%sig-needs-handling-p s term sa-buf)
+          (when (and (not (member s *sbcl-sigs*))
+                     (%sig-needs-handling-p s term sa-buf))
             (%sigaddset set s)))
         (when (<= 1 rtmin rtmax)
           (loop for s from rtmin to rtmax
                 when (%sig-needs-handling-p s term sa-buf)
                   do (%sigaddset set s)))
-        (%sigaddset set term)
+        (when (plusp term)
+          (%sigaddset set term))
         (%sigaddset set sb-posix:sigchld)))))
 
 (declaim (inline %block-wait-set))
@@ -275,8 +281,12 @@ TIMERID-BUF then holds."
                                    (sb-sys:vector-sap orig-set)))
         (diag-errno (errno) "warning: sigprocmask")))))
 
-(defparameter *sbcl-sigs* '(4 5 7 8 11 12)
-  "ILL, TRAP, BUS, FPE, SEGV and USR2, whose handlers SBCL itself relies on.")
+(defun %restore-signal-mask (set-buf)
+  "Restore the process signal mask to SET-BUF."
+  (declare (type byte-buffer set-buf))
+  (sb-sys:with-pinned-objects (set-buf)
+    (%sigprocmask +sig-setmask+ (sb-sys:vector-sap set-buf)
+                  (sb-sys:int-sap 0))))
 
 (defun %restore-ignored-signals ()
   "SBCL puts handlers of its own in place when it starts.  Ignore again those
@@ -318,9 +328,10 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
   (let ((term (monitor-term-signal m))
         (orig-set (monitor-orig-set m)))
     (dolist (s *term-sigs*)
-      (when (> (%get-sig-handler s (monitor-sa-buf m)) 1)
+      (when (and (not (member s *sbcl-sigs*))
+                 (> (%get-sig-handler s (monitor-sa-buf m)) 1))
         (%default-signal s)))
-    (when (plusp term)
+    (when (and (plusp term) (not (member term *sbcl-sigs*)))
       (%default-signal term))
     (%default-signal sb-posix:sigalrm)
     (%default-signal sb-posix:sigchld)
@@ -402,6 +413,7 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
       (setf (monitor-timed-out-p m) t
             send (monitor-term-signal m)))
     (when (plusp (monitor-kill-after m))
+      (%delete-timers m)
       (setf (monitor-term-signal m) sb-posix:sigkill)
       (%arm-timer m (monitor-kill-after m) nil)
       (setf (monitor-kill-after m) 0.0d0))
@@ -497,6 +509,9 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
   "Supervise ARGV-LIST with DURATION timeout. Returns exit status."
   ;; The arguments are boxed into the monitor.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (unless (and argv-list (stringp (first argv-list)))
+    (diag "missing command")
+    (return-from run-timeout +exit-canceled+))
   (unless foreground-p
     ;; Fails harmlessly when we already lead a session.
     (handler-case (sb-posix:setpgid 0 0)
@@ -506,19 +521,230 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
                           :kill-after kill-after
                           :foreground-p (and foreground-p t)
                           :preserve-status-p (and preserve-status-p t)
-                          :verbose-p (and verbose-p t))))
-    (%prepare-signals m)
-    (with-c-argv (c-argv argv-list)
-      (let ((parent-pid (sb-posix:getpid)))
-        (multiple-value-bind (pid fork-errno) (%fork)
-          (case pid
-            (-1 (diag-errno fork-errno "fork system call failed")
-                +exit-canceled+)
-            (0 (%run-child m parent-pid c-argv))
-            (t (setf (monitor-pid m) pid)
-               (unwind-protect
-                    (progn (%arm-timer m duration t)
-                           (%supervise m))
-                 (%delete-timers m)))))))))
+                          :verbose-p (and verbose-p t)))
+        (caller-set (%byte-buffer +sizeof-sigset+)))
+    (sb-sys:with-pinned-objects (caller-set)
+      (%sigprocmask +sig-setmask+ (sb-sys:int-sap 0)
+                    (sb-sys:vector-sap caller-set)))
+    (unwind-protect
+         (progn
+           (%prepare-signals m)
+           (with-c-argv (c-argv argv-list)
+             (let ((parent-pid (sb-posix:getpid)))
+               (multiple-value-bind (pid fork-errno) (%fork)
+                 (case pid
+                   (-1 (diag-errno fork-errno "fork system call failed")
+                       +exit-canceled+)
+                   (0 (%run-child m parent-pid c-argv))
+                   (t (setf (monitor-pid m) pid)
+                      (unwind-protect
+                           (progn
+                             (when (plusp duration)
+                               (%arm-timer m duration t))
+                             (%supervise m))
+                        (%delete-timers m))))))))
+      (%restore-signal-mask caller-set))))
+
+
+;;; Host-safe supervision via spawn-process + pidfd/poll
+
+(defconstant +pollin+ 1)
+
+(declaim (inline %monotonic-ns))
+(defun %monotonic-ns ()
+  "Current real-time clock timestamp in nanoseconds."
+  ;; Integer arithmetic can exceed fixnum bounds on 32-bit or long runs.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (values (truncate (* (get-internal-real-time) 1000000000)
+                    internal-time-units-per-second)))
+
+(defun %duration-to-ns (seconds)
+  "Convert positive SECONDS to positive nanoseconds, or NIL for >= 1e9 seconds."
+  (declare (type double-float seconds))
+  (cond ((<= seconds 0.0d0) 0)
+        ((>= seconds 1.0d9) nil)
+        (t (max 1 (the (integer 0 *) (truncate (* seconds 1.0d9)))))))
+
+(defun %send-pid-signal (pid pidfd sig)
+  "Send SIG to PID via PIDFD when available, falling back to kill(2)."
+  (declare (type fixnum pid pidfd sig))
+  (unless (and (>= pidfd 0)
+               (zerop (%pidfd-send-signal pidfd sig (sb-sys:int-sap 0) 0)))
+    (handler-case (sb-posix:kill pid sig)
+      (sb-posix:syscall-error ()))))
+
+(defun %send-timeout-signals (pid pidfd sig foreground cmd-name verbose)
+  "Deliver SIG (and SIGCONT when needed) to PID and its process group."
+  ;; cmd-name can be a string or octet vector.
+  (declare (type fixnum pid pidfd sig)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when verbose
+    (diag "sending signal ~a to command ~a"
+          (sig-to-str sig)
+          (quote-arg cmd-name)))
+  (%send-pid-signal pid pidfd sig)
+  (unless foreground
+    (handler-case (sb-posix:kill (- pid) sig)
+      (sb-posix:syscall-error ()))
+    (unless (or (= sig sb-posix:sigkill) (= sig sb-posix:sigcont))
+      (%send-pid-signal pid pidfd sb-posix:sigcont)
+      (handler-case (sb-posix:kill (- pid) sb-posix:sigcont)
+        (sb-posix:syscall-error ())))))
+
+(defun %poll-wait-step (pidfd deadline-ns pollfd-buf req-buf rem-buf)
+  "Wait once until PIDFD becomes readable, DEADLINE-NS expires, or a sleep slice ends.
+Returns :EXPIRED if deadline was already reached, otherwise NIL."
+  ;; Mixed integer nanoseconds vs SAP polling buffers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((remaining-ns (when deadline-ns (- deadline-ns (%monotonic-ns)))))
+    (when (and remaining-ns (<= remaining-ns 0))
+      (return-from %poll-wait-step :expired))
+    (cond
+      ((>= pidfd 0)
+       (let ((timeout-ms (if remaining-ns
+                             (min 1000000 (ceiling remaining-ns 1000000))
+                             -1)))
+         (sb-sys:with-pinned-objects (pollfd-buf)
+           (let ((sap (sb-sys:vector-sap pollfd-buf)))
+             (setf (sb-sys:signed-sap-ref-32 sap 0) pidfd
+                   (sb-sys:signed-sap-ref-16 sap 4) +pollin+
+                   (sb-sys:signed-sap-ref-16 sap 6) 0)
+             (%poll sap 1 timeout-ms))))
+       nil)
+      (t
+       (let ((slice-ns (if remaining-ns (min 5000000 remaining-ns) 5000000)))
+         (sb-sys:with-pinned-objects (req-buf rem-buf)
+           (let ((rsap (sb-sys:vector-sap req-buf)))
+             (multiple-value-bind (sec nsec) (truncate slice-ns 1000000000)
+               (setf (sb-sys:signed-sap-ref-64 rsap 0) sec
+                     (sb-sys:signed-sap-ref-64 rsap 8) nsec)
+               (%nanosleep rsap (sb-sys:vector-sap rem-buf))))))
+       nil))))
+
+(defun %decode-spawn-timeout-status (wstat timed-out-p preserve-status)
+  "Compute final exit code for spawned command WAITPID status WSTAT."
+  (declare (type (unsigned-byte 32) wstat))
+  (let ((low7 (logand wstat #x7f)))
+    (cond ((zerop low7)
+           (let ((code (ldb (byte 8 8) wstat)))
+             (if (and timed-out-p (not preserve-status)) +exit-timedout+ code)))
+          ((< low7 #x7f)
+           (when (logtest wstat #x80)
+             (diag "the monitored command dumped core"))
+           (let ((preserve (or preserve-status
+                               (and timed-out-p (= low7 sb-posix:sigkill)))))
+             (if (and timed-out-p (not preserve))
+                 +exit-timedout+
+                 (+ 128 low7))))
+          (t
+           (diag "unknown status from command (~d)" wstat)
+           (if (and timed-out-p (not preserve-status)) +exit-timedout+ 1)))))
+
+(defun spawn-timeout (duration command
+                      &key (kill-after 0.0d0) (signal 15)
+                           foreground preserve-status verbose
+                           (environment nil env-supplied-p))
+  "Spawn COMMAND in isolation with DURATION timeout without mutating host
+process group or global signal handlers/masks.
+
+Returns (VALUES EXIT-STATUS TIMED-OUT-P ERRNO)."
+  ;; Public API: accepts numeric/list values and returns boxed integer status.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((cmd-list (if (listp command) command (list command))))
+    (unless (and cmd-list
+                 (typep (first cmd-list) '(or string (vector (unsigned-byte 8)))))
+      (diag "missing command")
+      (return-from spawn-timeout (values +exit-canceled+ nil 0)))
+    (unless (and (realp duration) (>= duration 0))
+      (diag "invalid time interval")
+      (return-from spawn-timeout (values +exit-canceled+ nil 0)))
+    (unless (and (realp kill-after) (>= kill-after 0))
+      (diag "invalid kill-after interval")
+      (return-from spawn-timeout (values +exit-canceled+ nil 0)))
+    (unless (and (integerp signal) (<= 0 signal 64))
+      (diag "invalid signal")
+      (return-from spawn-timeout (values +exit-canceled+ nil 0)))
+    (let* ((dur (float duration 0.0d0))
+           (ka (float kill-after 0.0d0))
+           (flags (if foreground
+                      +spawn-reset-signals+
+                      (logior +spawn-reset-signals+ +spawn-setpgid+)))
+           (cmd-name (first cmd-list)))
+      (multiple-value-bind (pid stage serr)
+          (apply #'spawn-process cmd-list :flags flags :wait nil
+                 (when env-supplied-p (list :environment environment)))
+        (unless pid
+          (if (eq stage :execve)
+              (progn
+                (diag-errno serr "failed to run command ~a" (quote-arg cmd-name))
+                (return-from spawn-timeout
+                  (values (if (eql serr sb-posix:enoent)
+                              +exit-enoent+
+                              +exit-cannot-invoke+)
+                          nil serr)))
+              (progn
+                (diag-errno serr "cannot run command ~a" (quote-arg cmd-name))
+                (return-from spawn-timeout (values +exit-canceled+ nil serr)))))
+        (let ((pidfd (%pidfd-open pid 0))
+              (reaped-p nil)
+              (timed-out-p nil)
+              (phase (if (plusp dur) :waiting-deadline :done-signaling))
+              (dur-ns (when (plusp dur) (%duration-to-ns dur)))
+              (ka-ns (when (plusp ka) (%duration-to-ns ka)))
+              (deadline-ns nil)
+              (pollfd-buf (%byte-buffer 8))
+              (req-buf (%byte-buffer 16))
+              (rem-buf (%byte-buffer 16)))
+          (when dur-ns
+            (setf deadline-ns (+ (%monotonic-ns) dur-ns)))
+          (unwind-protect
+               (loop
+                 (multiple-value-bind (res wstat werr) (%poll-child pid)
+                   (cond
+                     ((> res 0)
+                      (setf reaped-p t)
+                      (return (values (%decode-spawn-timeout-status
+                                       wstat timed-out-p preserve-status)
+                                      timed-out-p
+                                      0)))
+                     ((< res 0)
+                      (unless (= werr sb-posix:eintr)
+                        (setf reaped-p t)
+                        (diag-errno werr "error waiting for command")
+                        (return (values +exit-canceled+ timed-out-p werr))))
+                     (t
+                      (when (eq (%poll-wait-step pidfd deadline-ns
+                                                 pollfd-buf req-buf rem-buf)
+                                :expired)
+                        (ecase phase
+                          (:waiting-deadline
+                           (setf timed-out-p t)
+                           (%send-timeout-signals pid pidfd signal
+                                                  foreground cmd-name verbose)
+                           (cond ((not (plusp ka))
+                                  (setf phase :done-signaling
+                                        deadline-ns nil))
+                                 ((null ka-ns)
+                                  (setf phase :waiting-kill
+                                        deadline-ns nil))
+                                 (t
+                                  (setf phase :waiting-kill
+                                        deadline-ns (+ (%monotonic-ns) ka-ns)))))
+                          (:waiting-kill
+                           (%send-timeout-signals pid pidfd sb-posix:sigkill
+                                                  foreground cmd-name verbose)
+                           (setf phase :done-signaling
+                                 deadline-ns nil))
+                          (:done-signaling
+                           (setf deadline-ns nil))))))))
+            (when (>= pidfd 0)
+              (%close pidfd))
+            (unless reaped-p
+              (unless foreground
+                (handler-case (sb-posix:kill (- pid) sb-posix:sigkill)
+                  (sb-posix:syscall-error ())))
+              (handler-case (sb-posix:kill pid sb-posix:sigkill)
+                (sb-posix:syscall-error ()))
+              (wait-process pid :error-on-echild nil))))))))
 
 ;;; api.cl ends here

@@ -22,8 +22,6 @@
 
 (in-package :pathchk)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("pathchk")
   (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))

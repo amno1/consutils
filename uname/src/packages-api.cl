@@ -19,10 +19,6 @@
 (defpackage #:uname.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
    #:utsname-strings
    #:strerror)
   (:export

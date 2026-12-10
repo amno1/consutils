@@ -1,5 +1,4 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require :sb-posix)
   (unless (find-package :unlink.system)
     (defpackage :unlink.system
       (:use :common-lisp :asdf)))
@@ -22,12 +21,12 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("consutils-common")
+  :depends-on ("sb-posix" "consutils-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
                              (src "api")
-                             (src "unlink-driver")))))
+                             (src "driver")))))
 
 (defsystem :unlink
   :description "Unlink program"

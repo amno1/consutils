@@ -1,6 +1,8 @@
 LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
 LISPFLAGS := --noinform --no-userinit --non-interactive
 
+.PHONY: all clean
+
 all: ../bin/env
 
 ../bin/env: env.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
@@ -12,4 +14,4 @@ all: ../bin/env
 		--eval '(asdf:make "env")'
 
 clean:
-	rm -f ../bin/env src/*.fasl
+	rm -f ../bin/env

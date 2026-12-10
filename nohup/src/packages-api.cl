@@ -21,28 +21,32 @@
   (:import-from #:consutils.common
    #:cstring
    #:errno
-   #:cstr
    #:with-cstrings
-   #:strerror
    #:clear-errno
    #:%isatty
    #:%open
    #:%dup2
    #:%close
    #:%signal
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:write-string-fd
+   #:%getenv
+   #:quoteaf-arg
    #:diag
    #:diag-errno
    #:+exit-canceled+
    #:+exit-cannot-invoke+
-   #:+exit-enoent+)
+   #:+exit-enoent+
+   #:spawn-process
+   #:wait-process
+   #:+spawn-ignore-sighup+
+   #:+spawn-reset-signals+
+   #:+spawn-open-devnull+
+   #:+spawn-open-nohup+
+   #:+spawn-nohup-dup-stdout+
+   #:+spawn-nohup-dup-stderr+)
   (:export
    #:fd-reopen
    #:open-nohup-out
-   #:exec-command))
+   #:exec-command
+   #:spawn-nohup))
 
 ;;; packages-api.cl ends here

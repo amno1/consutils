@@ -21,21 +21,9 @@
   (:import-from #:character-classes
    #:decimal-digit-char-p)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
    #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:%write
-   #:%read
-   #:%isatty
    #:*out-stream*
    #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:write-string-fd
-   #:diag
    #:diag-errno
    #:*exit-on-error*
    #:exit-error

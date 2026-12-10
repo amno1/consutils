@@ -25,21 +25,26 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun make-output-job (files policy)
-  "A job copying to standard output and FILES under the error POLICY."
+(defun make-output-job (files policy &key append)
+  "A job copying to standard output and FILES under the error POLICY.
+When APPEND is true, file outputs start in :RW drain mode because splice(2)
+rejects O_APPEND file descriptors."
   (declare (type list files))
   (let ((nfiles (length files)))
     (flet ((per-output (initial)
              (make-array (1+ nfiles) :initial-element initial)))
-      (make-job :names (coerce (cons "standard output" files) 'simple-vector)
-                :fds (per-output -1)
-                :pollable (per-output nil)
-                :drain-modes (per-output :splice)
-                :pipes (per-output nil)
-                :nfiles nfiles
-                :policy policy
-                :pipe-check (and (member policy '(:warn-nopipe :exit-nopipe))
-                                 (iopoll-input-ok 0))))))
+      (let ((modes (per-output (if append :rw :splice))))
+        (when append
+          (setf (svref modes 0) :splice))
+        (make-job :names (coerce (cons "standard output" files) 'simple-vector)
+                  :fds (per-output -1)
+                  :pollable (per-output nil)
+                  :drain-modes modes
+                  :pipes (per-output nil)
+                  :nfiles nfiles
+                  :policy policy
+                  :pipe-check (and (member policy '(:warn-nopipe :exit-nopipe))
+                                   (iopoll-input-ok 0)))))))
 
 (defun add-output (job i fd)
   "Make FD output I of JOB."
@@ -121,7 +126,7 @@ open by an exit part way through."
           do (setf (svref (job-fds job) i) -1)
              (ignore-errors (sb-posix:close fd)))
   (unless (zerop (sb-sys:sap-int (job-buffer job)))
-    (free-buffer (job-buffer job))))
+    (%free (job-buffer job))))
 
 (defun run (config &key close-stdin)
   "Copy standard input to standard output and the files of CONFIG.  Returns
@@ -131,7 +136,8 @@ does."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (catch 'tee-exit
     (let* ((files (tee-config-files config))
-           (job (make-output-job files (tee-config-output-error config))))
+           (job (make-output-job files (tee-config-output-error config)
+                                 :append (tee-config-append config))))
       (unwind-protect
            (progn
              (open-outputs job files (tee-config-append config))

@@ -39,7 +39,7 @@
   (let* ((mode (if (equal *program-name* "arch") :arch :uname))
          (config (parse-cli-args (rest sb-ext:*posix-argv*) :mode mode)))
     (case (uname-config-action config)
-      (:help    (print-help :mode mode) 0)
+      (:help    (print-help *standard-output* mode) 0)
       (:version (print-version *standard-output* mode) 0)
       (t (%output config)))))
 

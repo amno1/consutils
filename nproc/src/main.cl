@@ -22,9 +22,8 @@
 
 (in-package :nproc)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("nproc")
+  (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (nproc-config-action config)
       (run config))))

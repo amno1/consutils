@@ -23,8 +23,6 @@
 
 (in-package :pathchk)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (pathchk-config (:copier nil))
   (action :check :type (member :check :help :version))
   (basic-portability-p nil :type boolean)
@@ -33,9 +31,9 @@
 
 (declaim (type list *long-options*))
 (defparameter *long-options*
-  '(("portability" :portability)
-    ("help" :help)
-    ("version" :version)))
+  '(("portability" nil :portability)
+    ("help" nil :help)
+    ("version" nil :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]... NAME...

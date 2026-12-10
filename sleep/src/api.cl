@@ -22,8 +22,6 @@
 
 (in-package :sleep.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (declaim (ftype (function (double-float) (values (or null errno) &optional))
                 xnanosleep)
          (ftype (function () (values &optional)) %pause-while-interrupted))
@@ -32,34 +30,30 @@
   "Wait for signals for as long as pause(2) is merely interrupted."
   (loop
     ;; pause(2) only ever returns by failing.
-    (handler-case (sb-posix:pause)
-      (sb-posix:syscall-error (e)
-        (unless (= (the (signed-byte 32) (sb-posix:syscall-errno e))
-                   sb-posix:eintr)
-          (return (values)))))))
+    (clear-errno)
+    (%pause)
+    (unless (= (errno) sb-posix:eintr)
+      (return (values)))))
 
 (defun xnanosleep (seconds)
   "Sleep for SECONDS, resuming across EINTR.
 Returns NIL on success or errno on clock failure."
-  ;; The SAP is boxed to pass it to the out-of-line binding.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-int:with-float-traps-masked (:overflow :underflow
-                                   :invalid :divide-by-zero :inexact)
-    ;; More than a timespec holds.  Should pause fail, sleep as long as one
-    ;; can, as gnulib does.
-    (when (<= (float +time-t-max+ 0.0d0) seconds)
-      (%pause-while-interrupted)))
+  ;; More than a timespec holds.  Should pause fail, sleep as long as one
+  ;; can, as gnulib does.  FLOAT-NAN-P inspects bits without trapping.
+  (when (and (not (sb-ext:float-nan-p seconds))
+             (<= (float +time-t-max+ 0.0d0) seconds))
+    (%pause-while-interrupted))
   (multiple-value-bind (sec nsec) (dtotimespec seconds)
-    (sb-alien:with-alien ((ts (array sb-alien:long 2)))
+    ;; 64-bit fields cover both LP64 and time64/x32 struct timespec.
+    (sb-alien:with-alien ((ts (array (sb-alien:signed 64) 2)))
       (setf (sb-alien:deref ts 0) sec
             (sb-alien:deref ts 1) nsec)
-      (loop
-       with sap = (sb-alien:alien-sap ts) do
-       (clear-errno)
-       (when (zerop (%nanosleep sap sap))
-         (return nil))
-       (let ((err (errno)))
-         (unless (or (= err sb-posix:eintr) (zerop err))
-           (return err)))))))
+      (loop with sap = (sb-alien:alien-sap ts)
+            do (clear-errno)
+               (when (zerop (%nanosleep sap sap))
+                 (return nil))
+               (let ((err (errno)))
+                 (unless (= err sb-posix:eintr)
+                   (return err)))))))
 
 ;;; api.cl ends here

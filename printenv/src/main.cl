@@ -22,10 +22,11 @@
 
 (in-package :printenv)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main
     ("printenv" :error-code +exit-trouble+ :usage-exit-code +exit-trouble+)
-    (run (parse-cli-args (rest sb-ext:*posix-argv*))))
+  (%setlocale +lc-all+ "")
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (printenv-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

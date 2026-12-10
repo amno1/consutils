@@ -24,8 +24,6 @@
 
 (in-package :runcon)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (runcon-config (:copier nil))
   (action :run :type (member :run :help :version))
   (role nil :type (or null string))
@@ -86,8 +84,20 @@ Exit status:
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a RUNCON-CONFIG. Exits 125 on error."
   (let ((config (make-runcon-config)))
-    (macrolet ((set-once (place label)
-                 `(setf ,place (%set-once ,place value ,label))))
+    (flet ((set-once (field val)
+             (ecase field
+               (:role
+                (setf (runcon-config-role config)
+                      (%set-once (runcon-config-role config) val "roles")))
+               (:type
+                (setf (runcon-config-type config)
+                      (%set-once (runcon-config-type config) val "types")))
+               (:user
+                (setf (runcon-config-user config)
+                      (%set-once (runcon-config-user config) val "users")))
+               (:range
+                (setf (runcon-config-range config)
+                      (%set-once (runcon-config-range config) val "levelranges"))))))
       (let ((rest-args
               (with-cli-args (args :long *long-options*
                                    :short "+r:t:u:l:c"
@@ -95,14 +105,10 @@ Exit status:
                                    :exit-code +exit-canceled+
                                    :diag-long-arg-p t
                                    :value value)
-                ((#\r :role)
-                 (set-once (runcon-config-role config) "roles"))
-                ((#\t :type)
-                 (set-once (runcon-config-type config) "types"))
-                ((#\u :user)
-                 (set-once (runcon-config-user config) "users"))
-                ((#\l :range)
-                 (set-once (runcon-config-range config) "levelranges"))
+                ((#\r :role) (set-once :role value))
+                ((#\t :type) (set-once :type value))
+                ((#\u :user) (set-once :user value))
+                ((#\l :range) (set-once :range value))
                 ((#\c :compute) (setf (runcon-config-compute-trans-p config) t))
                 (:help (setf (runcon-config-action config) :help)
                        (return-from parse-cli-args config))

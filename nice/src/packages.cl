@@ -25,10 +25,19 @@
    #:*help-header*
    #:define-main
    #:with-cli-args
+   #:with-cstrings
    #:quote-arg
    #:print-version-info
    #:*invocation-name*
    #:program-usage-failure
+   #:maybe-exit
+   #:%setlocale
+   #:+lc-all+
+   #:diag
+   #:diag-errno
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
    #:integer-octets
    #:*out*
    #:out-byte
@@ -36,21 +45,13 @@
    #:flush-output-buffer
    #:with-help-and-version)
   (:import-from #:nice.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:+nzero+
-   #:diag
-   #:diag-errno)
+   #:+nzero+)
   (:export
    #:parse-adjustment
    #:get-niceness
    #:adjust-niceness
    #:exec-command
+   #:spawn-nice
    #:nice-config
    #:make-nice-config
    #:nice-config-action

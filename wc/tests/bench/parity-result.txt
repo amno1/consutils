@@ -1,0 +1,63 @@
+wordcount correctness & locale-divergence suite
+bin: /home/arthur/repos/cl/consutils/bin/wc
+gnu: /usr/bin/wc
+backends checked: generic(1t), avx2(1t), avx512(1t), avx512(8t, 64KiB chunks)
+
+corpus             | mode   |       lines |       words |       chars | status
+------------------------------------------------------------------------------------
+[Pair 1]
+  plato-en.txt -- ASCII Plato (Tier 0)
+plato-en.txt       | C      |      82,930 |     698,971 |   3,835,642 | OK (backends==GNU)
+plato-en.txt       | UTF-8  |      82,930 |     698,971 |   3,835,642 | OK (backends==GNU)
+plato-en.txt       | POSIX  |      82,930 |     698,971 |   3,835,642 | OK (backends==GNU)
+  plato-el.txt -- Greek Plato (2B CE..CF, Tier 1A)
+plato-el.txt       | C      |       7,084 |      14,064 |     686,266 | OK (backends agree; GNU C -w=65,311)
+plato-el.txt       | UTF-8  |       7,084 |      64,967 |     399,053 | OK (backends==GNU)
+plato-el.txt       | POSIX  |       7,084 |      64,967 |     399,053 | OK (backends==GNU)
+  ell-polytonic.txt -- Polytonic Greek (3B E1 BC..BF, Tier 2)
+ell-polytonic.txt  | C      |         591 |         245 |      27,039 | OK (backends agree; GNU C -w=1,918)
+ell-polytonic.txt  | UTF-8  |         591 |       1,912 |      14,616 | OK (backends==GNU)
+ell-polytonic.txt  | POSIX  |         591 |       1,912 |      14,616 | OK (backends==GNU)
+  hugo-fr.txt -- Hugo Les Miserables (PG #17489+#17518)
+hugo-fr.txt        | C      |      30,669 |     231,710 |   1,497,187 | OK (backends agree; GNU C -w=236,703)
+hugo-fr.txt        | UTF-8  |      30,669 |     236,230 |   1,458,985 | OK (backends==GNU)
+hugo-fr.txt        | POSIX  |      30,669 |     236,230 |   1,458,985 | OK (backends==GNU)
+  hugo-fr-typo.txt -- Hugo French w/ U+00A0 & U+202F spacing
+hugo-fr-typo.txt   | C      |      30,669 |     231,710 |   1,516,186 | OK (backends agree; GNU C -w=238,677)
+hugo-fr-typo.txt   | UTF-8  |      30,669 |     243,220 |   1,465,976 | OK (backends==GNU)
+hugo-fr-typo.txt   | POSIX  |      30,669 |     236,230 |   1,465,976 | OK (backends==GNU)
+[Pair 2]
+  cyrillic.txt -- UDHR Cyrillic (2B D0..D3, Tier 1A)
+cyrillic.txt       | C      |      17,593 |       7,037 |     626,789 | OK (backends agree; GNU C -w=41,688)
+cyrillic.txt       | UTF-8  |      17,593 |      41,624 |     368,151 | OK (backends==GNU)
+cyrillic.txt       | POSIX  |      17,593 |      41,624 |     368,151 | OK (backends==GNU)
+  hongloumeng.txt -- Hongloumeng Han (3B E4..E9 + U+3000)
+hongloumeng.txt    | C      |      28,797 |       8,181 |   2,663,455 | OK (backends agree; GNU C -w=56,496)
+hongloumeng.txt    | UTF-8  |      28,797 |      38,029 |     954,114 | OK (backends==GNU)
+hongloumeng.txt    | POSIX  |      28,797 |      38,029 |     954,114 | OK (backends==GNU)
+  wagahai-jp.txt -- Soseki Wagahai (E3 Kana + Han + U+3000)
+wagahai-jp.txt     | C      |       2,376 |          90 |   1,120,767 | OK (backends agree; GNU C -w=8,522)
+wagahai-jp.txt     | UTF-8  |       2,376 |       2,458 |     377,325 | OK (backends==GNU)
+wagahai-jp.txt     | POSIX  |       2,376 |       2,458 |     377,325 | OK (backends==GNU)
+  rashomon-jp.txt -- Akutagawa Rashomon (Kana + Han + U+3000)
+rashomon-jp.txt    | C      |         594 |       3,095 |      38,473 | OK (backends agree; GNU C -w=3,322)
+rashomon-jp.txt    | UTF-8  |         594 |       3,287 |      26,440 | OK (backends==GNU)
+rashomon-jp.txt    | POSIX  |         594 |       3,287 |      26,440 | OK (backends==GNU)
+[Pair 3]
+  udhr-all.txt -- UDHR 533 languages (Scripts 1-4B + WS)
+udhr-all.txt       | C      |     310,075 |     740,490 |   8,202,519 | OK (backends agree; GNU C -w=873,335)
+udhr-all.txt       | UTF-8  |     310,075 |     863,611 |   6,640,812 | OK (backends==GNU)
+udhr-all.txt       | POSIX  |     310,075 |     863,604 |   6,640,812 | OK (backends==GNU)
+  emoji-test.txt -- Unicode emoji-test.txt (F0 9F + ZWJ + Cn)
+emoji-test.txt     | C      |       5,537 |      63,372 |     671,655 | OK (backends agree; GNU C -w=68,627)
+emoji-test.txt     | UTF-8  |       5,537 |      68,604 |     625,517 | OK (backends==GNU)
+emoji-test.txt     | POSIX  |       5,537 |      68,604 |     625,517 | OK (backends==GNU)
+  stress-all.txt -- UDHR + emoji-test combined stress
+stress-all.txt     | C      |     315,612 |     803,862 |   8,874,174 | OK (backends agree; GNU C -w=941,962)
+stress-all.txt     | UTF-8  |     315,612 |     932,215 |   7,266,329 | OK (backends==GNU)
+stress-all.txt     | POSIX  |     315,612 |     932,208 |   7,266,329 | OK (backends==GNU)
+
+Note: In LC_ALL=C, GNU coreutils treats C0 controls and 0x80..0xFF (minus 0xA0) as visible,
+whereas consutils treats non-printable ASCII and high bytes as transparent in single-byte mode;
+all four consutils backends match identically in all 3 modes and match GNU wc bit-for-bit in
+both UTF-8 modes.

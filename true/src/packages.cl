@@ -24,7 +24,8 @@
    #:print-version-info
    #:define-main
    #:error-text
-   #:*invocation-name*)
+   #:*invocation-name*
+   #:*program-name*)
   (:export
    #:+true-status+
    #:+false-status+

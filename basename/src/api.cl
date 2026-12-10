@@ -70,20 +70,23 @@
 
 (defun strip-trailing-slashes (path)
   "Remove trailing slashes from PATH, preserving the root directory.
+Returns a simple string (non-simple inputs may return a fresh simple copy
+even when unchanged).
 
   (strip-trailing-slashes \"a/b//\")  => \"a/b\"
   (strip-trailing-slashes \"/\")     => \"/\"
   (strip-trailing-slashes \"///\")   => \"/\""
+  (declare (type string path))
   (with-cstrings (path)
     (let* ((len (length path))
-           (end (if (zerop len) 0 (strip-slashes-end path 0 len))))
+           (end (strip-slashes-end path 0 len)))
       (if (= end len)
           path
           (subseq path 0 end)))))
 
 (defun base-name (name)
   "Return the last component of NAME with trailing slashes stripped.
-   Mirrors gnulib's base_name on POSIX systems.
+Mirrors gnulib's base_name via CONSUTILS.COMMON:PROGRAM-BASENAME.
 
   (base-name \"a/b/c\")  => \"c\"
   (base-name \"a/b/\")   => \"b\"
@@ -94,8 +97,9 @@
 
 (defun strip-suffix (name suffix)
   "Remove SUFFIX from the end of NAME if present, unless NAME consists
-   entirely of SUFFIX (in which case NAME is returned unchanged).
-   Empty suffixes never strip."
+entirely of SUFFIX (in which case a simple-string copy of NAME is returned
+unchanged). Empty suffixes never strip."
+  (declare (type string name suffix))
   (with-cstrings (name suffix)
     (let ((end (suffix-end name 0 (length name) suffix)))
       (if (= end (length name))
@@ -107,11 +111,15 @@
   "Return the basename of NAME, optionally stripping SUFFIX.
 
    Pure library function — does not append a terminator, does not quote,
-   does not touch any stream. Mirrors GNU basename's core logic:
+   does not touch any stream. Returns a simple string (non-simple inputs may
+   return a coerced simple copy even when unchanged). Mirrors GNU basename's
+   core logic:
 
    - Directory components and trailing slashes are stripped.
    - SUFFIX is removed when present and NAME's basename is a relative
      path, unless the basename consists entirely of SUFFIX."
+  (declare (type string name)
+           (type (or null string) suffix))
   (with-cstrings (name)
     (let ((suffix (and suffix (cstr suffix))))
       (declare (type (or null cstring) suffix))

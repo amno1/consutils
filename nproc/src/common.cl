@@ -22,8 +22,6 @@
 
 (in-package :nproc.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defconstant +sc-nprocessors-conf+ 83)
 
 ;;; common.cl ends here

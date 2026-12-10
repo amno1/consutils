@@ -46,12 +46,12 @@
         (map 'string #'code-char (subseq buf 0 n))))))
 
 (defun lisp-result (thunk)
-  (setf consutils.util::*out-pos* 0)
+  (setf (fill-pointer consutils.common:*out*) 0)
   (let* ((n (funcall thunk))
-         (end consutils.util::*out-pos*)
+         (end (fill-pointer consutils.common:*out*))
          (text (map 'string #'code-char
-                    (subseq consutils.util::*out-buf* 0 end))))
-    (setf consutils.util::*out-pos* 0)
+                    (subseq consutils.common:*out* 0 end))))
+    (setf (fill-pointer consutils.common:*out*) 0)
     (unless (= n end)
       (format t "length ~d reported, ~d written~%" n end))
     text))

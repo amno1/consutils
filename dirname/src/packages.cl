@@ -29,11 +29,6 @@
    #:listing-quoting-style
    #:with-cli-args
    #:print-version-info)
-  (:import-from #:dirname.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:path-separator-p)
   (:export
    #:dirname
    #:dir-len

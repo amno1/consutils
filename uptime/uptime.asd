@@ -1,5 +1,4 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require :sb-posix)
   (unless (find-package :uptime.system)
     (defpackage :uptime.system
       (:use :common-lisp :asdf)))
@@ -34,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:uptime/api "consutils-common")
+  :depends-on (:uptime/api "consutils-common" "consutils-utmp")
   :build-operation program-op
   :build-pathname "../bin/uptime"
   :entry-point "uptime::main"

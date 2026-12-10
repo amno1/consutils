@@ -300,6 +300,7 @@ Returns false if the value is bad but parsing should go on."
              (du-config-max-depth-specified config))
     (if (zerop (du-config-max-depth config))
         (diag "warning: summarizing is the same as using --max-depth=0")
+        ;; Matches GNU du's exact fatal wording despite the "warning:" prefix.
         (program-usage-failure
          "warning: summarizing conflicts with --max-depth=~d"
          (du-config-max-depth config)))))

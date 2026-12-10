@@ -29,12 +29,11 @@
 
       ;; 1. Missing boot time → warning but continue.
       (when (zerop boot-time)
-        (cond
-          (read-failed
-           (format error-stream "~a: couldn't get boot time: ~a~%"
-                   *program-name* (strerror read-errno)))
-          (t
-           (format error-stream "~a: couldn't get boot time~%" *program-name*)))
+        (format error-stream "~a: couldn't get boot time~@[: ~a~]~%"
+                *program-name*
+                (and read-failed read-errno (plusp read-errno)
+                     (strerror read-errno)))
+        (finish-output error-stream)
         (setf status 1))
 
       ;; 2. Current time.
@@ -69,17 +68,9 @@
 
         ;; 4. Load average.
         (let ((avg (get-loadavg)))
-          (cond
-            ((null avg)
-             (terpri stream))
-            (t
-             (when (>= (length avg) 1)
-               (format stream ",  load average: ~,2f" (first avg)))
-             (when (>= (length avg) 2)
-               (format stream ", ~,2f" (second avg)))
-             (when (>= (length avg) 3)
-               (format stream ", ~,2f" (third avg)))
-             (terpri stream))))
+          (if avg
+              (format stream ",  load average: ~{~,2f~^, ~}~%" avg)
+              (terpri stream)))
 
         status))))
 

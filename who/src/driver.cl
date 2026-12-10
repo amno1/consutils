@@ -8,7 +8,7 @@
 
 ;;; Commentary:
 
-;;; The driver: WHO-CONFIG struct, SCAN-ENTRIES, LIST-ENTRIES-WHO, WHO.
+;;; The driver: SCAN-ENTRIES, LIST-ENTRIES-WHO, WHO.
 
 ;;; Code:
 
@@ -16,45 +16,32 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *boottime* most-negative-fixnum
-  "The latest BOOT_TIME record seen so far by SCAN-ENTRIES.")
-
-(defstruct (who-config (:copier nil))
-  (do-lookup       nil :type boolean)
-  (short-list      nil :type boolean)
-  (short-output    nil :type boolean)
-  (include-idle    nil :type boolean)
-  (include-heading nil :type boolean)
-  (include-mesg    nil :type boolean)
-  (include-exit    nil :type boolean)
-  (need-boottime   nil :type boolean)
-  (need-deadprocs  nil :type boolean)
-  (need-login      nil :type boolean)
-  (need-initspawn  nil :type boolean)
-  (need-clockchange nil :type boolean)
-  (need-runlevel   nil :type boolean)
-  (need-users      nil :type boolean)
-  (my-line-only    nil :type boolean)
-  (time-format     "%b %e %H:%M" :type string)
-  (time-format-width 12 :type fixnum))
-
 
 ;;; TTY name for -m
+
+(defun %dev-offset (path)
+  "Return 5 if PATH begins with \"/dev/\", otherwise 0."
+  (declare (type string path))
+  (with-cstrings (path)
+    (if (and (>= (length path) 5)
+             (string= path "/dev/" :end1 5))
+        5
+        0)))
 
 (defun %stdin-tty-name ()
   "Return ttyname(STDIN_FILENO) with the /dev/ prefix stripped, or NIL."
   (let ((full (let ((f (%ttyname 0))) (and f (cstr f)))))
     (when full
-      (if (and (>= (length full) 5)
-               (string= full "/dev/" :end1 5 :end2 5))
-          (subseq full 5)
-          full))))
+      (let ((start (%dev-offset full)))
+        (if (plusp start)
+            (subseq full start)
+            full)))))
 
-(defun %str-endswith-p (s suffix)
-  (declare (type string s suffix))
-  (with-cstrings (s suffix)
-    (and (>= (length s) (length suffix))
-         (string= s suffix :start1 (- (length s) (length suffix))))))
+(defun %same-tty-p (ut-line ttyname)
+  "Return true if UT-LINE (with optional \"/dev/\" prefix) equals TTYNAME."
+  (declare (type string ut-line ttyname))
+  (with-cstrings (ut-line ttyname)
+    (string= ut-line ttyname :start1 (%dev-offset ut-line))))
 
 
 ;;; scan-entries
@@ -75,7 +62,7 @@
       (dolist (entry entries)
         (let ((ut-type (utmp-entry-ut-type entry)))
           (when (or (not (who-config-my-line-only config))
-                    (%str-endswith-p (utmp-entry-ut-line entry) ttyname))
+                    (%same-tty-p (utmp-entry-ut-line entry) ttyname))
             (cond
               ((and (who-config-need-users config) (user-process-p entry))
                (print-user config entry))

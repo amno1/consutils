@@ -25,8 +25,6 @@
 
 (in-package :pwd)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (pwd-config (:copier nil))
   (action :run :type (member :run :help :version))
   ;; Default: -P unless POSIXLY_CORRECT is set, in which case -L.
@@ -35,10 +33,30 @@
   (extra-args nil :type list))
 
 (defparameter *long-options*
-  '(("logical" #\L)
-    ("physical" #\P)
-    ("help" :help)
-    ("version" :version)))
+  '(("logical" nil #\L)
+    ("physical" nil #\P)
+    ("help" nil :help)
+    ("version" nil :version)))
+
+(defun print-help (&optional (stream *standard-output*))
+  (format stream "Usage: ~a [OPTION]...
+Print the full filename of the current working directory.
+
+Mandatory arguments to long options are mandatory for short options too.
+  -L, --logical     use PWD from environment, even if it contains symlinks
+  -P, --physical    resolve all symlinks
+      --help        display this help and exit
+      --version     output version information and exit
+
+If no option is specified, -P is assumed.
+
+NOTE: your shell may have its own version of pwd, which usually supersedes
+the version described here.  Please refer to your shell's documentation
+for details about the options it supports.
+~%~?" *invocation-name* *help-header* '("pwd")))
+
+(defun print-version (&optional (stream *standard-output*))
+  (print-version-info "pwd" "Jim Meyering" stream))
 
 (defun parse-cli-args (argv)
   "Parse argv (excluding argv[0]) and return a PWD-CONFIG.  Exits on bad
@@ -47,6 +65,7 @@ options."
     (setf (pwd-config-extra-args config)
           (with-cli-args (argv :long *long-options*
                                :short "LP"
+                               :prefix *invocation-name*
                                :diag-long-arg-p t
                                :fail #'usage-failure
                                :key key)

@@ -30,10 +30,6 @@
    #:with-cli-args
    #:parse-standard-args
    #:print-version-info)
-  (:import-from #:uname.api
-   #:cstr
-   #:cstring
-   #:with-cstrings)
   (:export
    #:system-info
    #:make-system-info
@@ -47,6 +43,7 @@
    #:system-info-operating-system
    #:get-system-info
    #:+all-fields+
+   #:field-label
    #:uname-fields
    #:write-uname
    #:output-uname

@@ -105,29 +105,36 @@ for details about the options it supports.
 ~%~?" *help-header* '("test")))
 
 (defun print-version (&optional (stream *standard-output*))
-  (print-version-info *program-name* "Kevin Braunsdorf and Matthew Bradburn"
+  (print-version-info "[" "Kevin Braunsdorf and Matthew Bradburn"
                       stream))
 
 (defun parse-cli-args (args &optional (mode :lbracket))
   "Parse ARGS (without argv[0]) for MODE (:LBRACKET or :TEST) into TEST-CONFIG."
   (declare (type list args))
   (let ((config (make-test-config :mode mode))
-        (vec (map 'simple-vector #'cstr args)))
-    (declare (type simple-vector vec))
+        (len (length args)))
+    (declare (type fixnum len))
     (when (eq mode :lbracket)
-      (when (= (length vec) 1)
-        (cond ((string= (the cstring (svref vec 0)) "--help")
-               (setf (test-config-action config) :help)
-               (return-from parse-cli-args config))
-              ((string= (the cstring (svref vec 0)) "--version")
-               (setf (test-config-action config) :version)
-               (return-from parse-cli-args config))))
-      (when (or (zerop (length vec))
-                (string/= (the cstring (svref vec (1- (length vec)))) "]"))
+      (when (= len 1)
+        (let ((only (cstr (first args))))
+          (declare (type cstring only))
+          (cond ((string= only "--help")
+                 (setf (test-config-action config) :help)
+                 (return-from parse-cli-args config))
+                ((string= only "--version")
+                 (setf (test-config-action config) :version)
+                 (return-from parse-cli-args config)))))
+      (when (or (zerop len)
+                (string/= (cstr (first (last args))) "]"))
         (diag "missing ~a" (quote-arg "]"))
         (maybe-exit +exit-failure+))
-      (setf vec (subseq vec 0 (1- (length vec)))))
-    (setf (test-config-args config) vec)
-    config))
+      (decf len))
+    (let ((vec (make-array len)))
+      (declare (type simple-vector vec))
+      (loop for i of-type fixnum below len
+            for a in args
+            do (setf (svref vec i) (cstr a)))
+      (setf (test-config-args config) vec)
+      config)))
 
 ;;; cli-options.cl ends here

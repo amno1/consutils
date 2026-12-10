@@ -28,29 +28,10 @@
 
 ;;; Binary stream helpers
 
-(defun make-binary-stdin ()
-  (sb-sys:make-fd-stream 0 :input t :element-type '(unsigned-byte 8)
-                           :buffering :full :auto-close nil
-                           :name "basenc-stdin"))
-
 (defun make-binary-stdout ()
   (sb-sys:make-fd-stream 1 :output t :element-type '(unsigned-byte 8)
                            :buffering :full :auto-close nil
                            :name "basenc-stdout"))
-
-
-;;; Fill buffer up to LENGTH bytes from STREAM (short only on EOF).
-
-(defun read-fill (stream buffer)
-  (declare (type (simple-array (unsigned-byte 8) (*)) buffer))
-  (let* ((len (length buffer))
-         (pos 0))
-    (loop while (< pos len)
-          do (let ((new-pos (read-sequence buffer stream :start pos)))
-               (when (= new-pos pos)
-                 (return))
-               (setf pos new-pos)))
-    pos))
 
 
 ;;; Wrap-write
@@ -115,25 +96,25 @@ end of the input; returns the number of bytes."
         (replace all (the (simple-array (unsigned-byte 8) (*)) chunk)
                  :start1 pos)))))
 
-(defun run-encode (config in-fd out-stream)
-  (let* ((type (basenc-config-encoding-type config))
-         (encoder (encoder-for type))
-         (wrap (basenc-config-wrap-column config))
-         (col 0))
-    (declare (type fixnum col wrap))
-    (if (eq type :base58)
-        ;; base58 is one number, so it is encoded at the end of the input.
-        (setf col (wrap-write out-stream (funcall (the function encoder)
-                                                  (read-all in-fd)) wrap col))
-        (let ((buf
-               (make-array +enc-block-size+ :element-type '(unsigned-byte 8))))
-          (loop for n = (read-block in-fd buf)
-                while (plusp n)
-                do (let* ((block (if (= n (length buf)) buf (subseq buf 0 n)))
-                          (encoded (funcall (the function encoder) block)))
-                     (setf col (wrap-write out-stream encoded wrap col))))))
+(defun run-encode-base58 (in-fd out-stream wrap)
+  "Base58 encode all bytes from IN-FD to OUT-STREAM with optional wrapping."
+  (declare (type fixnum wrap))
+  (let ((col (wrap-write out-stream (encode-base58 (read-all in-fd)) wrap 0)))
+    (declare (type fixnum col))
     (when (and (plusp wrap) (plusp col))
       (write-byte 10 out-stream))))
+
+(defun %alloc-aligned (bytes)
+  "Allocate at least BYTES bytes with 64-byte alignment and size (POSIX/C11
+aligned_alloc requires size to be a multiple of alignment)."
+  (declare (type (and fixnum unsigned-byte) bytes)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((aligned (logandc2 (the (and fixnum unsigned-byte) (+ bytes 63)) 63))
+         (size (if (zerop aligned) 64 aligned))
+         (sap (%aligned-alloc 64 size)))
+    (when (zerop (sb-sys:sap-int sap))
+      (error "aligned_alloc(~d) failed: out of memory" size))
+    sap))
 
 
 ;;; Base64 encoding straight from file descriptor to file descriptor.
@@ -172,55 +153,111 @@ encodes whole 3-byte groups and whole AVX-512 blocks.")
     (loop while (< done size)
           do (let ((n (%write fd (sb-sys:sap+ buf done) (- size done))))
                (cond ((plusp n) (incf done n))
+                     ((zerop n) (error "write error: zero-byte write"))
                      ((/= (sb-alien:get-errno) sb-unix:eintr)
                       (fd-error "write error")))))))
+
+(defun encode-fd-chunk-geometry (encoding)
+  "Return (values chunk-bytes max-encoded-bytes) for streaming ENCODING so each
+round emits whole groups and keeps L2 cache footprint small."
+  (ecase encoding
+    ((:base64 :base64url)
+     (let ((c (* 48 4096))) (values c (* 4 (floor c 3)))))
+    ((:base32 :base32hex)
+     (let ((c (* 40 4096))) (values c (* 8 (floor c 5)))))
+    (:base16
+     (let ((c (* 32 4096))) (values c (* 2 c))))
+    ((:base2msbf :base2lsbf)
+     (let ((c (* 8 4096))) (values c (* 8 c))))
+    (:z85
+     (let ((c (* 32 4096))) (values c (* 5 (floor c 4)))))))
+
+(defun encode-fd (encoding in-fd out-fd wrap-column &key (implementation :auto))
+  "Stream ENCODING (all fixed-group encodings except :base58) straight from IN-FD
+to OUT-FD, breaking lines every WRAP-COLUMN characters (no breaks if 0)."
+  (declare (type fixnum in-fd out-fd wrap-column))
+  ;; Raw buffers and boxed words handed to the kernel and syscall wrappers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (chunk-size encoded-size)
+      (encode-fd-chunk-geometry encoding)
+    (declare (type fixnum chunk-size encoded-size))
+    (let* ((impl (resolve-implementation implementation))
+           (in (sb-sys:int-sap 0))
+           (enc (sb-sys:int-sap 0))
+           (wrapped (sb-sys:int-sap 0))
+           (col 0))
+      (declare (type sb-sys:system-area-pointer in enc wrapped)
+               (type fixnum col))
+      (flet ((encode-raw (n dst)
+               (ecase encoding
+                 ((:base64 :base64url)
+                  (kernel-call encode-base64 impl in n dst
+                               (eq encoding :base64url)))
+                 ((:base32 :base32hex)
+                  (kernel-call encode-base32 impl in n dst
+                               (eq encoding :base32hex)))
+                 (:base16
+                  (kernel-call encode-base16 impl in n dst))
+                 ((:base2msbf :base2lsbf)
+                  (kernel-call encode-base2 impl in n dst
+                               (eq encoding :base2msbf)))
+                 (:z85
+                  (encode-z85-sap in n dst :implementation impl)))))
+        (unwind-protect
+             (progn
+               (setf in (%alloc-aligned (+ chunk-size 64))
+                     enc (%alloc-aligned (+ encoded-size 64))
+                     wrapped (if (plusp wrap-column)
+                                 (%alloc-aligned
+                                  (+ encoded-size
+                                     (ceiling encoded-size wrap-column)
+                                     128))
+                                 enc))
+               (loop
+                 (let ((n (read-fully in-fd in chunk-size)))
+                   (declare (type fixnum n))
+                   (when (zerop n) (return))
+                   (when (and (eq encoding :z85) (not (zerop (mod n 4))))
+                     (error 'invalid-input
+                            :message "invalid input (length must be multiple of 4 characters)"))
+                   (if (plusp wrap-column)
+                       (multiple-value-bind (o new-col)
+                           (ecase encoding
+                             ((:base64 :base64url)
+                              (encode-base64-lines-sap
+                               in n wrapped enc (eq encoding :base64url)
+                               wrap-column col :implementation impl))
+                             ((:base32 :base32hex)
+                              (encode-base32-lines-sap
+                               in n wrapped enc (eq encoding :base32hex)
+                               wrap-column col :implementation impl))
+                             ((:base16 :base2msbf :base2lsbf :z85)
+                              (let ((m (encode-raw n enc)))
+                                (wrap-lines-sap enc m wrapped wrap-column col
+                                                :implementation impl))))
+                         (declare (type fixnum o new-col))
+                         (setf col new-col)
+                         (write-fully out-fd wrapped o))
+                       (write-fully out-fd enc (the fixnum (encode-raw n enc))))
+                   (when (< n chunk-size) (return))))
+               ;; A final newline unless the output is empty or ended in one.
+               (when (and (plusp wrap-column) (plusp col))
+                 (setf (sb-sys:sap-ref-8 enc 0) 10)
+                 (write-fully out-fd enc 1)))
+          (when (and (plusp wrap-column)
+                     (not (zerop (sb-sys:sap-int wrapped))))
+            (%free wrapped))
+          (unless (zerop (sb-sys:sap-int enc)) (%free enc))
+          (unless (zerop (sb-sys:sap-int in)) (%free in)))))))
 
 (defun encode-base64-fd (in-fd out-fd wrap-column
                          &key url (implementation :auto)
                            (chunk-size +fast-chunk-size+))
   "Base64 encode everything readable from IN-FD to OUT-FD, in lines of
 WRAP-COLUMN characters (no line breaks if 0)."
-  (declare (type fixnum in-fd out-fd wrap-column chunk-size))
-  ;; Raw buffers and boxed words handed to the stream and syscall wrappers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((impl (resolve-implementation implementation))
-         (encoded-size (* 4 (floor chunk-size 3)))
-         (in (%aligned-alloc 64 (+ chunk-size 64)))
-         (enc (%aligned-alloc 64 (+ encoded-size 64)))
-         (wrapped (if (plusp wrap-column)
-                      (%aligned-alloc 64
-                                      (+ encoded-size
-                                         (ceiling encoded-size wrap-column)
-                                         128))
-                      enc))
-         (col 0))
-    (declare (type fixnum col))
-    (unwind-protect
-         (loop
-           (let ((n (read-fully in-fd in chunk-size)))
-             (declare (type fixnum n))
-             (when (zerop n) (return))
-             (if (plusp wrap-column)
-                 (multiple-value-bind (o new-col)
-                     (encode-base64-lines-sap in n wrapped enc url wrap-column
-                                              col
-                                              :implementation impl)
-                   (declare (type fixnum o new-col))
-                   (setf col new-col)
-                   (write-fully out-fd wrapped o))
-                 (write-fully out-fd enc
-                              (the fixnum (kernel-call encode-base64 impl in n
-                                                       enc url))))
-             (when (< n chunk-size) (return))))
-      (%free in)
-      (%free enc)
-      (when (plusp wrap-column) (%free wrapped)))
-    ;; A final newline unless the output is empty or ended in one.
-    (when (and (plusp wrap-column) (plusp col))
-      (let ((nl (%aligned-alloc 64 64)))
-        (setf (sb-sys:sap-ref-8 nl 0) 10)
-        (write-fully out-fd nl 1)
-        (%free nl)))))
+  (declare (ignore chunk-size))
+  (encode-fd (if url :base64url :base64) in-fd out-fd wrap-column
+             :implementation implementation))
 
 
 ;;; Decoding
@@ -365,38 +402,57 @@ encodings the block size does not show.")
              (return nil))
         finally (return (%decode-end state))))
 
+(defun %free-decoding (state)
+  "Release the buffers of STATE."
+  (declare (type decoding state))
+  ;; Raw buffers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((in (decoding-in state))
+        (filtered (decoding-filtered state))
+        (out (decoding-out state))
+        (blk (decoding-block state)))
+    (unless (zerop (sb-sys:sap-int in)) (%free in))
+    (when (and (decoding-keep state)
+               (not (zerop (sb-sys:sap-int filtered))))
+      (%free filtered))
+    (unless (zerop (sb-sys:sap-int out)) (%free out))
+    (when (and (decoding-url state)
+               (not (zerop (sb-sys:sap-int blk))))
+      (%free blk))))
+
 (defun %new-decoding (encoding ignore-garbage write-fn buffer-size)
   "Return the state for decoding ENCODING, its buffers allocated."
   (declare (type function write-fn)
            (type fixnum buffer-size))
   ;; Raw buffers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((keep (and ignore-garbage (keep-table encoding)))
-        (url (eq encoding :base64url))
-        (in (%aligned-alloc 64 (+ buffer-size 64))))
-    (%make-decoding
-     :decoder (make-decoder encoding)
-     :url url
-     :write-fn write-fn
-     :keep keep
-     :in in
-     :filtered (if keep (%aligned-alloc 64 (+ buffer-size 64)) in)
-     :out (%aligned-alloc 64 (+ buffer-size 128))
-     :block (if url
-                (%aligned-alloc 64 (+ +base64url-block-size+ 64))
-                (sb-sys:int-sap 0)))))
-
-(defun %free-decoding (state)
-  "Release the buffers of STATE."
-  (declare (type decoding state))
-  ;; Raw buffers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%free (decoding-in state))
-  (when (decoding-keep state)
-    (%free (decoding-filtered state)))
-  (%free (decoding-out state))
-  (when (decoding-url state)
-    (%free (decoding-block state))))
+  (let* ((keep (and ignore-garbage (keep-table encoding)))
+         (url (eq encoding :base64url))
+         (state (%make-decoding :decoder (make-decoder encoding)
+                                :url url
+                                :write-fn write-fn
+                                :keep keep)))
+    (handler-bind ((error (lambda (c)
+                            (declare (ignore c))
+                            (%free-decoding state))))
+      (let ((in (%alloc-aligned (+ buffer-size 64))))
+        (setf (decoding-in state) in
+              (decoding-filtered state) (if keep
+                                            (%alloc-aligned (+ buffer-size 64))
+                                            in)
+              ;; :base64url decodes whole +BASE64URL-BLOCK-SIZE+ blocks
+              ;; regardless of BUFFER-SIZE, so size OUT for the larger of the
+              ;; two.
+              (decoding-out state) (%alloc-aligned
+                                    (+ (if url
+                                           (max buffer-size
+                                                +base64url-block-size+)
+                                           buffer-size)
+                                       128)))
+        (when url
+          (setf (decoding-block state)
+                (%alloc-aligned (+ +base64url-block-size+ 64))))))
+    state))
 
 (defun decode-engine (encoding ignore-garbage read-fn write-fn
                       &key (buffer-size +decode-buffer-size+))
@@ -442,7 +498,10 @@ a few beyond the end of a group."
   (+ 8 (ecase encoding
          ((:base64 :base64url) (* 3 (ceiling n 4)))
          ((:base32 :base32hex) (* 5 (ceiling n 8)))
-         ((:base16 :z85 :base2msbf :base2lsbf :base58) n))))
+         (:base16 (ash n -1))
+         ((:base2msbf :base2lsbf) (ceiling n 8))
+         (:z85 (* 4 (ceiling n 5)))
+         (:base58 0))))
 
 (defun decode-octets-directly (encoding input)
   (declare (type (simple-array (unsigned-byte 8) (*)) input))
@@ -450,8 +509,10 @@ a few beyond the end of a group."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (length input))
          (dec (make-decoder encoding))
-         (out (make-array (decoded-size-limit encoding n)
-                          :element-type '(unsigned-byte 8)))
+         (out (if (eq encoding :base58)
+                  (make-array 0 :element-type '(unsigned-byte 8))
+                  (make-array (decoded-size-limit encoding n)
+                              :element-type '(unsigned-byte 8))))
          (size 0)
          (ok nil)
          (tail nil))
@@ -495,6 +556,18 @@ small one is for tests of what happens at the boundaries."
   (declare (type fixnum length))
   (make-array length :element-type '(unsigned-byte 8)))
 
+(defun %streaming-decoded-estimate (encoding n)
+  "Initial output capacity for streaming decode of N bytes under ENCODING."
+  (declare (type (and fixnum unsigned-byte) n)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (max 64 (ecase encoding
+            ((:base64 :base64url) (ceiling (* n 3) 4))
+            ((:base32 :base32hex) (ceiling (* n 5) 8))
+            (:base16 (ceiling n 2))
+            ((:base2msbf :base2lsbf) (ceiling n 8))
+            (:z85 (ceiling (* n 4) 5))
+            (:base58 n))))
+
 (defun decode-octets-streaming (encoding input ignore-garbage buffer-size)
   "Decode the byte vector INPUT as GNU basenc -d does.  Returns the bytes that
 would be written, and whether the input was valid.  BUFFER-SIZE is the size of
@@ -505,7 +578,7 @@ for tests of what happens at the boundaries."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((pos 0)
          (n (length input))
-         (result (make-array (max 64 (ceiling (* n 3) 4))
+         (result (make-array (%streaming-decoded-estimate encoding n)
                              :element-type '(unsigned-byte 8)))
          (size 0))
     (declare (type fixnum pos n size)
@@ -535,9 +608,9 @@ for tests of what happens at the boundaries."
                                                             n))))))
       (values (subseq result 0 size) ok))))
 
-(declaim (inline decode-on-error decode-base64 decode-base64url decode-base32
+(declaim (inline decode-or-error decode-base64 decode-base64url decode-base32
                  decode-base32hex decode-base16 decode-base2msbf
-                 decode-base2lsbf decode-basez85 decode-base58))
+                 decode-base2lsbf decode-z85 decode-base58))
 
 (defun decode-or-error (encoding input)
   (multiple-value-bind (bytes ok) (decode-octets encoding input)
@@ -569,6 +642,20 @@ errno if the file cannot be opened."
                             :buffering :full :auto-close nil
                             :name "basenc-out"))
 
+(defun %emit-diag (error-stream errno control &rest args)
+  "Emit a diagnostic message, using raw byte stderr output via DIAG-ERRNO when
+ERROR-STREAM is *ERROR-OUTPUT* so non-ASCII byte strings are not double-encoded."
+  (declare (type (or null fixnum) errno))
+  (if (eq error-stream *error-output*)
+      (apply #'diag-errno errno control args)
+      (progn
+        (format error-stream "~a: " *program-name*)
+        (apply #'format error-stream control args)
+        (when (and errno (not (zerop errno)))
+          (format error-stream ": ~a" (sb-int:strerror errno)))
+        (terpri error-stream)
+        (ignore-errors (finish-output error-stream)))))
+
 (defun run (config &key (out-fd 1) (error-stream *error-output*))
   "Run basenc according to CONFIG writing output to OUT-FD. Returns exit status
 (0 or 1)."
@@ -580,9 +667,7 @@ errno if the file cannot be opened."
         (status 0))
     (multiple-value-bind (opened errno) (open-input infile)
       (unless opened
-        (format error-stream "~a: ~a: ~a~%" *program-name*
-                (quotef-arg infile)
-                (sb-int:strerror errno))
+        (%emit-diag error-stream errno "~a" (quotef-arg infile))
         (return-from run 1))
       (setf fd opened))
     (unwind-protect
@@ -592,25 +677,19 @@ errno if the file cannot be opened."
                 (unless (decode-fd fd out-fd type
                                    (basenc-config-ignore-garbage config))
                   (error 'invalid-input)))
-               ((or (eq type :base64) (eq type :base64url))
-                (encode-base64-fd fd out-fd
-                                  (min (basenc-config-wrap-column config)
-                                       most-positive-fixnum) ; huge: no breaks
-                                  :url (eq type :base64url)))
-               (t
+               ((eq type :base58)
                 (let ((out (if (= out-fd 1)
                                (make-binary-stdout)
                                (%byte-output out-fd))))
-                  (run-encode config fd out)
-                  (finish-output out))))
+                  (run-encode-base58 fd out (basenc-config-wrap-column config))
+                  (finish-output out)))
+               (t
+                (encode-fd type fd out-fd (basenc-config-wrap-column config))))
            (invalid-input (e)
-             (format error-stream "~a: ~a~%" *program-name*
-                     (invalid-input-message e))
-             (ignore-errors (finish-output error-stream))
+             (%emit-diag error-stream nil "~a" (invalid-input-message e))
              (setf status 1))
            (error (e)
-             (format error-stream "~a: ~a~%" *program-name* (error-text e))
-             (ignore-errors (finish-output error-stream))
+             (%emit-diag error-stream nil "~a" (error-text e))
              (setf status 1)))
       (when (/= fd 0) (ignore-errors (sb-posix:close fd))))
     status))

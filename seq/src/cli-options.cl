@@ -23,13 +23,12 @@
 
 (in-package :seq)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (seq-config (:copier nil))
   (action :seq :type (member :seq :help :version))
   (equal-width-p nil :type boolean)
   (format-str nil :type (or null string))
   (separator (string #\Newline) :type string)
+  (raw-separator-p nil :type boolean)
   (operands nil :type list))
 
 (declaim (type list *long-options*))
@@ -97,7 +96,8 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
                                 :value value)
              ((#\w :equal-width) (setf (seq-config-equal-width-p config) t))
              ((#\f :format) (setf (seq-config-format-str config) value))
-             ((#\s :separator) (setf (seq-config-separator config) value))
+             ((#\s :separator) (setf (seq-config-separator config) value
+                                     (seq-config-raw-separator-p config) t))
              (:help (setf (seq-config-action config) :help)
                     (return-from parse-cli-args config))
              (:version (setf (seq-config-action config) :version)

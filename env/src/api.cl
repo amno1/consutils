@@ -296,6 +296,12 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
       (diag-errno (errno) "failed to set signal process mask")
       (maybe-exit +exit-canceled+))))
 
+(defun %print-signal-handling-line (err i blocked ignored)
+  (when (or blocked ignored)
+    (format err "~10a (~2d): ~:[~;BLOCK~]~:[~;,~]~:[~;IGNORE~]~%"
+            (signal-number->name i) i
+            blocked (and blocked ignored) ignored)))
+
 (defun list-signal-handling ()
   "Print non-default (blocked/ignored) signal handling to standard error."
   (let ((sbuf (make-array +sizeof-sigaction+ :element-type '(unsigned-byte 8)))
@@ -305,14 +311,10 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
         (let ((sv (sb-sys:vector-sap sbuf)))
           (loop for i from 1 to +signum-bound+
                 when (zerop (%sigaction i (sb-sys:int-sap 0) sv))
-                  do (let ((ignored
-                            (= (sb-sys:signed-sap-ref-64 sv 0) +sig-ign+))
-                           (blocked (= (%sigismember s i) 1)))
-                       (when (or blocked ignored)
-                         (format
-                          err "~10a (~2d): ~:[~;BLOCK~]~:[~;,~]~:[~;IGNORE~]~%"
-                          (signal-number->name i) i
-                          blocked (and blocked ignored) ignored)))))))
+                  do (%print-signal-handling-line
+                      err i
+                      (= (%sigismember s i) 1)
+                      (= (sb-sys:signed-sap-ref-64 sv 0) +sig-ign+))))))
     (finish-output err)))
 
 
@@ -372,30 +374,212 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
 
 (defun env-vector-set (vec assignment)
   "Replace first entry matching NAME= in VEC, or append ASSIGNMENT."
+  ;; Entries may be strings or octet vectors; cstring specializes STRING=.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((assignment (cstr assignment))
          (eq (position #\= assignment))
-         (name (subseq assignment 0 eq))
+         (nlen (or eq (length assignment)))
          (replaced nil)
-         (out (loop for e in vec
-                    collect (if (and (not replaced) (%entry-has-name-p e name))
-                                (progn (setf replaced t) assignment)
-                                e))))
-    (if replaced out (append out (list assignment)))))
+         (rev nil))
+    (dolist (e vec)
+      (let ((s (cstr e)))
+        (if (and (not replaced)
+                 (eql (position #\= s) nlen)
+                 (string= s assignment :end1 nlen :end2 nlen))
+            (progn
+              (setf replaced t)
+              (push assignment rev))
+            (push e rev))))
+    (unless replaced
+      (push assignment rev))
+    (nreverse rev)))
 
 (defun exec-with-env (program argv-list env-list deferred-signals)
   "Replace environ with ENV-LIST, apply DEFERRED-SIGNALS, and execvp PROGRAM
    with ARGV-LIST. Only returns on failure (returning ERRNO)."
-  (with-c-argv (eptrs env-list)
-    (with-c-argv (aptrs argv-list)
-      (let ((saved %environ))
-        (setf %environ eptrs)
-        ;; The array is freed below, so the environment must not be left
-        ;; pointing at it.
-        (unwind-protect
-             (progn
-               (apply-deferred-signals deferred-signals)
-               (%execvp program aptrs)
-               (errno))
-          (setf %environ saved))))))
+  (let ((fmt (name-external-format)))
+    (with-c-argv (eptrs env-list fmt)
+      (with-c-argv (aptrs argv-list fmt)
+        (let ((saved %c-environ))
+          (setf %c-environ eptrs)
+          ;; The array is freed below, so the environment must not be left
+          ;; pointing at it.
+          (unwind-protect
+               (progn
+                 (apply-deferred-signals deferred-signals)
+                 (%execvp program aptrs)
+                 (errno))
+            (setf %c-environ saved)))))))
+
+
+;;; Host-safe execution via spawn-process
+
+(defconstant +unignorable-sigmask+
+  (logior (ash 1 (1- 9)) (ash 1 (1- 19)))
+  "Bitmask of SIGKILL (9) and SIGSTOP (19), which cannot be ignored or blocked.")
+
+(defun %coerce-signal-number (s)
+  "Resolve signal designator S (integer or string/symbol) to 1..+SIGNUM-BOUND+."
+  ;; Mixed public input representation.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (or (and (integerp s) (<= 1 s +signum-bound+) s)
+      (parse-signal-spec (princ-to-string s))
+      (error "env: ~a: invalid signal" s)))
+
+(defun %coerce-sigmask (spec)
+  "Convert integer mask, 65-elt boolean vector, or signal list/spec to uint64."
+  ;; Mixed public input representation.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond ((null spec) 0)
+        ((integerp spec) (logand spec #xffffffffffffffff))
+        ((vectorp spec)
+         (let ((mask 0))
+           (loop for i from 1 to (min +signum-bound+ (1- (length spec)))
+                 when (aref spec i)
+                   do (setf mask (logior mask (ash 1 (1- i)))))
+           mask))
+        (t
+         (let ((mask 0))
+           (dolist (s (if (listp spec) spec (list spec)) mask)
+             (setf mask (logior mask (ash 1 (1- (%coerce-signal-number s))))))))))
+
+(defun %mark-signal-modes (modes spec mode)
+  "Set MODE in MODES for every signal specified by mask, vector, or list SPEC."
+  ;; Mixed public input representation.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond ((or (null spec) (integerp spec) (vectorp spec))
+         (let ((mask (%coerce-sigmask spec)))
+           (loop for i from 1 to +signum-bound+
+                 when (logbitp (1- i) mask)
+                   do (setf (aref modes i) mode))))
+        (t
+         (dolist (s (if (listp spec) spec (list spec)))
+           (setf (aref modes (%coerce-signal-number s)) mode)))))
+
+(defun env-signals->masks (default ignore block)
+  "Convert DEFAULT, IGNORE, and BLOCK signal specs into 3 disjoint uint64 masks:
+\(VALUES DEFAULT-MASK IGNORE-MASK BLOCK-MASK). When a signal appears in both
+DEFAULT and IGNORE, IGNORE wins (matching CLI order)."
+  ;; Mixed public input representation.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((modes (make-array (1+ +signum-bound+) :initial-element nil))
+        (blk-mask (%coerce-sigmask block))
+        (dfl-mask 0)
+        (ign-mask 0))
+    (%mark-signal-modes modes default :default)
+    (%mark-signal-modes modes ignore :ignore)
+    (loop for i from 1 to +signum-bound+
+          for m = (aref modes i)
+          when (eq m :default) do (setf dfl-mask (logior dfl-mask (ash 1 (1- i))))
+          when (eq m :ignore)  do (setf ign-mask (logior ign-mask (ash 1 (1- i)))))
+    (values dfl-mask ign-mask blk-mask)))
+
+(defun %read-proc-sigmasks ()
+  "Return (VALUES SIGIGN SIGBLK) bitmasks from /proc/self/status."
+  ;; Parsed integers are 64-bit unsigned.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case
+      (let ((ign 0)
+            (blk 0))
+        (with-open-file (s "/proc/self/status")
+          (loop for line = (read-line s nil)
+                while line
+                do (cond ((eql 0 (search "SigIgn:" line))
+                          (let ((p (position-if #'hex-digit-char-p line :start 7)))
+                            (when p
+                              (setf ign (parse-integer line :start p :radix 16
+                                                            :junk-allowed t)))))
+                         ((eql 0 (search "SigBlk:" line))
+                          (let ((p (position-if #'hex-digit-char-p line :start 7)))
+                            (when p
+                              (setf blk (parse-integer line :start p :radix 16
+                                                            :junk-allowed t))))))))
+        (values ign blk))
+    (file-error ()
+      (values 0 0))))
+
+(defun %list-child-signal-handling (dfl-mask ign-mask blk-mask err)
+  "Print the child process's effective blocked/ignored signals to ERR."
+  ;; 64-bit bitmask arithmetic.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (base-ign base-blk) (%read-proc-sigmasks)
+    (let* ((ign-eff (logandc2 ign-mask +unignorable-sigmask+))
+           (blk-eff (logandc2 blk-mask +unignorable-sigmask+))
+           (child-ign (logior (logandc2 base-ign dfl-mask) ign-eff))
+           (child-blk (logior base-blk blk-eff)))
+      (loop for i from 1 to +signum-bound+
+            unless (or (= i 32) (= i 33))
+              do (%print-signal-handling-line
+                  err i
+                  (logbitp (1- i) child-blk)
+                  (logbitp (1- i) child-ign))))
+    (finish-output err)))
+
+(defun spawn-env (command &key (environment nil env-supplied-p)
+                               argv0 chdir
+                               (default-signals 0)
+                               (ignore-signals 0)
+                               (block-signals 0)
+                               list-signal-handling
+                               (error-stream *error-output*)
+                               (wait t))
+  "Spawn COMMAND in a child process with optional ENVIRONMENT, CHDIR, ARGV0,
+and signal masks without mutating host CWD, environ, or signal handlers.
+
+When WAIT is T (default), returns (VALUES EXIT-STATUS NIL 0) on child exit or
+\(VALUES NIL FAIL-CODE ERRNO) on launch/wait failure.
+When WAIT is NIL, returns (VALUES PID NIL 0) or (VALUES NIL FAIL-CODE ERRNO)."
+  ;; Public API accepting strings, octet vectors, signal specs/masks.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((cmd-list (if (listp command) command (list command)))
+         (prog (first cmd-list))
+         (dfl-mask (%coerce-sigmask default-signals))
+         (ign-mask (%coerce-sigmask ignore-signals))
+         (blk-mask (%coerce-sigmask block-signals)))
+    (unless (and cmd-list prog)
+      (diag "missing command")
+      (return-from spawn-env (values nil +exit-canceled+ 0)))
+    (unless (zerop (logand dfl-mask ign-mask))
+      (error "env: signals cannot be set to both default and ignore"))
+    (when list-signal-handling
+      (%list-child-signal-handling dfl-mask ign-mask blk-mask error-stream))
+    (multiple-value-bind (res stage-or-sig serr)
+        (apply #'spawn-process cmd-list
+               :flags +spawn-reset-signals+
+               :argv0 argv0
+               :chdir chdir
+               :default-sigmask dfl-mask
+               :ignore-sigmask ign-mask
+               :block-sigmask blk-mask
+               :wait wait
+               (when env-supplied-p (list :environment environment)))
+      (cond
+        ((null res)
+         (let ((code (cond
+                       ((eq stage-or-sig :execve)
+                        (let ((status (if (= serr sb-posix:enoent)
+                                          +exit-enoent+
+                                          +exit-cannot-invoke+)))
+                          (diag-errno serr "~a" (quote-arg prog))
+                          (when (and (= status +exit-enoent+)
+                                     (stringp prog)
+                                     (some (lambda (c) (whitespace-char-p c :ascii))
+                                           prog))
+                            (diag "use -[v]S to pass options in shebang lines"))
+                          status))
+                       ((eq stage-or-sig :chdir)
+                        (diag-errno serr "cannot change directory to ~a"
+                                    (quoteaf-arg chdir))
+                        +exit-canceled+)
+                       ((or (null stage-or-sig)
+                            (eq stage-or-sig :already-reaped))
+                        (diag-errno serr "cannot wait for ~a" (quote-arg prog))
+                        +exit-canceled+)
+                       (t
+                        (diag-errno serr "cannot execute ~a" (quote-arg prog))
+                        +exit-canceled+))))
+           (values nil code serr)))
+        (t
+         (values res nil 0))))))
 
 ;;; api.cl ends here

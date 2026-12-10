@@ -29,67 +29,76 @@
 
 (in-package :printf.api)
 
-(declaim (optimize (speed 3) (safety 1)))
+(defconstant +2^63+ (ash 1 63))
+(defconstant +2^64+ (ash 1 64))
+(defconstant +log10-2+ 0.30102999566398d0)
 
-(deftype byte8 () '(unsigned-byte 8))
+(defun %log10-estimate (num-bits den-bits)
+  "Approximate floor(log10 (2^(NUM-BITS - DEN-BITS)))."
+  (floor (* (- num-bits den-bits) +log10-2+)))
 
-(declaim
-         (ftype (function (octets) (values boolean (integer 0) fixnum
-                                           &optional)) %scan-integer)
-         (ftype (function (octets t)
-                          (values integer (or null keyword) (or null octets)
-                                  &optional))
-                parse-integer-argument)
-         (ftype
-          (function (octets fixnum simple-string) (values boolean &optional))
-          %starts-with-ci))
+(defun %digit-weight (ch radix)
+  "Return numeric weight of ASCII character CH in RADIX (8, 10, or 16), or NIL."
+  (ecase radix
+    (8 (octal-digit-char-p ch))
+    (10 (and (decimal-digit-char-p ch :ascii)
+             (- (char-code ch) #.(char-code #\0))))
+    (16 (hex-digit-char-p ch))))
+
+(defun %char-constant-p (s)
+  "Return true if octet vector S begins with a character-constant quote."
+  (and (> (length s) 1)
+       (or (= (aref s 0) #.(char-code #\"))
+           (= (aref s 0) #.(char-code #\')))))
+
+(defun %skip-space-sign (s)
+  "Return the index after the blanks and sign of S, and true if negative."
+  (let* ((n (length s))
+         (i (or (position-if-not
+                 (lambda (b) (whitespace-char-p (code-char b) :ascii))
+                 s)
+                n)))
+    (if (and (< i n)
+             (or (= (aref s i) #.(char-code #\+))
+                 (= (aref s i) #.(char-code #\-))))
+        (values (1+ i) (= (aref s i) #.(char-code #\-)))
+        (values i nil))))
 
 (defun %scan-integer (s)
   "strtol-like scan of the octets S with base 0.  Returns (VALUES
    NEGATIVE-P MAGNITUDE END) where END is S's start when nothing parsed."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((n (length s)) (i 0) (neg nil))
-    (declare (type fixnum n i))
-    (loop while (and (< i n) (whitespace-char-p (code-char (aref s i)) :ascii))
-          do (incf i))
-    (when (and (< i n) (find (aref s i) '(43 45)))
-      (setf neg (= (aref s i) 45))
-      (incf i))
-    (let ((base 10))
-      (declare (type (member 8 10 16) base))
-      (cond
-        ((and (< (1+ i) n) (= (aref s i) 48) (find (aref s (1+ i)) '(120 88))
-              (< (+ i 2) n) (hex-digit-char-p (code-char (aref s (+ i 2)))))
-         (setf base 16 i (+ i 2)))
-        ((and (< i n) (= (aref s i) 48))
-         (setf base 8)))
-      (let ((v 0) (any nil))
-        (declare (type (integer 0) v))
-        (loop for d = (and (< i n)
-                           (let ((ch (code-char (aref s i))))
-                             (and (ascii-char-p ch) (digit-char-p ch base))))
-              while d
-              do (setf v (+ (* v base) d)
-                       any t)
-                 (incf i))
-        ;; A leading 0 is a digit itself, so only base 10 can find none.
-        (if any
-            (values neg v i)
-            (values nil 0 0))))))
+  (let ((n (length s)))
+    (multiple-value-bind (i neg) (%skip-space-sign s)
+      (let ((base 10))
+        (cond
+          ((and (< (1+ i) n)
+                (= (aref s i) #.(char-code #\0))
+                (or (= (aref s (1+ i)) #.(char-code #\x))
+                    (= (aref s (1+ i)) #.(char-code #\X)))
+                (< (+ i 2) n)
+                (hex-digit-char-p (code-char (aref s (+ i 2)))))
+           (setf base 16 i (+ i 2)))
+          ((and (< i n) (= (aref s i) #.(char-code #\0)))
+           (setf base 8)))
+        (let ((v 0) (any nil))
+          (loop for d = (and (< i n) (%digit-weight (code-char (aref s i)) base))
+                while d
+                do (when (<= v +ulong-max+)
+                     (setf v (+ (* v base) d)))
+                   (setf any t)
+                   (incf i))
+          ;; A leading 0 is a digit itself, so only base 10 can find none.
+          (if any
+              (values neg v i)
+              (values nil 0 0)))))))
 
 (defun parse-integer-argument (s signed)
   "vstrtoimax (SIGNED) or vstrtoumax of the octets S, character
    constants included.  Returns (VALUES VALUE PROBLEM TRAILING) where
    PROBLEM is NIL, :EXPECTED-NUMERIC, :RANGE or :NOT-COMPLETE, and
    TRAILING the ignored octets after a character constant."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((n (length s)))
-    (declare (type fixnum n))
-    (if (and (> n 1) (or (= (aref s 0) 34) (= (aref s 0) 39)))
+    (if (%char-constant-p s)
         ;; 'c : the value of the character after the quote
         (let* ((b (aref s 1))
                (len 1)
@@ -101,8 +110,7 @@
                 (let ((str (ignore-errors
                              (sb-ext:octets-to-string
                               s :start 1 :end end
-                              :external-format '(:utf-8
-                                                 :replacement #\?)))))
+                              :external-format +utf8-replacement-format+))))
                   (when (and str (= (length str) 1) (char/= (char str 0) #\?))
                     (setf val (char-code (char str 0)) len want))))))
           (values val nil (and (< (+ 1 len) n) (subseq s (+ 1 len)))))
@@ -139,32 +147,30 @@
 (defconstant +ld-max-exponent+ 16320
   "Largest exponent for a 64-bit mantissa with the top bit set.")
 
-(declaim (ftype (function (t rational) (values t (or null keyword) &optional))
-                %round-to-long-double)
-         (ftype (function (octets) (values t (or null keyword) (or null octets)
-                                           &optional))
-                parse-long-double))
-
 (defun %round-to-long-double (sign rational)
   "Round the non-negative RATIONAL to 64 bits of mantissa (nearest even),
    with the long double exponent range.  Returns (VALUES LONG-DOUBLE
    PROBLEM): PROBLEM is :RANGE for an overflow, for a denormal that is
    not exact and for an underflow to zero."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (zerop rational)
       (values (make-long-double :finite sign 0 0) nil)
       (let* ((num (numerator rational)) (den (denominator rational))
              ;; exponent so that 2^63 <= rational / 2^e2 < 2^64
-             (e2 (- (- (integer-length num) (integer-length den)) 64)))
-        (when (>= (/ rational (expt 2 e2)) (expt 2 64)) (incf e2))
+             (e2 (- (- (integer-length num) (integer-length den)) 64))
+             (scale (expt 2 e2)))
+        (when (>= (/ rational scale) +2^64+)
+          (incf e2)
+          (setf scale (* scale 2)))
         (let ((denormal (< e2 +ld-min-exponent+)))
-          (when denormal (setf e2 +ld-min-exponent+))
-          (let* ((q (/ rational (expt 2 e2)))
+          (when denormal
+            (setf e2 +ld-min-exponent+
+                  scale (expt 2 +ld-min-exponent+)))
+          (let* ((q (/ rational scale))
                  (m (round q))
                  (exact (= q m)))
-            (when (= m (expt 2 64)) (setf m (expt 2 63)) (incf e2))
+            (when (= m +2^64+)
+              (setf m +2^63+)
+              (incf e2))
             (cond ((> e2 +ld-max-exponent+)
                    (values (make-long-double :inf sign 0 0) :range))
                   ((zerop m)
@@ -173,51 +179,28 @@
                              (and denormal (not exact) :range)))))))))
 
 (defun %starts-with-ci (s i word)
-  (declare (type octets s)
-           (type fixnum i)
-           (type simple-string word))
   (and (<= (+ i (length word)) (length s))
        (loop for k from 0 below (length word)
              always (let ((b (aref s (+ i k))))
                       ;; WORD is lower case ASCII
-                      (= (if (<= 65 b 90) (+ b 32) b)
+                      (= (if (<= #.(char-code #\A) b #.(char-code #\Z))
+                             (+ b 32)
+                             b)
                          (char-code (char word k)))))))
-
-(defun %skip-space-sign (s)
-  "Return the index after the blanks and sign of S, and true if negative."
-  ;; Indexes are returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (declare (type octets s))
-  (loop with i of-type fixnum = 0
-        while (and (< i (length s))
-                   (whitespace-char-p (code-char (aref s i)) :ascii))
-        do (incf i)
-        finally (return
-                  (if (and (< i (length s)) (find (aref s i) '(43 45)))
-                      (values (1+ i) (= (aref s i) 45))
-                      (values i nil)))))
 
 (defun %nan-end (s i)
   "Return where a NaN, with its (payload), that begins at I of S ends."
-  ;; Indexes are returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (declare (type octets s)
-           (type fixnum i))
   (let ((end (+ i 3)))
-    (when (and (< end (length s)) (= (aref s end) 40))
-      (let ((close (position 41 s :start end)))
+    (when (and (< end (length s)) (= (aref s end) #.(char-code #\()))
+      (let ((close (position #.(char-code #\)) s :start end)))
         (when (and close
-                   (loop for k of-type fixnum from (1+ end) below close
+                   (loop for k from (1+ end) below close
                          always (word-char-p (code-char (aref s k)) :ascii)))
           (setf end (1+ close)))))
     end))
 
 (defun %special-long-double (s i negative)
   "Return an infinity or NaN named at I of S and where it ends, or NIL."
-  ;; Indexes are returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (declare (type octets s)
-           (type fixnum i))
   (cond ((%starts-with-ci s i "infinity")
          (values (make-long-double :inf negative 0 0) (+ i 8)))
         ((%starts-with-ci s i "inf")
@@ -229,15 +212,9 @@
   "Add the digits of RADIX from I of S to MANTISSA.
 
 Returns the mantissa, the index after the digits and how many there were."
-  (declare (type octets s)
-           (type fixnum i)
-           (type (member 10 16) radix))
-  ;; Mantissas are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with j of-type fixnum = i
-        for digit = (and (< j (length s))
-                         (let ((ch (code-char (aref s j))))
-                           (and (ascii-char-p ch) (digit-char-p ch radix))))
+  (loop with j = i
+        with n = (length s)
+        for digit = (and (< j n) (%digit-weight (code-char (aref s j)) radix))
         while digit
         do (setf mantissa (+ (* mantissa radix) digit))
            (incf j)
@@ -248,13 +225,8 @@ Returns the mantissa, the index after the digits and how many there were."
 
 Returns the mantissa, the end, minus the number of fraction digits and true if
 there was any digit."
-  (declare (type octets s)
-           (type fixnum i)
-           (type (member 10 16) radix))
-  ;; Mantissas are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (mantissa end digits) (%scan-digits s i radix 0)
-    (if (not (and (< end (length s)) (= (aref s end) 46)))
+    (if (not (and (< end (length s)) (= (aref s end) #.(char-code #\.))))
         (values mantissa end 0 (plusp digits))
         (multiple-value-bind (all stop more)
             (%scan-digits s (1+ end) radix mantissa)
@@ -268,13 +240,10 @@ there was any digit."
 
 Returns true if it is hexadecimal, the mantissa, the scale, the end and true
 if it is a number at all."
-  (declare (type octets s)
-           (type fixnum i))
-  ;; Mantissas are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((hex (and (< (1+ i) (length s))
-                  (= (aref s i) 48)
-                  (find (aref s (1+ i)) '(120 88)))))
+                  (= (aref s i) #.(char-code #\0))
+                  (or (= (aref s (1+ i)) #.(char-code #\x))
+                      (= (aref s (1+ i)) #.(char-code #\X))))))
     (multiple-value-bind (mantissa end scale any)
         (%scan-mantissa s (if hex (+ i 2) i) (if hex 16 10))
       (cond ((and hex (not any))
@@ -284,23 +253,27 @@ if it is a number at all."
 
 (defun %scan-ld-exponent (s i hex)
   "Return the exponent at I of S and the index after it, or 0 and I."
-  ;; Indexes are returned boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (declare (type octets s)
-           (type fixnum i))
   (let ((n (length s))
         (j (1+ i)))
-    (if (not (and (< i n) (find (aref s i) (if hex '(112 80) '(101 69)))))
+    (if (not (and (< i n)
+                  (if hex
+                      (or (= (aref s i) #.(char-code #\p))
+                          (= (aref s i) #.(char-code #\P)))
+                      (or (= (aref s i) #.(char-code #\e))
+                          (= (aref s i) #.(char-code #\E))))))
         (values 0 i)
-        (let ((negative (and (< j n) (= (aref s j) 45))))
-          (when (and (< j n) (find (aref s j) '(43 45)))
+        (let ((negative (and (< j n) (= (aref s j) #.(char-code #\-)))))
+          (when (and (< j n)
+                     (or (= (aref s j) #.(char-code #\+))
+                         (= (aref s j) #.(char-code #\-))))
             (incf j))
-          (loop with value of-type (integer 0 100000000) = 0
-                with k of-type fixnum = j
+          (loop with value = 0
+                with k = j
                 while (and (< k n)
                            (decimal-digit-char-p (code-char (aref s k)) :ascii))
                 do (setf value (min 100000000
-                                    (+ (* value 10) (- (aref s k) 48))))
+                                    (+ (* value 10)
+                                       (- (aref s k) #.(char-code #\0)))))
                    (incf k)
                 finally (return
                           (if (= k j)
@@ -309,12 +282,10 @@ if it is a number at all."
 
 (defun %long-double-from (negative mantissa scale exponent hex)
   "Return the long double for what was read, and :RANGE if it is out of it."
-  ;; Exact arithmetic on unbounded integers and rationals.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((bits (integer-length mantissa))
          (power (if hex (+ (* 4 scale) exponent) (+ scale exponent)))
          ;; hopeless magnitudes are found without building the number
-         (size (if hex (+ power bits) (+ power (* 0.30103 bits))))
+         (size (if hex (+ power bits) (+ power (* +log10-2+ bits))))
          (high (if hex 17000 5000))
          (low (if hex -17000 -5100)))
     (cond
@@ -329,9 +300,6 @@ if it is a number at all."
 
 Returns the long double, a problem or NIL and the index after the number, which
 is NIL if there is none."
-  (declare (type octets s))
-  ;; Exact arithmetic on unbounded integers and rationals.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (i negative) (%skip-space-sign s)
     (multiple-value-bind (special end) (%special-long-double s i negative)
       (if special
@@ -349,17 +317,21 @@ is NIL if there is none."
 (defun %locale-strtold (s)
   "strtold of S, taking the locale's decimal point as well as a period: of the
 two readings, the one that goes further."
-  (declare (type octets s))
-  ;; The values are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (ld problem end) (%strtold s)
     (let* ((point (cached-decimal-point *point*))
-           (code (and point (= (length point) 1) (char-code (char point 0))))
-           (at (and code (/= code 46) (position code s))))
+           (point-bytes (and point (plusp (length point))
+                             (string/= point ".") (string-bytes point)))
+           (at (and point-bytes (search point-bytes s))))
       (if at
-          (let ((copy (copy-seq s)))
-            (setf (aref copy at) 46)
+          (let* ((plen (length point-bytes))
+                 (copy (make-array (+ (- (length s) plen) 1)
+                                   :element-type '(unsigned-byte 8))))
+            (replace copy s :end1 at :end2 at)
+            (setf (aref copy at) #.(char-code #\.))
+            (replace copy s :start1 (1+ at) :start2 (+ at plen))
             (multiple-value-bind (ld2 problem2 end2) (%strtold copy)
+              (when (and end2 (> end2 at))
+                (incf end2 (1- plen)))
               (if (and end2 (> end2 (or end 0)))
                   (values ld2 problem2 end2)
                   (values ld problem end))))
@@ -368,10 +340,7 @@ two readings, the one that goes further."
 (defun parse-long-double (s)
   "strtold of the octets S.  Returns (VALUES LONG-DOUBLE PROBLEM TRAILING)
    as PARSE-INTEGER-ARGUMENT does."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (and (> (length s) 1) (or (= (aref s 0) 34) (= (aref s 0) 39)))
+  (if (%char-constant-p s)
       (multiple-value-bind (v problem trailing) (parse-integer-argument s t)
         (declare (ignore problem))
         ;; Normalized like any other, which %a shows.

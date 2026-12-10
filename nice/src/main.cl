@@ -22,10 +22,9 @@
 
 (in-package :nice)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("nice" :error-code +exit-canceled+
                      :usage-exit-code +exit-canceled+)
+  (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (nice-config-action config)
       (run config))))

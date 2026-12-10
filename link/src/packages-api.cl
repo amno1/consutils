@@ -18,16 +18,6 @@
 
 (defpackage #:link.api
   (:use #:cl)
-  (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:to-octets
-   #:quote-arg
-   #:*program-name*
-   #:diag-errno)
   (:export
    #:link-file))
 

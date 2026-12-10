@@ -24,26 +24,37 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defconstant +out-limit+ 32768)
+
+(defun %flush (out-fd)
+  "Flush *OUT* to OUT-FD; return T on success or diagnose and return NIL."
+  (declare (type (signed-byte 32) out-fd))
+  (let ((err (flush-output-buffer out-fd)))
+    (when err
+      (diag-errno err "write error")
+      (return-from %flush nil))
+    t))
+
 (defun run (config &key (out-fd 1))
   "Echo the words of CONFIG; returns the exit status (0, or 1 on a
 write error)."
-  (let* ((out (make-array 256 :element-type '(unsigned-byte 8)
-                              :adjustable t :fill-pointer 0))
+  (let* ((*out* (make-array (* 2 +out-limit+)
+                            :element-type '(unsigned-byte 8)
+                            :adjustable t :fill-pointer 0))
          (interpret (echo-config-interpret config))
          (stopped
            (loop for (word . more) on (echo-config-words config)
                  for octets = (system-octets word)
-                 thereis (and interpret (interpret-escapes octets out))
+                 thereis (and interpret (interpret-escapes octets *out*))
                  unless interpret
-                   do (loop for b across octets do (vector-push-extend b out))
+                   do (out-octets octets)
                  when more
-                   do (vector-push-extend #.(char-code #\Space) out))))
+                   do (out-byte #.(char-code #\Space))
+                 when (>= (length *out*) +out-limit+)
+                   do (unless (%flush out-fd)
+                        (return-from run 1)))))
     (when (and (echo-config-display-return config) (not stopped))
-      (vector-push-extend #.(char-code #\Newline) out))
-    (let ((err (write-octets
-                out-fd (coerce out '(simple-array (unsigned-byte 8) (*))))))
-      (if err
-          (progn (diag "write error: ~a" (strerror err)) 1)
-          0))))
+      (out-byte #.(char-code #\Newline)))
+    (if (%flush out-fd) 0 1)))
 
 ;;; driver.cl ends here

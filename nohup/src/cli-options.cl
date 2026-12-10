@@ -24,8 +24,6 @@
 
 (in-package :nohup)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (nohup-config (:copier nil))
   (action :run :type (member :run :help :version))
   (internal-failure-code +exit-canceled+ :type fixnum)
@@ -33,8 +31,8 @@
 
 (declaim (type list *long-options*))
 (defparameter *long-options*
-  '(("help" :help)
-    ("version" :version)))
+  '(("help" nil :help)
+    ("version" nil :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a COMMAND [ARG]...
@@ -67,11 +65,15 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "nohup" "Jim Meyering" stream))
 
+(defun %internal-failure-code ()
+  "Return nohup's internal failure status (+EXIT-ENOENT+ under POSIXLY_CORRECT)."
+  (if (%getenv "POSIXLY_CORRECT")
+      +exit-enoent+
+      +exit-canceled+))
+
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a NOHUP-CONFIG. Exits 125/127 on error."
-  (let* ((fail-code (if (sb-ext:posix-getenv "POSIXLY_CORRECT")
-                        +exit-enoent+
-                        +exit-canceled+))
+  (let* ((fail-code (%internal-failure-code))
          (config (make-nohup-config :internal-failure-code fail-code))
          (rest-args
            (with-cli-args (args :long *long-options*

@@ -114,6 +114,14 @@ Mandatory arguments to long options are mandatory for short options too.
                                             (mapcar #'car specs)))
         meaning)))
 
+(defun %set-output-format (config fmt &optional c-locale)
+  "Set output FMT on CONFIG, or exit 1 if another format was already given."
+  (when (date-config-format config)
+    (diag "multiple output formats specified")
+    (sb-ext:exit :code 1 :abort t))
+  (setf (date-config-format config) fmt
+        (date-config-format-in-c-locale config) c-locale))
+
 (defun %apply-option (config key value)
   (case key
     (#\d
@@ -125,22 +133,20 @@ Mandatory arguments to long options are mandatory for short options too.
     (#\f
      (setf (date-config-batch-file config) value))
     (#\I
-     (setf (date-config-format config)
-           (if value
-               (%argmatch-time-spec value "--iso-8601" *iso-specs*)
-               "%Y-%m-%d")
-           (date-config-format-in-c-locale config) t))
+     (%set-output-format config
+                         (if value
+                             (%argmatch-time-spec value "--iso-8601" *iso-specs*)
+                             "%Y-%m-%d")
+                         t))
     (#\r
      (setf (date-config-reference config) value))
     (:resolution
      (setf (date-config-get-resolution config) t))
     (#\R
-     (setf (date-config-format config) *rfc-email-format*
-           (date-config-format-in-c-locale config) t))
+     (%set-output-format config *rfc-email-format* t))
     (:rfc-3339
-     (setf (date-config-format config)
-           (%argmatch-time-spec value "--rfc-3339" *rfc-3339-specs*)
-           (date-config-format-in-c-locale config) t))
+     (%set-output-format
+      config (%argmatch-time-spec value "--rfc-3339" *rfc-3339-specs*) t))
     (#\s
      (when (date-config-set-datestr config)
        (setf (date-config-discarded-set-datestr config) t))
@@ -190,10 +196,7 @@ Mandatory arguments to long options are mandatory for short options too.
         (let ((op (the cstring (first operands))))
           (cond
             ((and (plusp (length op)) (char= (char op 0) #\+))
-             (when (date-config-format config)
-               (diag "multiple output formats specified")
-               (sb-ext:exit :code 1 :abort t))
-             (setf (date-config-format config) (subseq op 1)))
+             (%set-output-format config (subseq op 1)))
             ((or (date-config-set-date config) (plusp option-specified-date))
              (program-usage-failure "the argument ~a lacks a leading '+';~%~
                            when using an option to specify date(s), any ~

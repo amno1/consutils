@@ -16,16 +16,11 @@
 
 ;;; Commentary:
 
-;;; The quoting styles of gnulib's quotearg (the ones printenv accepts),
-;;; and the environment lookup rules of printenv.c.  Strings are octet
-;;; vectors; non-ASCII bytes are printable only in a UTF-8 locale, where
-;;; a valid multibyte character is kept as it is.
+;;; Environment lookup rules and exit status constants for printenv.
 
 ;;; Code:
 
 (in-package :printenv.api)
-
-(declaim (optimize (speed 3) (safety 1)))
 
 
 ;;; The environment
@@ -36,11 +31,9 @@
   "The values of every entry of ENVIRONMENT (a list of \"NAME=value\"
 strings) whose name is NAME, in order.  A NAME that contains `=' matches
 nothing."
-  ;; The entries are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (unless (find #\= name)
     (let ((end (length name)))
-      (loop for entry of-type string in environment
+      (loop for entry in environment
             when (and (> (length entry) end)
                       (char= (char entry end) #\=)
                       (string= name entry :end2 end))

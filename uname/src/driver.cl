@@ -1,4 +1,4 @@
-;;; uname-driver.cl
+;;; driver.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -49,4 +49,4 @@ a line of its own after its name when LABELED."
     (write-uname pairs :labeled labeled :stream stream)
     pairs))
 
-;;; uname-driver.cl ends here
+;;; driver.cl ends here

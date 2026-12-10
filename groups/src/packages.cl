@@ -24,21 +24,20 @@
    #:*invocation-name*
    #:define-main
    #:parse-standard-args
-   #:quote-arg
+   #:cstr
+   #:diag
    #:diag-errno
+   #:quote-arg
    #:lookup-pwuid
    #:order-group-ids
    #:*out*
+   #:out-name
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:groups.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag)
   (:export
    #:group-name
+   #:group-label
+   #:group-ids
    #:lookup-user
    #:process-groups
    #:user-groups

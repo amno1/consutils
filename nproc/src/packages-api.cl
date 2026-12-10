@@ -26,22 +26,18 @@
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
-   #:quote-arg
    #:%sysconf
    #:%sched-getaffinity
    #:%sched-getscheduler
    #:online-processors
    #:parse-mount-line
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:diag
    #:+ulong-max+)
   (:export
    #:num-processors
    #:affinity-count
    #:cgroup-cpu-quota
-   #:parse-omp-threads))
+   #:parse-omp-threads
+   #:skip-ascii-whitespace
+   #:parse-clamped-ulong))
 
 ;;; packages-api.cl ends here

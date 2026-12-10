@@ -31,9 +31,12 @@
   ;; The name is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (name err) (group-name gid)
-    (unless name
-      (diag-errno err "cannot find name for group ID ~d" gid))
-    (out (or name (princ-to-string gid)))
+    (cond
+      (name (out-name name))
+      (t
+       (flush-output-buffer)
+       (diag-errno err "cannot find name for group ID ~d" gid)
+       (out (write-to-string gid :base 10 :radix nil))))
     (and name t)))
 
 (defun %print-groups (gids spaced-p)
@@ -49,6 +52,7 @@ SPACED-P; return true if all have names."
         (setf ok nil)))))
 
 (defun %groups-error (username err)
+  (flush-output-buffer)
   (if username
       (diag-errno err "failed to get groups for user ~a" (quote-arg username))
       (diag-errno err "failed to get groups for the current process")))
@@ -65,6 +69,7 @@ same ID may come first for, and EGID without a USERNAME."
       (values egid t)
       (multiple-value-bind (pw err) (lookup-pwuid ruid)
         (when err
+          (flush-output-buffer)
           (diag-errno err "cannot get user entry for UID ~d" ruid))
         (if pw
             (values (sb-posix:passwd-gid pw) t)
@@ -73,7 +78,7 @@ same ID may come first for, and EGID without a USERNAME."
 (defun print-group-list (username ruid rgid egid)
   "Print the groups of USERNAME, or of this process; return true if all went
 well."
-  (declare (type (or null cstring) username)
+  (declare (type (or null simple-string) username)
            (type (unsigned-byte 32) ruid rgid egid))
   ;; Group ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -113,7 +118,7 @@ Returns true if all went well, and false if the output cannot be written."
            (diag-errno err "~a" (quote-arg username))
            (diag "~a: no such user" (quote-arg username)))
        (values nil t))
-      (t (out username)
+      (t (out-name username)
          (out " : ")
          (let ((ok (print-group-list (cstr username) uid gid gid)))
            (values ok (%end-line)))))))
@@ -132,8 +137,9 @@ the exit status."
   (declare (type list operands))
   ;; The operands are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (setf (fill-pointer *out*) 0)
-  (let ((status 0))
+  (let ((*out* (make-array 256 :element-type '(unsigned-byte 8)
+                               :adjustable t :fill-pointer 0))
+        (status 0))
     (dolist (username (or operands (list nil)) status)
       (multiple-value-bind (ok written)
           (if username (%run-user username) (%run-current))

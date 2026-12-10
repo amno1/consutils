@@ -59,23 +59,24 @@
           do (cond
                ((> r 0) (return r))
                ((zerop r) (return nil))
-               ((/= (errno) sb-posix:eintr)
+               (t
                 (let ((err (errno)))
-                  (lbuf-flush)
-                  (diag-errno err "error reading input")
-                  (maybe-exit +exit-failure+)
-                  (return nil)))))))
+                  (unless (= err sb-posix:eintr)
+                    (lbuf-flush)
+                    (diag-errno err "error reading input")
+                    (maybe-exit +exit-failure+))))))))
 
 (defun %tok-string (tok)
   "Convert byte vector TOK up to its first NUL byte into a byte-string,
 clearing TOK."
   (declare (type (and (vector (unsigned-byte 8)) (not simple-array)) tok))
-  (let* ((usable (or (position 0 tok) (length tok)))
-         (str (make-string usable)))
-    (dotimes (i usable)
-      (setf (char str i) (code-char (aref tok i))))
-    (setf (fill-pointer tok) 0)
-    str))
+  ;; Underlying storage of adjustable byte vector.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((usable (or (position 0 tok) (length tok))))
+    (prog1 (byte-string (the (simple-array (unsigned-byte 8) (*))
+                             (sb-kernel:%array-data tok))
+                        0 usable)
+      (setf (fill-pointer tok) 0))))
 
 (defun %do-stdin (exponents-p debug-p)
   "Read whitespace-delimited tokens (` ', `\\t', `\\n') from fd 0 and factor
@@ -104,8 +105,11 @@ each."
 (defun run (config)
   "Execute factor according to CONFIG; returns 0 if all inputs succeeded, 1
 otherwise."
-  (setf *stdout-tty* (not (zerop (%isatty 1))))
-  (let ((exponents-p (factor-config-exponents-p config))
+  (let ((*lbuf* (make-array (* 2 +factor-pipe-buf+)
+                            :element-type '(unsigned-byte 8)))
+        (*lbuf-len* 0)
+        (*stdout-tty* (not (zerop (%isatty 1))))
+        (exponents-p (factor-config-exponents-p config))
         (debug-p (factor-config-debug-p config))
         (operands (factor-config-operands config))
         (ok t))

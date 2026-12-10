@@ -20,6 +20,10 @@
   (:nicknames #:lbracket)
   (:use #:cl #:lbracket.api)
   (:import-from #:consutils.common
+   #:cstr
+   #:cstring
+   #:*program-name*
+   #:diag
    #:*help-header*
    #:define-main
    #:quote-arg
@@ -29,12 +33,6 @@
    #:%setlocale
    #:+lc-all+
    #:maybe-exit)
-  (:import-from #:lbracket.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag)
   (:export
    #:+exit-true+
    #:+exit-false+

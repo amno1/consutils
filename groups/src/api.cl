@@ -45,7 +45,7 @@
   "Return the name of the group GID, or GID as a string if it has none."
   ;; The name is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (or (group-name gid) (princ-to-string gid)))
+  (or (group-name gid) (write-to-string gid :base 10 :radix nil)))
 
 (defun group-ids (username rgid egid &optional (primary egid))
   "Return the group ids of USERNAME, or of this process when it is NIL, with

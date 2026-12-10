@@ -122,11 +122,23 @@
                   :cwd tmpdir
                   :label "posix 512")
 
+        ;; Locale thousands grouping & decimal point
+        (check-du '("-B" "'1" "-b" "-s" ".")
+                  :extra-env '(("LC_ALL" . "en_US.utf8"))
+                  :cwd tmpdir
+                  :label "grouping en_US")
+        (check-du '("-A" "-h" "-s" ".")
+                  :extra-env '(("LC_ALL" . "sv_SE.utf8"))
+                  :cwd tmpdir
+                  :label "decimal sv_SE")
+
         ;; 2. Exclude & exclude-from
         (let ((excl-file (path-join tmpdir "excl.txt")))
           (write-bytes-file excl-file (format nil "*.txt~%sub2~%"))
           (check-du '("-a" "-b" "--exclude=*.txt" ".") :cwd tmpdir :sort-lines t :label "--exclude")
           (check-du '("-a" "-b" "--exclude=sub1/deep" ".") :cwd tmpdir :sort-lines t :label "--exclude path")
+          (check-du '("-b" "--exclude=" ".") :cwd tmpdir :sort-lines t :label "--exclude empty")
+          (check-du '("-b" "--exclude=" "./") :cwd tmpdir :label "--exclude empty slash")
           (check-du (list "-a" "-b" "-X" excl-file ".") :cwd tmpdir :sort-lines t :label "-X"))
 
         ;; 3. --time & --time-style
@@ -140,10 +152,14 @@
           (check-du topts :cwd tmpdir :label "time"))
 
         ;; 4. --files0-from
-        (let ((f0 (path-join tmpdir "files0.dat")))
+        (let ((f0 (path-join tmpdir "files0.dat"))
+              (f0-unterm (path-join tmpdir "files0-unterm.dat")))
           (write-bytes-file f0 (bytes "file1.txt" 0 "sub1/file2.bin" 0))
+          (write-bytes-file f0-unterm "file1.txt")
           (check-du (list "-b" "-c" (concatenate 'string "--files0-from=" f0))
                     :cwd tmpdir :label "files0 file")
+          (check-du (list "-b" (concatenate 'string "--files0-from=" f0-unterm))
+                    :cwd tmpdir :label "files0 unterminated")
           (check-du '("-b" "-c" "--files0-from=-")
                     :cwd tmpdir
                     :stdin (bytes "file1.txt" 0 "sub1/file2.bin" 0)

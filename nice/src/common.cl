@@ -22,9 +22,6 @@
 
 (in-package :nice.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-
 (defconstant +nzero+ 20)
 (defconstant +min-adjustment+ (- 1 (* 2 +nzero+)))
 (defconstant +max-adjustment+ (1- (* 2 +nzero+)))

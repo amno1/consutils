@@ -23,40 +23,68 @@
 
 (in-package :printenv)
 
-(declaim (optimize (speed 3) (safety 1)))
+(sb-alien:define-alien-variable ("environ" %environ) sb-sys:system-area-pointer)
 
-(defun run (config &key (environment (sb-ext:posix-environ)) (out-fd 1))
+(defun %read-environ ()
+  "Return C environ entries as raw byte-strings, or NIL when environ is NULL."
+  (let ((env %environ))
+    (unless (zerop (sb-sys:sap-int env))
+      (loop for i from 0 by sb-vm:n-word-bytes
+            for ptr = (sb-sys:sap-ref-sap env i)
+            until (zerop (sb-sys:sap-int ptr))
+            collect (sap-byte-string ptr)))))
+
+(defun %flush-or-fail (out-fd)
+  "Flush *OUT* to OUT-FD, reporting write errors and returning +EXIT-TROUBLE+."
+  (let ((err (flush-output-buffer out-fd)))
+    (when err
+      (diag-errno err "write error")
+      +exit-trouble+)))
+
+(defun run (config &key (environment nil env-supplied-p) (out-fd 1))
   "Do what printenv does for CONFIG; returns the exit status."
-  ;; The environment is a list of strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((style (listing-quoting-style (printenv-config-quoting-style config)
+  (let* ((raw-p (not env-supplied-p))
+         (env (if env-supplied-p environment (%read-environ)))
+         (byte-names-p (eq (name-external-format) :latin-1))
+         (style (listing-quoting-style (printenv-config-quoting-style config)
                                        out-fd))
-         (terminator (if (printenv-config-null-terminate config) 0 10))
+         (terminator (if (printenv-config-null-terminate config)
+                         #.(char-code #\Nul)
+                         #.(char-code #\Newline)))
          (variables (printenv-config-variables config))
-         (out (make-array 4096 :element-type '(unsigned-byte 8) :adjustable t
-                          :fill-pointer 0))
+         (*out* (make-array 4096 :element-type '(unsigned-byte 8)
+                                 :adjustable t :fill-pointer 0))
          (ok t))
-    (flet ((emit (string)
-             (loop for b across (string-bytes string)
-                   do (vector-push-extend b out))
-             (vector-push-extend terminator out)))
+    (flet ((entry-octets (s)
+             (if raw-p (string-bytes s) (system-octets s)))
+           (emit-octets (octets)
+             (out-octets octets)
+             (out-byte terminator)
+             (when (>= (length *out*) 32768)
+               (let ((fail (%flush-or-fail out-fd)))
+                 (when fail
+                   (return-from run fail))))))
       (if (null variables)
-          (dolist (entry environment)
-            (emit (format-entry (system-octets entry) style)))
-          (let ((matches 0))
-            (dolist (name variables)
-              (let ((values (lookup-variable name environment)))
-                (dolist (v values)
-                  (emit (if style
-                            (quote-string (system-octets v) style 0 nil
-                                          :escape-space nil)
-                            (byte-string (system-octets v)))))
-                (when values (incf matches))))
-            (setf ok (= matches (length variables))))))
-    (let ((e (write-all out-fd
-                        (coerce out '(simple-array (unsigned-byte 8) (*))))))
-      (cond (e (diag "write error: ~a" (strerror e)) +exit-trouble+)
-            (ok 0)
-            (t +exit-failure+)))))
+          (dolist (entry env)
+            (let ((octets (entry-octets entry)))
+              (emit-octets (if style
+                               (string-bytes (format-entry octets style))
+                               octets))))
+          (dolist (name variables)
+            (let* ((key (if (and raw-p (not byte-names-p))
+                            (byte-string (system-octets name))
+                            name))
+                   (values (lookup-variable key env)))
+              (dolist (v values)
+                (let ((octets (entry-octets v)))
+                  (emit-octets
+                   (if style
+                       (string-bytes (quote-string octets style 0 nil
+                                                   :escape-space nil))
+                       octets))))
+              (unless values
+                (setf ok nil))))))
+    (or (%flush-or-fail out-fd)
+        (if ok 0 +exit-failure+))))
 
 ;;; driver.cl ends here

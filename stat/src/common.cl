@@ -30,6 +30,7 @@
 (defconstant +at-statx-force-sync+ #x2000)
 (defconstant +at-statx-dont-sync+ #x4000)
 
+(defconstant +statx-type+ #x0001)
 (defconstant +statx-mode+ #x0002)
 (defconstant +statx-nlink+ #x0004)
 (defconstant +statx-uid+ #x0008)

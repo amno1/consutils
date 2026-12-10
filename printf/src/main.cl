@@ -22,12 +22,11 @@
 
 (in-package :printf)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("printf")
-  (%setlocale +lc-numeric+ "")
-  (multiple-value-bind (format-string arguments)
+  (%setlocale +lc-all+ "")
+  (multiple-value-bind (format-string arguments action)
       (parse-cli-args (rest sb-ext:*posix-argv*))
-    (run format-string arguments)))
+    (with-help-and-version action
+      (run format-string arguments))))
 
 ;;; main.cl ends here

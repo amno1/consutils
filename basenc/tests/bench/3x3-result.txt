@@ -5,19 +5,19 @@ C:    simdutf (array cases, through shim.c), GNU base64 (cli cases)
 lisp: /home/arthur/repos/sbcl-512/run-sbcl.sh
 
 case                             old       new       C         new/old   new/C     spread% 
-into 1KiB                           1265.9   65364.9   52868.7    51.64x     1.24x      6.0
-into 64KiB                          1309.9   89890.4   90148.1    68.62x     1.00x      1.3
-into 1MiB                           1327.7   63050.5   61368.1    47.49x     1.03x      5.1
-array 1KiB                          1318.0   10467.3   12891.5     7.94x     0.81x      7.1
-array 64KiB                         1339.6   13255.0   13820.2     9.90x     0.96x     16.9
-array 1MiB                          1354.6   13756.0   13660.8    10.16x     1.01x      9.5
-cli 64MiB -w 76                      732.5   18984.0    2049.6    25.92x     9.26x      8.8
-cli 64MiB -w 0                      1213.9   26961.2    2705.6    22.21x     9.97x      3.1
-decode 1KiB                          159.5    6199.0    7158.0    38.87x     0.87x      6.3
-decode 64KiB                         158.9    8172.9    6798.9    51.44x     1.20x      5.2
-decode 1MiB                          158.9   11273.0    8430.2    70.96x     1.34x      6.9
-decode cli 16MiB lines of 76          58.7    5300.2     698.3    90.29x     7.59x     10.5
-decode cli 16MiB one line             58.9   12467.9    1367.9   211.79x     9.11x     31.7
+into 1KiB                           1305.1   65432.9   52768.9    50.14x     1.24x     12.0
+into 64KiB                          1352.5   91392.9   92230.8    67.57x     0.99x      1.8
+into 1MiB                           1367.2   63449.4   62845.0    46.41x     1.01x      6.9
+array 1KiB                          1358.3   10847.7   12692.5     7.99x     0.85x      6.4
+array 64KiB                         1377.1   13697.5   13593.8     9.95x     1.01x      7.2
+array 1MiB                          1389.5   13446.1   12609.5     9.68x     1.07x     16.2
+cli 64MiB -w 76                      752.5   21529.4    2137.4    28.61x    10.07x      4.5
+cli 64MiB -w 0                      1247.3   27660.7    2832.6    22.18x     9.77x      3.6
+decode 1KiB                          157.8    7767.9   11109.1    49.22x     0.70x      6.1
+decode 64KiB                         158.8   11587.8   12840.2    72.95x     0.90x      7.1
+decode 1MiB                          160.0   16153.7   16272.1   100.97x     0.99x     11.3
+decode cli 16MiB lines of 76          58.1   14335.6     717.3   246.57x    19.99x      3.8
+decode cli 16MiB one line             59.1   18634.2    1456.3   315.51x    12.80x     21.0
 
 new/old = new / old (above 1: new is faster).
 spread% = largest difference between the 3 set bests of a case, relative to its median, for the noisiest of the three columns.

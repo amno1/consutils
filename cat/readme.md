@@ -34,7 +34,7 @@ formatting engine), `kernels/popcount.cl`, `api.cl` (in-memory entry point), `co
 
 ```
 make            # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
-make test       # kernel tests, then tests/test-gnu.sh (needs GNU cat, python3)
+make test       # kernel tests, then tests/test-gnu.sh (needs GNU cat)
 CAT_NO_SIMD=1 make   # portable build without the AVX-512 kernels
 ```
 

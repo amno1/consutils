@@ -16,8 +16,8 @@
 
 ;;; Commentary:
 
-;;; Base64 encoding and line wrapping in one pass (AVX-512 VBMI, lines of 64
-;;; characters or more).
+;;; Base64 and Base32 encoding with line wrapping in one pass (AVX-512 VBMI,
+;;; lines of 64 characters or more).
 ;;;
 ;;; The 64 characters of an encoded block contain at most one line break when
 ;;; the lines are at least 64 characters long. If P characters still fit on the
@@ -46,65 +46,86 @@
                     (t (1- i))))))))
 
 #+avx512vbmi
-(defun encode-base64-lines-avx512-sap (src n dst url width col)
+(defmacro %define-lines-64-encoder (name docstring (variant-arg)
+                                    step shuffle-form multishift-form lookup-form
+                                    encode-fn)
+  (declare (type (integer 1 64) step))
+  `(defun ,name (src n dst ,variant-arg width col)
+     ,docstring
+     (declare (type sb-sys:system-area-pointer src dst)
+              (type (and fixnum unsigned-byte) n col)
+              (type (and fixnum (integer 64)) width)
+              (optimize (speed 3) (safety 1))
+              (sb-ext:muffle-conditions sb-ext:compiler-note))
+     (let ((shuffle ,shuffle-form)
+           (multishift ,multishift-form)
+           (lookup ,lookup-form)
+           (newlines (avx512bw:u8.64 10))
+           (table +line-index-table+)
+           (last-byte (avx512bw:m8.64 (ash 1 63)))
+           (tail-mask (low-bits-mask ,step))
+           (i 0)
+           (o 0)
+           (room (- width col))
+           (w64 (- width 64)))
+       (declare (type (and fixnum unsigned-byte) room w64)
+                (type avx512bw:u8.64 shuffle multishift lookup newlines)
+                (type (simple-array (unsigned-byte 8) (4096)) table)
+                (type (and fixnum unsigned-byte) i o))
+       (macrolet ((emit (chars)
+                    `(let ((chars ,chars))
+                       (cond ((>= room 64)
+                              ;; no break in this block
+                              (setf (avx512bw:u8.64-sap-ref dst o) chars)
+                              (incf o 64)
+                              (decf room 64))
+                             (t
+                              (setf (avx512bw:u8.64-sap-ref dst o)
+                                    (avx512vbmi:u8.64-permi2
+                                     (avx512bw:u8.64-aref table (* 64 room))
+                                     chars newlines))
+                              ;; The 64th character, pushed one byte on.
+                              (setf (avx512bw:u8.64-sap-ref-masked last-byte dst
+                                                                   (+ o 1))
+                                    chars)
+                              (incf o 65)
+                              (incf room w64)))))
+                  (block-at (in)
+                    `(emit (,',encode-fn (avx512bw:u8.64-sap-ref src (+ i ,in))
+                                         shuffle multishift lookup))))
+         (loop while (<= (+ i ,(+ (* 3 step) 64)) n)
+               do (block-at 0)
+                  (block-at ,step)
+                  (block-at ,(* 2 step))
+                  (block-at ,(* 3 step))
+                  (incf i ,(* 4 step)))
+         (loop while (<= (+ i 64) n)
+               do (block-at 0)
+                  (incf i ,step))
+         ;; At most one block is left, and an unmasked load would read past N.
+         (when (< i n)
+           (emit (,encode-fn
+                  (avx512bw:u8.64-sap-ref-masked-z tail-mask src i)
+                  shuffle multishift lookup))))
+       (values o (- width room)))))
+
+#+avx512vbmi
+(%define-lines-64-encoder encode-base64-lines-avx512-sap
   "Encode the N bytes at SRC, N a multiple of 48, with a newline after every
 WIDTH >= 64 characters of a line, COL characters being on the first one already.
 Returns the number of bytes written and the new column.  The newline after a
 full line is only written when more text follows, as in WRAP-LINES-xxx-SAP."
-  (declare (type sb-sys:system-area-pointer src dst)
-           (type (and fixnum unsigned-byte) n col)
-           (type (and fixnum (integer 64)) width)
-           (optimize (speed 3) (safety 1))
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((shuffle +b64-shuffle+)
-        (multishift +b64-multishift+)
-        (lookup (if url +b64url-lookup+ +b64-lookup+))
-        (newlines (avx512bw:u8.64 10))
-        (table +line-index-table+)
-        (last-byte (avx512bw:m8.64 (ash 1 63)))
-        (i 0)
-        (o 0)
-        (room (- width col))
-        (w64 (- width 64)))
-    (declare (type (and fixnum unsigned-byte) room w64)
-             (type avx512bw:u8.64 shuffle multishift lookup newlines)
-             (type (simple-array (unsigned-byte 8) (4096)) table)
-             (type (and fixnum unsigned-byte) i o))
-    (macrolet ((emit (chars)
-                 `(let ((chars ,chars))
-                    (cond ((>= room 64)
-                           ;; no break in this block
-                           (setf (avx512bw:u8.64-sap-ref dst o) chars)
-                           (incf o 64)
-                           (decf room 64))
-                          (t
-                           (setf (avx512bw:u8.64-sap-ref dst o)
-                                 (avx512vbmi:u8.64-permi2
-                                  (avx512bw:u8.64-aref table (* 64 room))
-                                  chars newlines))
-                           ;; The 64th character, pushed one byte on.
-                           (setf (avx512bw:u8.64-sap-ref-masked last-byte dst
-                                                                (+ o 1))
-                                 chars)
-                           (incf o 65)
-                           (incf room w64)))))
-               (block-at (in)
-                 `(emit (encode-vector (avx512bw:u8.64-sap-ref src (+ i ,in))
-                                       shuffle multishift lookup))))
-      (loop while (<= (+ i 208) n)
-            do (block-at 0)
-               (block-at 48)
-               (block-at 96)
-               (block-at 144)
-               (incf i 192))
-      (loop while (<= (+ i 64) n)
-            do (block-at 0)
-               (incf i 48))
-      ;; At most one block is left, and an unmasked load would read past N.
-      (when (< i n)
-        (emit (encode-vector
-               (avx512bw:u8.64-sap-ref-masked-z (low-bits-mask 48) src i)
-               shuffle multishift lookup))))
-    (values o (- width room))))
+  (url)
+  48 +b64-shuffle+ +b64-multishift+ (if url +b64url-lookup+ +b64-lookup+)
+  encode-vector)
+
+#+avx512vbmi
+(%define-lines-64-encoder encode-base32-lines-avx512-sap
+  "Encode the N bytes at SRC, N a multiple of 40, as Base32/Base32hex with a
+newline after every WIDTH >= 64 characters of a line, COL characters being on the
+first one already.  Returns the number of bytes written and the new column."
+  (hex)
+  40 +b32-shuffle+ +b32-multishift+ (if hex +b32hex-lookup+ +b32-lookup+)
+  encode-base32-vector)
 
 ;;; kernels/base64-lines.cl ends here

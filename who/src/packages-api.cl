@@ -21,14 +21,9 @@
   (:import-from #:character-classes
    #:printing-char-p)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
    #:cstr
    #:with-cstrings
-   #:needs-shell-quote-p
-   #:sap-byte-string
    #:+unix-to-universal+
-   #:quote-auto
    #:%ttyname
    #:hard-locale-time-p
    #:format-local-time)
@@ -79,8 +74,6 @@
    #:extract-trimmed-name
    #:is-tty-writable-p
    #:hard-locale-time-p
-   #:quote-auto
-   #:needs-shell-quote-p
    #:print-line
    #:print-user
    #:print-boottime

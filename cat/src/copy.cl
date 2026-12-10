@@ -54,7 +54,6 @@
   "Target pipe capacity (matches Linux's default pipe-max-size).")
 (defconstant +default-pipe-size+ 65536
   "Conservative fallback chunk size when F_GETPIPE_SZ is unavailable.")
-(defconstant +f-getpipe-sz+ 1032)
 (defconstant +copy-range-max+ (ash 1 30)
   "Bytes per copy_file_range/sendfile call; a large one lets the file
    system do the work in one piece (cat.c passes nearly SSIZE_MAX).")
@@ -132,19 +131,23 @@
                (unless (= e sb-posix:eintr)
                  (return (values :read e))))))))
 
+(defmacro %copy-syscall-loop ((no-sap) &body call)
+  "Repeat CALL until EOF (:DONE), failure (:FALLBACK), or a 0-byte
+   answer on the very first call (:FALLBACK so read(2) can decide on
+   files that do not report their size, such as procfs)."
+  `(let ((,no-sap (null-sap)))
+     (loop with progress = nil
+           for r of-type fixnum = (progn ,@call) do
+             (cond ((> r 0) (setf progress t))
+                   ((= r 0) (return (if progress :done :fallback)))
+                   ((= (errno) sb-posix:eintr))
+                   (t (return :fallback))))))
+
 (defun copy-with-copy-file-range (in out)
   "Returns :DONE when the whole input was copied, :FALLBACK otherwise."
   (declare (type fixnum in out))
-  (let ((null (null-sap)))
-    (loop with progress = nil
-          for r of-type fixnum =
-          (%copy-file-range in null out null +copy-range-max+ 0) do
-            (cond ((> r 0) (setf progress t))
-                  ;; An empty answer on the first call may just be a file that
-                  ;; does not know its own size (procfs); let read(2) decide.
-                  ((= r 0) (return (if progress :done :fallback)))
-                  ((= (errno) sb-posix:eintr))
-                  (t (return :fallback))))))
+  (%copy-syscall-loop (no-sap)
+    (%copy-file-range in no-sap out no-sap +copy-range-max+ 0)))
 
 (defun copy-with-sendfile (in out)
   "Copy regular input IN to OUT with sendfile(2).  Returns :DONE when
@@ -152,32 +155,20 @@
   (declare (type fixnum in out))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((null (null-sap)))
-    (loop with progress = nil
-          for r of-type fixnum =
-          (%sendfile out in null +copy-range-max+) do
-            (cond ((> r 0) (setf progress t))
-                  ((= r 0) (return (if progress :done :fallback)))
-                  ((= (errno) sb-posix:eintr))
-                  (t (return :fallback))))))
+  (%copy-syscall-loop (no-sap)
+    (%sendfile out in no-sap +copy-range-max+)))
 
 (defun splice-direct (in out)
   "Splice IN to OUT, one of which is a pipe.  Returns :DONE or :FALLBACK."
   (declare (type fixnum in out))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((null (null-sap)))
-    (loop with progress = nil
-          for r of-type fixnum =
-          (%splice in null out null +transfer-size+ 0) do
-            (cond ((> r 0) (setf progress t))
-                  ((= r 0) (return (if progress :done :fallback)))
-                  ((= (errno) sb-posix:eintr))
-                  (t (return :fallback))))))
+  (%copy-syscall-loop (no-sap)
+    (%splice in no-sap out no-sap +transfer-size+ 0)))
 
 (defun drain-pipe (rd out n)
-  "Copy N bytes from the pipe RD to OUT with read/write.  Returns NIL, or
-   the errno of a failed write."
+  "Copy N bytes from the pipe RD to OUT with read/write.  Returns NIL on
+   success, or (VALUES :READ/:WRITE ERRNO) on failure."
   (declare (type fixnum rd out n))
   ;; Descriptors, buffers and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -187,27 +178,32 @@
                (declare (type fixnum got))
                (cond ((> got 0)
                       (let ((e (full-write out buf got)))
-                        (when e (return e)))
+                        (when e (return (values :write e))))
                       (decf n got))
-                     ((and (< got 0) (= (errno) sb-posix:eintr)))
-                     (t (return nil)))))))
+                     ((= got 0)
+                      (return (values :read sb-posix:eio)))
+                     (t
+                      (let ((e (errno)))
+                        (unless (= e sb-posix:eintr)
+                          (return (values :read e))))))))))
 
 (defun empty-pipe (rd out n)
   "Move the N bytes in the pipe RD to OUT with splice, or with read/write
    once splice fails.  Returns :OK, :FALLBACK (splice failed, the bytes
-   went across anyway), or the values :ERROR, :WRITE and an errno."
+   went across anyway), or the values :ERROR, :READ/:WRITE and an errno."
   (declare (type fixnum rd out n))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((null (null-sap)))
+  (let ((no-sap (null-sap)))
     (loop while (> n 0)
-          do (let ((m (%splice rd null out null n 0)))
+          do (let ((m (%splice rd no-sap out no-sap n 0)))
                (declare (type fixnum m))
                (cond ((> m 0) (decf n m))
                      ((and (< m 0) (= (errno) sb-posix:eintr)))
-                     (t (let ((e (drain-pipe rd out n)))
-                          (return (if e
-                                      (values :error :write e)
+                     (t (multiple-value-bind (kind err)
+                            (drain-pipe rd out n)
+                          (return (if kind
+                                      (values :error kind err)
                                       :fallback))))))
           finally (return :ok))))
 
@@ -271,18 +267,20 @@ does, and a fourth value that is true if the pipe was left empty."
            (type shared p))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((null (null-sap))
+  (let ((no-sap (null-sap))
         (rd (shared-rd p))
         (wr (shared-wr p))
         (chunk (shared-chunk p)))
     (loop with progress = nil
-          for r of-type fixnum = (%splice in null wr null chunk 0)
+          for r of-type fixnum = (%splice in no-sap wr no-sap chunk 0)
           do (cond ((> r 0)
                     (setf progress t)
                     (multiple-value-bind (state kind errno)
                         (empty-pipe rd out r)
                       (unless (eq state :ok)
-                        (return (values state kind errno nil)))))
+                        ;; :FALLBACK means DRAIN-PIPE already emptied the pipe.
+                        (return (values state kind errno
+                                        (eq state :fallback))))))
                    ((= r 0)
                     (return (values (if progress :done :fallback) nil nil t)))
                    ((= (errno) sb-posix:eintr))
@@ -290,7 +288,7 @@ does, and a fourth value that is true if the pipe was left empty."
 
 (defun splice-through-pipe (in out)
   "Splice IN to OUT through a pipe of our own.
-   Returns :DONE, :FALLBACK, or the values :ERROR, :WRITE and an errno."
+   Returns :DONE, :FALLBACK, or the values :ERROR, :READ/:WRITE and an errno."
   (declare (type fixnum in out))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -311,7 +309,7 @@ does, and a fourth value that is true if the pipe was left empty."
 (defun copy-with-splice (in out via-pipe)
   "Move the input to OUT with splice(2).  With VIA-PIPE the data goes
    through a temporary pipe; without it one end must be a pipe.  Returns :DONE,
-   :FALLBACK, or the values :ERROR, :WRITE and an errno (for a failure
+   :FALLBACK, or the values :ERROR, :READ/:WRITE and an errno (for a failure
    that happened while draining the temporary pipe)."
   (if via-pipe
       (splice-through-pipe in out)
@@ -346,7 +344,7 @@ does, and a fourth value that is true if the pipe was left empty."
           (return-from copy-plain
             (copy-read-write in out (%copy-buffer) +copy-buffer-size+)))
         (when (or in-fifo out-fifo)
-          (try-splice (and in-reg out-fifo big)))
+          (try-splice nil))
         (when (and in-reg (not out-fifo) big)
           (when (eq (copy-with-sendfile in out) :done)
             (return-from copy-plain nil))

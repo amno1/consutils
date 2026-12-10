@@ -1,6 +1,8 @@
 LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
 LISPFLAGS := --noinform --no-userinit --non-interactive
 
+.PHONY: all clean
+
 all: ../bin/groups
 
 ../bin/groups: groups.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
@@ -12,4 +14,4 @@ all: ../bin/groups
 		--eval '(asdf:make "groups")'
 
 clean:
-	rm -f ../bin/groups src/*.fasl
+	rm -f ../bin/groups

@@ -25,8 +25,10 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (define-main ("tty" :error-code +exit-write-error+
-                    :usage-exit-code +exit-usage+
-                    :usage-prefix *program-name*)
-  (run (parse-cli-args (rest sb-ext:*posix-argv*))))
+                    :usage-exit-code +exit-usage+)
+  (multiple-value-bind (config terminal)
+      (parse-cli-args (rest sb-ext:*posix-argv*))
+    (with-help-and-version terminal
+      (run config))))
 
 ;;; main.cl ends here

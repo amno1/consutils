@@ -22,15 +22,10 @@
 
 (in-package :pwd)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("pwd")
+  (%setlocale +lc-all+ "")
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (pwd-config-action config)
-      (when (pwd-config-extra-args config)
-        (diag "ignoring non-option arguments"))
-      (write-names
-       (format nil "~a~%" (current-directory
-                           :logical (pwd-config-logical config)))))))
+      (run config))))
 
 ;;; main.cl ends here

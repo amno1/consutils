@@ -22,11 +22,7 @@
 
 (in-package :pinky.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %short-pinky (config utmp-file)
-  ;; The entries and users are lists of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (entries errno)
       (read-utmp utmp-file :user-process-only t)
     (when errno
@@ -34,7 +30,7 @@
       (return-from %short-pinky +exit-failure+))
     (let ((iso-p (hard-locale-time-p))
           (users (pinky-config-users config))
-          (*idle-now* nil)
+          (*idle-now* (- (get-universal-time) +unix-to-universal+))
           (*fullnames* (make-hash-table :test #'equal)))
       (when (pinky-config-include-heading-p config)
         (print-heading config iso-p))

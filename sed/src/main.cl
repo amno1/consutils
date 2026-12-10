@@ -1,4 +1,4 @@
-;;; common.cl
+;;; main.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,16 +16,17 @@
 
 ;;; Commentary:
 
-;;; The libc calls sb-posix lacks (getgroups, getgrouplist), output and
-;;; diagnostics.
+;;; Entry point.
 
 ;;; Code:
 
-(in-package :id.api)
+(in-package :sed)
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defvar *invocation-name* "id"
-  "argv[0] as typed, which getopt-style diagnostics and the usage line use.")
+(define-main ("sed")
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (sed-config-action config)
+      (run config))))
 
-;;; common.cl ends here
+;;; main.cl ends here

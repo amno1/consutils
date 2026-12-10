@@ -24,13 +24,10 @@
 
 (in-package :nproc)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defstruct (nproc-config (:copier nil))
-    (action :run)
-    (mode :current-overridable)
-    (ignore 0 :type (unsigned-byte 64))))
+(defstruct (nproc-config (:copier nil))
+  (action :run :type (member :run :help :version))
+  (mode :current-overridable :type (member :all :current :current-overridable))
+  (ignore 0 :type (unsigned-byte 64)))
 
 (declaim (type list *long-options*))
 (defparameter *long-options*
@@ -66,16 +63,15 @@ then they will determine the minimum and maximum returned value respectively.
 decimal number (leading white space and + allowed); too large is clamped."
   (with-cstrings (string)
     (let* ((n (length string))
-           (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
-                                   string)
-                  n))
+           (i (skip-ascii-whitespace string))
            (i (if (and (< i n) (char= (char string i) #\+)) (1+ i) i)))
       (if (and (< i n)
-               (loop for j from i below n
-                     always (decimal-digit-char-p (char string j) :ascii)))
-          (clamp-ulong (parse-integer string :start i))
+               (not (position-if-not
+                     (lambda (c) (decimal-digit-char-p c :ascii))
+                     string :start i)))
+          (parse-clamped-ulong string i n)
           (progn (diag "invalid number: ~a" (quote-arg string))
-                 (sb-ext:exit :code 1 :abort t))))))
+                 (maybe-exit +exit-failure+))))))
 
 (defun parse-cli-args (args)
   "Parse ARGS (the command line without the program name).  Exits on error."

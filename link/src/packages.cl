@@ -22,19 +22,17 @@
   (:import-from #:consutils.common
    #:*help-header*
    #:*invocation-name*
+   #:+exit-failure+
+   #:+lc-all+
+   #:%setlocale
    #:define-main
+   #:diag-errno
    #:parse-standard-args
    #:program-usage-failure
    #:quote-arg
    #:quoteaf-arg
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:link.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag-errno)
   (:export
    #:link-file
    #:parse-cli-args

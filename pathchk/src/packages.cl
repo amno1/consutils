@@ -28,14 +28,8 @@
    #:program-usage-failure
    #:%setlocale
    #:+lc-all+
-   #:with-help-and-version)
-  (:import-from #:pathchk.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
    #:+exit-failure+
-   #:diag)
+   #:with-help-and-version)
   (:export
    #:validate-file-name
    #:pathchk-config

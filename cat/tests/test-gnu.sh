@@ -48,11 +48,11 @@ check () {
 
 # the same through a pipe on stdin, and through a pipe on stdout
 check_pipes () {
-    label=$1; shift
-    "$GNU" "$@" < "$1" 2>/dev/null | cat > "$WORK/out/gnu"
-    cat "$1" | "$OURS" "$@" 2>/dev/null | cat > "$WORK/out/ours"
+    label=$1; file=$2; shift 2
+    "$GNU" "$@" < "$file" 2>/dev/null | cat > "$WORK/out/gnu"
+    cat "$file" | "$OURS" "$@" 2>/dev/null | cat > "$WORK/out/ours"
     if cmp -s "$WORK/out/gnu" "$WORK/out/ours"; then pass=$((pass + 1)); else
-        fail=$((fail + 1)); echo "FAIL (pipe): $label: cat $*"; fi
+        fail=$((fail + 1)); echo "FAIL (pipe): $label ($file): cat $*"; fi
 }
 
 GNU=$(command -v cat)
@@ -180,6 +180,28 @@ done
 printf 'hi\n' > self; "$OURS" self self > self 2>/dev/null; o=$?
 printf 'hi\n' > self; "$GNU" self self > self 2>/dev/null; g=$?
 [ $g = $o ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: cat self self > self"; }
+
+# Read-write self-redirection (1<>) must be caught even without O_APPEND.
+printf 'hi\n' > self
+"$OURS" -n self 1<> self 2> "$WORK/out/rw.err"; o=$?
+if [ "$o" = 1 ] && grep -q 'input file is output file' "$WORK/out/rw.err" && [ "$(cat self)" = "hi" ]; then
+    pass=$((pass+1))
+else
+    fail=$((fail+1)); echo "FAIL: 1<> self-redirection (rc=$o)"
+fi
+: > empty_rw
+"$OURS" -n empty_rw 1<> empty_rw 2>/dev/null; o=$?
+[ "$o" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 1<> empty file (rc=$o)"; }
+
+# CLI option edge cases and empty CAT_NO_SIMD
+"$OURS" --threads="  2  " a-nl > "$WORK/out/ws" 2>/dev/null && cmp -s "$WORK/out/ws" a-nl \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: --threads whitespace"; }
+for bad in "" "  " "2x" "0" "-1"; do
+    "$OURS" --threads="$bad" a-nl >/dev/null 2>&1; o=$?
+    [ "$o" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: --threads=$bad (rc=$o)"; }
+done
+CAT_NO_SIMD="" "$OURS" -n a-nl > "$WORK/out/ns" 2>/dev/null \
+    && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: CAT_NO_SIMD=\"\""; }
 
 echo
 echo "$pass passed, $fail failed"

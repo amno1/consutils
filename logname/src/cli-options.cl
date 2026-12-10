@@ -24,8 +24,6 @@
 
 (in-package :logname)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]
 Print the user's login name.

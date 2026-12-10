@@ -43,7 +43,18 @@
                       :cwd cwd
                       :stdin stdin
                       :strip-report-bugs t
-                      :label label)))
+                      :label label))
+         (assert-ours (argv expected-out &key extra-env cwd label)
+           (multiple-value-bind (out err rc)
+               (run-prog ours argv
+                         :minimal-env t
+                         :extra-env (append '(("TZ" . "UTC0")) extra-env)
+                         :cwd cwd
+                         :canonical "stat")
+             (check-cond (and (eql rc 0) (string= out expected-out) (string= err ""))
+                         (or label "ours")
+                         "~s rc=~a out=~s (exp ~s) err=~s"
+                         argv rc out expected-out err))))
     ;; 1. CLI options & error diagnostics
     (dolist (opt '(()
                    ("--help")
@@ -131,6 +142,12 @@
                      ("--format=%Qn" ".")
                      ("--format=%99Q" ".")))
           (check-stat c :cwd td :label "printf"))
+        (assert-ours '("--printf=\\400\\777" ".")
+                     (map 'string #'code-char '(0 255))
+                     :cwd td :label "octal-mask")
+        (assert-ours '("-c" "%2147483648.2Y:%10.2147483648Y" ".")
+                     (format nil ":~%")
+                     :cwd td :label "too-wide-epoch")
 
         ;; 7. Format trailing % (stat-fmt.sh) & QUOTING_STYLE lazy validation
         (loop for i from 1 below 20
@@ -163,9 +180,44 @@
 
         (dolist (f '("%Y" "%.Y" "%.1Y" "%.3Y" "%.6Y" "%.9Y" "%13.6Y" "%013.6Y"
                      "%-13.6Y" "%18.10Y" "%I18.10Y" "%018.10Y" "%-18.10Y" "%y" "%w" "%W"))
-          (check-stat (list "-c" f ts-old ts-recent ts-neg) :label "ns")
+          (check-stat (list "-c" f ts-old) :label "ns-old")
           (check-stat (list "-c" f ts-old)
                       :extra-env '(("TZ" . "America/New_York"))
-                      :label "ns-tz"))))
+                      :label "ns-tz"))
+        (dolist (f '("%Y" "%.Y" "%.1Y" "%.3Y" "%.6Y" "%.9Y" "%y" "%w" "%W"))
+          (check-stat (list "-c" f ts-recent) :label "ns-recent"))
+        (dolist (f '("%Y" "%.Y" "%.9Y" "%18.10Y" "%I18.10Y" "%018.10Y" "%-18.10Y"
+                     "%y" "%w" "%W"))
+          (check-stat (list "-c" f ts-neg) :label "ns-neg"))
+        ;; Fixed bugs relative to GNU stat 9.12: no bogus trailing spaces on
+        ;; width overflow, and negative epoch timestamps round toward -infinity.
+        (dolist (pair '(("%13.6Y" "1777863721.987654")
+                        ("%013.6Y" "1777863721.987654")
+                        ("%-13.6Y" "1777863721.987654")
+                        ("%18.10Y" "1777863721.9876543210")
+                        ("%I18.10Y" "1777863721.9876543210")
+                        ("%018.10Y" "1777863721.9876543210")
+                        ("%-18.10Y" "1777863721.9876543210")))
+          (assert-ours (list "-c" (first pair) ts-recent)
+                       (format nil "~a~%" (second pair))
+                       :label "ns-width-overflow"))
+        (dolist (pair '(("%.1Y" "-0.9")
+                        ("%.3Y" "-0.877")
+                        ("%.6Y" "-0.876544")
+                        ("%13.6Y" "    -0.876544")
+                        ("%013.6Y" "-00000.876544")
+                        ("%-13.6Y" "-0.876544    ")))
+          (assert-ours (list "-c" (first pair) ts-neg)
+                       (format nil "~a~%" (second pair))
+                       :label "ns-neg-floor"))
+        (let ((ts-edge1 (path-join td "ts_edge1"))
+              (ts-edge2 (path-join td "ts_edge2")))
+          (touch-file ts-edge1)
+          (set-file-ns ts-edge1 -50000000 -50000000)
+          (touch-file ts-edge2)
+          (set-file-ns ts-edge2 -999999999 -999999999)
+          (assert-ours (list "-c" "%.1Y" ts-edge1 ts-edge2)
+                       (format nil "-0.1~%-1.0~%")
+                       :label "ns-neg-boundary")))))
 
     (report-and-exit)))

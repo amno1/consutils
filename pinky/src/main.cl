@@ -22,9 +22,9 @@
 
 (in-package :pinky)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("pinky")
+  (%setlocale +lc-all+ "")
+  (%tzset)
   (use-byte-output)
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
     (with-help-and-version (pinky-config-action config)

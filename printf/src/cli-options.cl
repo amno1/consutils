@@ -24,8 +24,6 @@
 
 (in-package :printf)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a FORMAT [ARGUMENT]...
   or:  ~a OPTION
@@ -92,19 +90,19 @@ for details about the options it supports.
   (print-version-info "printf" "David MacKenzie" stream))
 
 (defun parse-cli-args (args)
-  "ARGS is the command line without the program name.  Returns the format
-   and the list of arguments, after acting on --help, --version and a
+  "ARGS is the command line without the program name.  Returns
+   (VALUES FORMAT ARGUMENTS ACTION) after handling --help, --version and a
    leading `--'; exits when the format is missing."
   (declare (type list args))
   (when (= (length args) 1)
     (cond ((string= (cstr (first args)) "--help")
-           (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
+           (return-from parse-cli-args (values nil nil :help)))
           ((string= (cstr (first args)) "--version")
-           (print-version) (finish-output) (sb-ext:exit :code 0 :abort t))))
+           (return-from parse-cli-args (values nil nil :version)))))
   (when (and args (string= (cstr (first args)) "--"))
     (pop args))
   (when (null args)
     (program-usage-failure "missing operand"))
-  (values (first args) (rest args)))
+  (values (first args) (rest args) nil))
 
 ;;; cli-options.cl ends here

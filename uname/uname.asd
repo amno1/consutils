@@ -1,5 +1,4 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require :sb-posix)
   (unless (find-package :uname.system)
     (defpackage :uname.system
       (:use :common-lisp :asdf)))
@@ -28,7 +27,7 @@ name) (API)"
                 :serial t
                 :components ((src "packages-api")
                              (src "api")
-                             (src "uname-driver")))))
+                             (src "driver")))))
 
 (defsystem :uname
   :description "Uname program (also serves as arch when invoked

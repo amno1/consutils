@@ -99,22 +99,21 @@ Option that GNU tee does not have:
     (#\i (setf (tee-config-ignore-interrupts config) t))
     (#\p (setf (tee-config-output-error config)
                (if value (%output-error-argument value) :warn-nopipe)))
-    (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
-    (:version (print-version) (finish-output) (sb-ext:exit :code 0 :abort t))
     (:method
      (setf (tee-config-method config)
            (cond ((string-equal value "auto") nil)
                  ((string-equal value "splice") :splice)
                  ((string-equal value "read-write") :read-write)
                  (t
-                  (usage-failure
+                  (program-usage-failure
                    "invalid argument ~a for '--method'~%~
                     Valid arguments are: auto, splice, read-write"
                    (quote-arg value))))))))
 
 (defun parse-cli-args (args)
-  "Parse ARGS, the command line without the program name, into a
-   TEE-CONFIG.  Acts on --help and --version, exits on a usage error."
+  "Parse ARGS, the command line without the program name, into
+   (VALUES CONFIG ACTION) where ACTION is :HELP, :VERSION, or NIL.
+   Exits on a usage error."
   (declare (type list args))
   (let ((config (make-tee-config)))
     (setf (tee-config-files config)
@@ -124,8 +123,10 @@ Option that GNU tee does not have:
                                :diag-long-arg-p t
                                :key key
                                :value value)
-            ((#\a #\i #\p :help :version :method)
+            ((:help :version)
+             (return-from parse-cli-args (values config key)))
+            ((#\a #\i #\p :method)
              (%apply-option config key value))))
-    config))
+    (values config nil)))
 
 ;;; cli-options.cl ends here

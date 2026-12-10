@@ -78,7 +78,8 @@ Examples:
 
 (declaim (inline %check-operands))
 (defun %check-operands (config)
-  "Require a NAME, and split NAME SUFFIX unless there are multiple names."
+  "Require a NAME, and split NAME SUFFIX unless there are multiple names.
+Exits via PROGRAM-USAGE-FAILURE on missing or extra operands."
   (declare (type basename-config config))
   (let ((names (basename-config-names config)))
     (unless names

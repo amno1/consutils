@@ -19,8 +19,8 @@
 (defpackage #:seq.api
   (:use #:cl)
   (:import-from #:character-classes
-   #:ascii-char-p
    #:decimal-digit-char-p
+   #:hex-digit-char-p
    #:whitespace-char-p
    #:word-char-p)
   (:import-from #:consutils.common
@@ -32,14 +32,12 @@
    #:flush-output-buffer
    #:cstring
    #:errno
-   #:cstr
+   #:clear-errno
    #:with-cstrings
-   #:strerror
    #:quote-arg
    #:%setlocale
    #:*out-stream*
    #:write-all
-   #:*program-name*
    #:string-bytes
    #:diag
    #:diag-errno

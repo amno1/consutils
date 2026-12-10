@@ -29,6 +29,9 @@
 
 (defun fmt-flush (fmt fd)
   "Write out whatever FMT has produced.  Returns NIL or an errno."
+  (declare (type fmt fmt)
+           (type fixnum fd)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((n (fmt-out-len fmt)))
     (declare (type fixnum n))
     (when (> n 0)
@@ -37,31 +40,35 @@
 
 (defun format-stream (fmt in out ibuf isize)
   "Read descriptor IN to the end, formatting onto descriptor OUT.
-   Returns NIL on success, or :READ / :WRITE and an errno."
+   IBUF must have at least 63 readable bytes past ISIZE.  Returns NIL on
+   success, or :READ / :WRITE and an errno."
   (declare (type fmt fmt)
            (type fixnum in out isize)
            (type sb-sys:system-area-pointer ibuf)
            (optimize (speed 3) (safety 1)))
   (loop for n of-type fixnum = (%read in ibuf isize)
-        do (cond ((> n 0)
-           (loop with start of-type fixnum = 0
-                 with e = nil
-                 while (< start n)
-                 do (setf start (format-block fmt ibuf start n -1)
-                          e (fmt-flush fmt out))
-                 when e do (return-from format-stream (values :write e))))
-          ((= n 0) (return nil))
-          (t (let ((e (errno)))
-               (unless (= e sb-posix:eintr)
-                 (return (values :read e))))))))
+        do (cond
+             ((> n 0)
+              (loop with start of-type fixnum = 0
+                    with e = nil
+                    while (< start n)
+                    do (setf start (format-block fmt ibuf start n -1)
+                             e (fmt-flush fmt out))
+                    when e do (return-from format-stream (values :write e))))
+             ((= n 0) (return nil))
+             (t (let ((e (errno)))
+                  (unless (= e sb-posix:eintr)
+                    (return (values :read e))))))))
 
 (defun finish-format (fmt out)
-  "End of all input: a CR that was waiting to learn what follows it is
-   by now known to be a plain one."
+  "Flushes any remaining output."
+  (declare (type fmt fmt)
+           (type fixnum out)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (fmt-pending-cr fmt)
     (setf (fmt-pending-cr fmt) nil)
     (setf (sb-sys:sap-ref-8 (fmt-out fmt) (fmt-out-len fmt)) 13)
-    (incf (fmt-out-len fmt))
-    (fmt-flush fmt out)))
+    (incf (fmt-out-len fmt)))
+  (fmt-flush fmt out))
 
 ;;; stream.cl ends here

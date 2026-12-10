@@ -35,10 +35,6 @@
 
 (defpackage #:wordcount.api
   (:use #:cl #+avx2 #:sb-simd-avx2)
-  (:import-from #:character-classes
-   #:unicode-visible-code-p
-   #:unicode-whitespace-code-p
-   #:guaranteed-visible-utf8-lead-mask)
   (:import-from #:consutils.common
    #:fpopcount
    #:ftzcnt

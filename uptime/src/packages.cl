@@ -23,17 +23,9 @@
    #:*help-header*
    #:define-main
    #:*invocation-name*
-   #:usage-fail
-   #:program-usage-failure
-   #:quote-arg
-   #:usage-failure
    #:parse-standard-args
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:uptime.api
-   #:cstr
-   #:cstring
-   #:with-cstrings)
   (:import-from #:consutils.utmp
    #:run-with-utmp-operand)
   (:export
@@ -47,8 +39,6 @@
    #:user-process-count
    #:last-boot-time
    #:compute-uptime
-   #:quote-auto
-   #:needs-shell-quote-p
    #:print-uptime
    #:uptime-driver
    #:print-help

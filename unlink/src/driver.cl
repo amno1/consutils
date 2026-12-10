@@ -1,4 +1,4 @@
-;;; unlink-driver.cl
+;;; driver.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; Author: Arthur Miller <arthur.miller@live.com>
@@ -28,19 +28,22 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun unlink-driver (file)
-  "Attempt to unlink FILE. On failure, outputs diagnostic message and returns
-   +UNLINK-FAILURE+. On success, returns +UNLINK-SUCCESS+."
+(defun unlink-driver (file &key (error-stream *error-output*))
+  "Attempt to unlink FILE. On failure, outputs diagnostic message to
+   ERROR-STREAM and returns +UNLINK-FAILURE+. On success, returns
+   +UNLINK-SUCCESS+."
+  ;; ERROR-STREAM may be any output stream.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
       (progn
         (unlink-file file)
         +unlink-success+)
     (sb-posix:syscall-error (e)
-      (format *error-output* "~a: cannot unlink ~a: ~a~%"
+      (format error-stream "~a: cannot unlink ~a: ~a~%"
               *program-name*
               (shell-quote file :always t)
-              (sb-int:strerror (sb-posix:syscall-errno e)))
-      (finish-output *error-output*)
+              (strerror (sb-posix:syscall-errno e)))
+      (finish-output error-stream)
       +unlink-failure+)))
 
-;;; unlink-driver.cl ends here
+;;; driver.cl ends here

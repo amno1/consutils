@@ -510,6 +510,63 @@ Returns (VALUES END1 END2 END3 END4 VALID-END NEXT-STATE)."
                              m-e0 m-ed m-f0 m-f4 m-80-9f m-80-8f state)))
 
 
+;;; Code point predicates on top of CHARACTER-CLASSES. Needed at compile time
+;;; by the LUT builders below.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (declaim (inline unicode-visible-code-p unicode-whitespace-code-p))
+
+  (defun unicode-visible-code-p (code)
+    "Return T if code point CODE is visible and not whitespace."
+    (declare (type (mod 1114112) code)
+             (optimize (speed 3) (safety 1)))
+    (locally (declare (inline character-classes:visible-char-p))
+      (character-classes:visible-char-p (code-char code) :unicode)))
+
+  (defun unicode-whitespace-code-p (code)
+    "Return T if code point CODE has the White_Space property."
+    (declare (type (mod 1114112) code)
+             (optimize (speed 3) (safety 1)))
+    (locally (declare (inline character-classes:whitespace-char-p))
+      (character-classes:whitespace-char-p (code-char code) :unicode)))
+
+  (defun %utf8-lead-range (lead)
+    "Return the first and last code point encoded with UTF-8 lead byte LEAD.
+The range is empty, first above last, when LEAD is not a valid lead byte."
+    (cond ((<= #xC2 lead #xDF)
+           (let ((base (ash (logand lead #x1F) 6)))
+             (values base (+ base #x3F))))
+          ((<= #xE0 lead #xEF)
+           (let ((base (ash (logand lead #x0F) 12)))
+             (values (max base #x0800)
+                     (min (+ base #xFFF) (if (= lead #xED) #xD7FF #xFFFF)))))
+          ((<= #xF0 lead #xF4)
+           (let ((base (ash (logand lead #x07) 18)))
+             (values (max base #x10000) (min (+ base #x3FFFF) #x10FFFF))))
+          (t (values 1 0))))
+
+  (defun %utf8-lead-visible-p (lead)
+    "Return T if every code point under lead byte LEAD is visible, not counting
+C1 controls and whitespace."
+    (multiple-value-bind (lo hi) (%utf8-lead-range lead)
+      (and (<= lo hi)
+           (loop for cp from lo to hi
+                 always (or (<= #x80 cp #x9F)
+                            (unicode-whitespace-code-p cp)
+                            (unicode-visible-code-p cp))))))
+
+  (defun guaranteed-visible-utf8-lead-mask ()
+    "Return a 64-bit mask over the UTF-8 lead bytes #xC0..#xFF.
+Bit (- LEAD #xC0) is set when every code point under LEAD is visible, not
+counting C1 controls and whitespace."
+    (loop with mask = 0
+          for lead from #xC0 to #xFF
+          for bit from 0
+          when (%utf8-lead-visible-p lead)
+            do (setf mask (logior mask (ash 1 bit)))
+          finally (return mask))))
+
+
 ;;; Phase 4: Compile-time Unicode LUTs & 3-tier UTF-8 word classifier
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

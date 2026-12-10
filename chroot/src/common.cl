@@ -16,13 +16,23 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings (setgroups, getgrouplist, canonicalize_file_name, execvp),
-;;; exit codes, diagnostics, and quoting helpers for chroot.
+;;; Build-time binary directory helper for locating the standalone `chroot'
+;;; executable.
 
 ;;; Code:
 
 (in-package :chroot.api)
 
 (declaim (optimize (speed 3) (safety 1)))
+
+(defparameter *build-bin-dir*
+  #.(let ((src (or *compile-file-truename* *load-truename*)))
+      (when src
+        (string-right-trim
+         "/"
+         (namestring
+          (merge-pathnames (make-pathname :directory '(:relative :up :up "bin"))
+                           (make-pathname :directory (pathname-directory src)
+                                          :name nil :type nil)))))))
 
 ;;; common.cl ends here

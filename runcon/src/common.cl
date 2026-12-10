@@ -22,8 +22,6 @@
 
 (in-package :runcon.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %need-selinux ()
   "Complain that there is no SELinux, and fail."
   (diag "~a may be used only on a SELinux kernel" *program-name*)
@@ -31,8 +29,6 @@
 
 (defun %function (name)
   "Return the address of the libselinux function NAME, or exit."
-  ;; Addresses are raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (selinux-function name)
       (%need-selinux)))
 

@@ -68,7 +68,16 @@
                           :minimal-env t
                           :locale "C"
                           :extra-env extra-env
-                          :label label))))
+                          :label label)))
+         (assert-ours (argv expected-out &key (expected-rc 0) label)
+           (multiple-value-bind (out err rc)
+               (run-prog ours argv :minimal-env t :locale "C" :canonical "seq")
+             (check-cond (and (eql rc expected-rc)
+                              (string= out expected-out)
+                              (or (zerop expected-rc) (plusp (length err))))
+                         (or label "ours")
+                         "~s rc=~a (exp ~a) out=~s (exp ~s) err=~s"
+                         argv rc expected-rc out expected-out err))))
 
     ;; 1. CLI & validation errors
     (dolist (opt '(()
@@ -78,6 +87,7 @@
                    ("--unknown")
                    ("-x")
                    ("-w" "-f" "%g" "1" "2")
+                   ("-w" "-f" "bad" "1")
                    ("-f" "%%g" "1")
                    ("-f" "%" "1")
                    ("-f" "%g%" "1")
@@ -213,5 +223,24 @@
                                                (cons "LC_NUMERIC" loc))
                               :label "locale-bad-lang")
                    (return))))
+
+    ;; 5. Bug-fix regression checks (exceeding/differing from GNU 9.12)
+    (assert-ours '("--" "-inf" "inf" "1") (format nil "-inf~%") :label "neg-inf-plus-pos-inf")
+    (assert-ours '("inf" "-inf" "1") (format nil "inf~%") :label "pos-inf-plus-neg-inf")
+    (assert-ours '("-w" "1" "0x10")
+                 (format nil "~{~2,'0d~%~}" (loop for k from 1 to 16 collect k))
+                 :label "equal-width-hex")
+    (let ((big-dec (concatenate 'string "1" (make-string 5005 :initial-element #\0) "e-5005"))
+          (big-hex (concatenate 'string "0x1" (make-string 4125 :initial-element #\0) "p-16500")))
+      (check-seq (list big-dec big-dec) :label "big-mant-dec")
+      (check-seq (list big-hex big-hex) :label "big-mant-hex"))
+    (assert-ours '("-f" "%g" "1.7976931348623159e308" "1e308" "1.7976931348623159e308")
+                 (format nil "inf~%")
+                 :label "dbl-overflow-inf")
+    (multiple-value-bind (out err rc)
+        (run-prog ours '("-f" "%2147483648f" "1") :minimal-env t :locale "C" :canonical "seq")
+      (check-cond (and (eql rc 1) (string= out "") (plusp (length err)))
+                  "snprintf-overflow-diag"
+                  "rc=~a out=~s err=~s" rc out err))
 
     (report-and-exit)))

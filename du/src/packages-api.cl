@@ -35,33 +35,26 @@
    #:%readdir
    #:%closedir
    #:%close
-   #:string-bytes
    #:system-string
    #:name-external-format
-   #:default-quoting-style
-   #:cstring
+   #:sap-byte-string
+   #:cached-decimal-point
+   #:group-digits
    #:errno
+   #:clear-errno
+   #:cstring
    #:cstr
    #:with-cstrings
-   #:strerror
-   #:utf8-locale-p
-   #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
    #:quote-string
-   #:quote-arg
    #:quoteaf-arg
    #:quotef-arg
-   #:%stat
-   #:%lstat
    #:%isatty
    #:%tzset
    #:%localtime-r
    #:%fnmatch
    #:%read
-   #:%setlocale
-   #:*program-name*
-   #:diag
    #:diag-errno
    #:*exit-on-error*
    #:exit-error
@@ -70,18 +63,23 @@
    #:argmatch
    #:u64
    #:s64
-   #:+lc-all+
    #:+sizeof-tm+
    #:write-time-format
-   #:with-file-status
-   #:clear-errno
+   #:st-dev
+   #:st-ino
    #:st-mode
+   #:st-size
+   #:st-atime-sec
+   #:st-atime-nsec
+   #:st-mtime-sec
+   #:st-mtime-nsec
    #:+s-ifmt+
+   #:+s-ifdir+
+   #:+s-ifreg+
    #:+s-iflnk+
    #:parse-mount-line
    #:*out*
    #:out-byte
-   #:out-octets
    #:flush-output-buffer
    #:*out-stream*)
   (:export

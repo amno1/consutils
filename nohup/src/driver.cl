@@ -23,8 +23,6 @@
 
 (in-package :nohup)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %ignore-input (redirecting-stdout redirecting-stderr)
   "Make standard input unreadable.
 
@@ -43,7 +41,7 @@ Returns false if that fails, and true if saying so could not be written."
 Returns its descriptor, or NIL if there is none, and true if the message could
 not be written."
   (multiple-value-bind (fd file err1 err2 in-home)
-      (open-nohup-out redirecting-stdout (sb-ext:posix-getenv "HOME"))
+      (open-nohup-out redirecting-stdout (%getenv "HOME"))
     (cond ((< fd 0)
            (diag-errno err1 "failed to open ~a" (quoteaf-arg file))
            (when in-home
@@ -54,29 +52,36 @@ not be written."
                                   "appending output to ~a")
                               (quoteaf-arg file)))))))
 
-(defun %redirect-stderr (out-fd redirecting-stdout ignoring-input)
+(defun %redirect-stderr (out-fd redirecting-stdout stdout-is-closed
+                         ignoring-input)
   "Point standard error at OUT-FD.
 
-Returns a copy of the old standard error, whether that worked, and true if a
-message could not be written."
+Returns a copy of the old standard error (or -1), whether that worked, and true
+if a message could not be written."
   (let* ((saved (handler-case (sb-posix:fcntl 2 +f-dupfd-cloexec+ 3)
                   (sb-posix:syscall-error () -1)))
          (write-failed
-           (unless redirecting-stdout
+           (unless (or redirecting-stdout stdout-is-closed)
              (diag (if ignoring-input
                        "ignoring input and redirecting standard error to ~
                         standard output"
                        "redirecting standard error to standard output")))))
     (cond ((< (%dup2 out-fd 2) 0)
            (diag-errno (errno) "failed to redirect standard error")
-           (values saved nil write-failed))
+           (when (>= saved 0)
+             (%close saved))
+           (values -1 nil write-failed))
           (t (values saved t write-failed)))))
 
 (defun %execute (command saved-stderr-fd)
   "Run COMMAND; if that fails say why and return the exit status."
   (let ((err (exec-command command)))
-    (when (= (%dup2 saved-stderr-fd 2) 2)
+    (when (and (>= saved-stderr-fd 0)
+               (or (= saved-stderr-fd 2)
+                   (= (%dup2 saved-stderr-fd 2) 2)))
       (diag-errno err "failed to run command ~a" (quoteaf-arg (first command))))
+    (when (and (>= saved-stderr-fd 0) (/= saved-stderr-fd 2))
+      (%close saved-stderr-fd))
     (if (= err sb-posix:enoent) +exit-enoent+ +exit-cannot-invoke+)))
 
 (defun %redirect-and-execute (config ignoring-input redirecting-stdout
@@ -97,25 +102,31 @@ message could not be written."
           (setf write-failed t))))
     (when redirecting-stderr
       (multiple-value-bind (saved ok failed)
-          (%redirect-stderr out-fd redirecting-stdout ignoring-input)
+          (%redirect-stderr out-fd redirecting-stdout stdout-is-closed
+                            ignoring-input)
         (when failed
           (setf write-failed t))
         (unless ok
+          (when stdout-is-closed
+            (%close out-fd))
           (return-from %redirect-and-execute fail-code))
         (setf saved-stderr-fd saved)
         (when stdout-is-closed
           (%close out-fd))))
-    (if write-failed
-        fail-code
-        (%execute (nohup-config-command config) saved-stderr-fd))))
+    (cond (write-failed
+           (when (and (>= saved-stderr-fd 0) (/= saved-stderr-fd 2))
+             (%close saved-stderr-fd))
+           fail-code)
+          (t
+           (%execute (nohup-config-command config) saved-stderr-fd)))))
 
 (defun run (config)
   "Configure stdin/stdout/stderr for nohup and execute COMMAND."
-  (let* ((ignoring-input (progn (clear-errno) (not (zerop (%isatty 0)))))
+  (let* ((ignoring-input (not (zerop (%isatty 0))))
          (redirecting-stdout (progn (clear-errno) (not (zerop (%isatty 1)))))
          (stdout-is-closed (and (not redirecting-stdout)
                                 (= (errno) sb-posix:ebadf)))
-         (redirecting-stderr (progn (clear-errno) (not (zerop (%isatty 2))))))
+         (redirecting-stderr (not (zerop (%isatty 2)))))
     (multiple-value-bind (ok write-failed)
         (if ignoring-input
             (%ignore-input redirecting-stdout redirecting-stderr)

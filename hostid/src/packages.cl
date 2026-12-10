@@ -33,6 +33,7 @@
   (:export
    #:host-id
    #:format-host-id
+   #:host-id-line
    #:print-help
    #:print-version
    #:run

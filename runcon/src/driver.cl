@@ -22,8 +22,6 @@
 
 (in-package :runcon)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun run (config)
   "Print current SELinux context or set context and execute COMMAND."
   (let ((cmd (runcon-config-command config)))

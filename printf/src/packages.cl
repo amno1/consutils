@@ -21,18 +21,14 @@
   (:use #:cl #:printf.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:cstr
    #:define-main
    #:%setlocale
    #:print-version-info
    #:*invocation-name*
    #:program-usage-failure
-   #:+lc-numeric+)
-  (:import-from #:printf.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:diag)
+   #:with-help-and-version
+   #:+lc-all+)
   (:export
    #:parse-integer-argument
    #:parse-long-double
@@ -45,6 +41,9 @@
    #:format-float
    #:format-integer
    #:print-formatted
+   #:print-help
+   #:print-version
+   #:parse-cli-args
    #:run
    #:main))
 

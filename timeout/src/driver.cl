@@ -27,12 +27,14 @@
 (defun run (config)
   ;; The durations are boxed double-floats.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (run-timeout (timeout-config-duration config)
-               (timeout-config-kill-after config)
-               (timeout-config-term-signal config)
-               (timeout-config-foreground-p config)
-               (timeout-config-preserve-status-p config)
-               (timeout-config-verbose-p config)
-               (timeout-config-command config)))
+  (if (eq (timeout-config-action config) :error)
+      +exit-canceled+
+      (run-timeout (timeout-config-duration config)
+                   (timeout-config-kill-after config)
+                   (timeout-config-term-signal config)
+                   (timeout-config-foreground-p config)
+                   (timeout-config-preserve-status-p config)
+                   (timeout-config-verbose-p config)
+                   (timeout-config-command config))))
 
 ;;; driver.cl ends here

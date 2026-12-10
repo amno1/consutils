@@ -1,5 +1,4 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require :sb-posix)
   (unless (find-package :pwd.system)
     (defpackage :pwd.system
       (:use :common-lisp :asdf)))
@@ -22,12 +21,11 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("consutils-common")
+  :depends-on ("sb-posix" "consutils-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "api")
-                             (src "driver")))))
+                             (src "api")))))
 
 (defsystem :pwd
   :description "Pwd program"
@@ -42,4 +40,5 @@
                 :serial t
                 :components ((src "packages")
                              (src "cli-options")
+                             (src "driver")
                              (src "main")))))

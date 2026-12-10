@@ -56,7 +56,7 @@
             (let ((errno (write-forever
                           (system-octets pattern))))
               (format error-stream "~a: standard output: ~a~%" *program-name*
-                      (sb-int:strerror errno))
+                      (strerror errno))
               (ignore-errors (finish-output error-stream))
               1)
           (sb-sys:interactive-interrupt ()
@@ -65,16 +65,30 @@
         (run-on-stream pattern max-iterations stream error-stream))))
 
 (defun run-on-stream (pattern max-iterations stream error-stream)
-  (declare (type (or null fixnum) max-iterations))
+  (declare (type string pattern)
+           (type (or null fixnum) max-iterations))
   (handler-case
-      (loop
-        with count of-type fixnum = 0
-        with out = (or stream (%stdout-stream))
-        with buffer = (build-filled-buffer pattern) do        
-          (when (and max-iterations (>= count max-iterations))
-            (return 0))
-          (write-string buffer out)
-          (incf count))
+      (let* ((out (or stream (%stdout-stream)))
+             (buffer (build-filled-buffer pattern))
+             (line-len (length pattern)))
+        (declare (type simple-string buffer)
+                 (type fixnum line-len))
+        (cond ((or (zerop line-len)
+                   (and max-iterations (<= max-iterations 0)))
+               0)
+              (max-iterations
+               (let ((per-write (floor (length buffer) line-len)))
+                 (declare (type fixnum per-write))
+                 (multiple-value-bind (writes rest)
+                     (floor max-iterations per-write)
+                   (dotimes (i writes)
+                     (write-string buffer out))
+                   (when (plusp rest)
+                     (write-string buffer out :end (* rest line-len)))
+                   (finish-output out)
+                   0)))
+              (t
+               (loop (write-string buffer out)))))
     (sb-sys:interactive-interrupt ()
       (ignore-errors (finish-output error-stream))
       130)

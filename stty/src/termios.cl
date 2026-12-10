@@ -49,18 +49,6 @@
          (ftype (function (termios-buf) (values u32 &optional)) tm-ispeed
                 tm-ospeed))
 
-#+linux
-(let ((probe (make-instance 'sb-posix:termios
-                            :iflag 0 :oflag 0 :cflag 0 :lflag 0
-                            :cc (make-array +nccs+ :initial-element 0))))
-  (assert (and (slot-exists-p probe 'sb-posix::remaining-fields)
-               (plusp (length (the (simple-array (unsigned-byte 8) (*))
-                                   (slot-value probe
-                                               'sb-posix::remaining-fields)))))
-          ()
-          "sb-posix:termios lacks internal slot sb-posix::remaining-fields ~
-           needed for Linux c_line"))
-
 (defun make-termios-buf ()
   "Allocate an initialized sb-posix:termios instance."
   (let ((buf (make-instance 'sb-posix:termios
@@ -78,6 +66,16 @@
             (make-array 12 :element-type '(unsigned-byte 8)
                         :initial-element 0)))
     buf))
+
+#+linux
+(let ((probe (make-termios-buf)))
+  (assert (and (slot-exists-p probe 'sb-posix::remaining-fields)
+               (plusp (length (the (simple-array (unsigned-byte 8) (*))
+                                   (slot-value probe
+                                               'sb-posix::remaining-fields)))))
+          ()
+          "sb-posix:termios lacks internal slot sb-posix::remaining-fields ~
+           needed for Linux c_line"))
 
 (defun tm-iflag (m)
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

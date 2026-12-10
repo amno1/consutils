@@ -22,9 +22,10 @@
 
 (in-package :readlink)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("readlink")
-  (run (parse-cli-args (rest sb-ext:*posix-argv*))))
+  (%setlocale +lc-all+ "")
+  (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))
+    (with-help-and-version (readlink-config-action config)
+      (run config))))
 
 ;;; main.cl ends here

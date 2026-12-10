@@ -41,6 +41,7 @@
          (if err
              (progn (diag-errno err "write error") +exit-canceled+)
              0)))
+      (:error +exit-canceled+)
       (:run (run config)))))
 
 ;;; main.cl ends here

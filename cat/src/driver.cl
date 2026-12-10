@@ -35,9 +35,10 @@
 
 (defun %stat (fd)
   "fstat(2) of FD; return the result, or NIL and the errno."
-  (handler-case (values (sb-posix:fstat fd) 0)
-    (sb-posix:syscall-error (e)
-      (values nil (sb-posix:syscall-errno e)))))
+  (let ((status (fd-status fd)))
+    (if status
+        (values status 0)
+        (values nil (errno)))))
 
 (defun %lseek (fd offset whence)
   "lseek(2), or NIL if it fails (pipes, terminals)."
@@ -46,27 +47,19 @@
   (handler-case (sb-posix:lseek fd offset whence)
     (sb-posix:syscall-error () nil)))
 
-(defun %input-is-output-p (in-fd in-st out-fd out-st)
-  "cat.c's guard against `cat file >> file': the input and the output
-   are the same regular file and reading from the current position would
-   chase the data being written."
+(defun %input-is-output-p (in-fd in-st out-st)
+  "cat.c's guard against `cat file >> file' and `cat file 1<> file': the
+   input and the output are the same regular file and reading from the
+   current position could chase or corrupt the data being written."
   ;; Device and inode numbers are unsigned words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (and out-st
-             (sb-posix:s-isreg (sb-posix:stat-mode out-st))
+             (sb-posix:s-isreg (file-status-mode out-st))
              in-st
-             (= (sb-posix:stat-dev in-st) (sb-posix:stat-dev out-st))
-             (= (sb-posix:stat-ino in-st) (sb-posix:stat-ino out-st)))
+             (= (file-status-dev in-st) (file-status-dev out-st))
+             (= (file-status-ino in-st) (file-status-ino out-st)))
     (let ((in-pos (%lseek in-fd 0 sb-posix:seek-cur)))
-      (when in-pos
-        (let* ((append-p (let ((flags (handler-case
-                                          (sb-posix:fcntl out-fd
-                                                          sb-posix:f-getfl)
-                                        (sb-posix:syscall-error () nil))))
-                           (and flags (logtest flags sb-posix:o-append))))
-               (out-pos (%lseek out-fd 0 (if append-p sb-posix:seek-end
-                                             sb-posix:seek-cur))))
-          (and out-pos (< in-pos out-pos)))))))
+      (and in-pos (< in-pos (file-status-size in-st))))))
 
 (defun %report (name kind errno)
   (ecase kind
@@ -116,12 +109,12 @@
         ((null in-st)
          (%report name :read stat-errno)
          :failed)
-        ((%input-is-output-p in-fd in-st out-fd (output-st output))
+        ((%input-is-output-p in-fd in-st (output-st output))
          (diag "~a: input file is output file" (quote-name name))
          :failed)
         (t
          (multiple-value-bind (kind errno)
-             (cat-one-fd (output-config output) (output-fmt output) in-fd in-st
+             (cat-one-fd (output-fmt output) in-fd in-st
                          out-fd (output-mode output)
                          (output-threads output)
                          (output-threads-explicit output)
@@ -160,22 +153,24 @@ fails, as GNU cat does at the end."
   "Copy the inputs FILES; return the exit status.  CLOSE-STDIN closes standard
 input afterwards, if FILES name it."
   (declare (type output output))
-  (loop with status = 0
-        for name in files
-        for result = (%cat-input output name)
-        when result
-          do (setf status 1)
-        when (eq result :write-failed)
-          do (return status)
-        finally (when (output-fmt output)
-                  (let ((err (finish-format (output-fmt output)
-                                            (output-fd output))))
-                    (when err
-                      (%report "" :write err)
-                      (setf status 1))))
-                (when (and close-stdin (not (%close-stdin files)))
-                  (setf status 1))
-                (return status)))
+  (let ((status 0)
+        (write-failed nil))
+    (dolist (name files)
+      (let ((result (%cat-input output name)))
+        (when result
+          (setf status 1))
+        (when (eq result :write-failed)
+          (setf write-failed t)
+          (return))))
+    (unless write-failed
+      (when (output-fmt output)
+        (let ((err (finish-format (output-fmt output) (output-fd output))))
+          (when err
+            (%report "" :write err)
+            (setf status 1))))
+      (when (and close-stdin (not (%close-stdin files)))
+        (setf status 1)))
+    status))
 
 (defun %make-fmt-for (config)
   "The formatting state CONFIG asks for, or NIL for a plain copy."
@@ -214,7 +209,7 @@ input afterwards, if FILES name it."
                  :config config
                  :fd out-fd
                  :st st
-                 :mode (sb-posix:stat-mode st)
+                 :mode (file-status-mode st)
                  :threads (%threads-for config)
                  :threads-explicit (cat-config-threads config)
                  :chunk (cat-config-chunk-size config))))
@@ -240,25 +235,24 @@ input afterwards, if FILES name it."
              1))))
 
 (defun cat-one-fd
-    (config fmt in-fd in-st out-fd out-mode threads threads-explicit chunk)
+    (fmt in-fd in-st out-fd out-mode threads threads-explicit chunk)
   "Copy one open input to the output.
 
 Returns NIL or :READ/:WRITE and an errno."
-  (declare (ignore config)
-           (type fixnum in-fd out-fd threads chunk))
+  (declare (type fixnum in-fd out-fd threads chunk))
   ;; Descriptors, buffers and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((in-mode (sb-posix:stat-mode in-st)))
+  (let ((in-mode (file-status-mode in-st)))
     ;; Only a hint for more read-ahead, so a failure does not matter.
     (when (sb-posix:s-isreg in-mode)
       (%posix-fadvise in-fd 0 0 +posix-fadv-sequential+))
     (if (null fmt)
-        (copy-plain in-fd out-fd in-mode out-mode (sb-posix:stat-size in-st))
+        (copy-plain in-fd out-fd in-mode out-mode (file-status-size in-st))
         (let ((parallel-end
                (and (> threads 1)
                     (sb-posix:s-isreg in-mode)
                     (let* ((pos (%lseek in-fd 0 sb-posix:seek-cur))
-                           (size (sb-posix:stat-size in-st)))
+                           (size (file-status-size in-st)))
                       (and pos
                            (>= (- size pos)
                                (max (* 2 chunk) (if threads-explicit 0
@@ -274,12 +268,19 @@ Returns NIL or :READ/:WRITE and an errno."
                     ;; the descriptor's offset now belongs after the region
                     (%lseek in-fd (cdr parallel-end) sb-posix:seek-set))
                   nil)
-            (if kind
-                (values kind errno)
-                ;; Everything, or whatever follows the parallel region
-                ;; (a file that grew), on the sequential path.
-                (format-stream fmt in-fd out-fd (%copy-buffer)
-                               +copy-buffer-size+)))))))
+            (cond (kind
+                   (values kind errno))
+                  ((and parallel-end
+                        (let ((cur-st (%stat in-fd)))
+                          (and cur-st
+                               (<= (file-status-size cur-st)
+                                   (cdr parallel-end)))))
+                   nil)
+                  (t
+                   ;; Everything, or whatever follows the parallel region
+                   ;; (a file that grew), on the sequential path.
+                   (format-stream fmt in-fd out-fd (%copy-buffer)
+                                  +copy-buffer-size+))))))))
 
 (defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
                        show-ends ends show-nonprinting vmode show-tabs tabs
@@ -292,7 +293,8 @@ GNU long-option names (:NUMBER-NONBLANK, :SQUEEZE-BLANK, :SHOW-ENDS,
 :SHOW-NONPRINTING, :SHOW-TABS, :SHOW-ALL) and short aliases (:NONBLANK,
 :SQUEEZE, :ENDS, :VMODE, :TABS, :ALL). Uses the exact same copy/stream/parallel
 SIMD path as CLI RUN and returns 0 or 1."
-  (check-type chunk-size (integer #.+min-chunk-size+))
+  (check-type threads (or null (integer 1 #.+max-threads+)))
+  (check-type chunk-size (integer #.+min-chunk-size+ #.+max-chunk-size+))
   (let* ((file-list (etypecase files
                       (null nil)
                       (list files)

@@ -19,20 +19,12 @@
 (defpackage #:whoami.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
-   #:needs-shell-quote-p
-   #:quote-auto
    #:%geteuid
-   #:clear-errno
-   #:%getpwuid)
+   #:clear-errno)
   (:export
    #:current-user-name
    #:effective-uid
-   #:user-name-by-uid
-   #:quote-auto
-   #:needs-shell-quote-p))
+   #:user-name-by-uid))
 
 ;;; packages-api.cl ends here

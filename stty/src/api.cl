@@ -209,11 +209,9 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
   "Return the index of the first non-digit of STR from START."
   (declare (type cstring str)
            (type fixnum start))
-  (loop with i of-type fixnum = start
-        while (and (< i (length str))
-                   (decimal-digit-char-p (char str i) :ascii))
-        do (incf i)
-        finally (return i)))
+  (or (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
+                       str :start start)
+      (length str)))
 
 (declaim (inline %ext-baud))
 (defun %ext-baud (str start)
@@ -379,16 +377,16 @@ Returns T on success, NIL on invalid format."
   (dolist (mi *mode-info*)
     (let ((flags (mode-entry-flags mi)))
       (cond
-        ((plusp (logand flags +sane-set+))
+        ((logtest flags +sane-set+)
          (let ((cur (the u32 (%get-flag (mode-entry-type mi) mode))))
            (%set-flag (mode-entry-type mi) mode
-                      (logior (logand cur (lognot (mode-entry-mask mi)))
+                      (logior (logandc2 cur (mode-entry-mask mi))
                               (mode-entry-bits mi)))))
-        ((plusp (logand flags +sane-unset+))
+        ((logtest flags +sane-unset+)
          (let ((cur (the u32 (%get-flag (mode-entry-type mi) mode))))
            (%set-flag (mode-entry-type mi) mode
-                      (logand cur (lognot (logior (mode-entry-mask mi)
-                                                  (mode-entry-bits mi)))))))))))
+                      (logandc2 cur (logior (mode-entry-mask mi)
+                                            (mode-entry-bits mi))))))))))
 
 (declaim (inline %changed))
 (defun %changed (flags clear set)
@@ -533,7 +531,7 @@ Returns T on success, NIL on invalid format."
   (declare (type mode-entry info)
            (type termios-buf mode))
   (cond
-    ((and reversed (zerop (logand (mode-entry-flags info) +rev+))) nil)
+    ((and reversed (not (logtest (mode-entry-flags info) +rev+))) nil)
     ((eq (mode-entry-type info) :combination)
      (%set-combination (mode-entry-name info) reversed mode)
      t)
@@ -573,8 +571,8 @@ Returns T on success, NIL on invalid format."
          (i2 (let ((x (tm-ispeed mode2))) (if (zerop x) o2 x)))
          (c1 (tm-cflag mode1))
          (bits (+ 2
-                  (if (plusp (logand c1 +cstopb+)) 1 0)
-                  (if (plusp (logand c1 +parenb+)) 1 0)
+                  (if (logtest c1 +cstopb+) 1 0)
+                  (if (logtest c1 +parenb+) 1 0)
                   (let ((cs (logand c1 +csize+)))
                     (cond ((= cs +cs5+) 5)
                           ((= cs +cs6+) 6)
@@ -798,21 +796,21 @@ exits even where a library caller asked for a condition."
   (write-try-help *invocation-name*)
   (maybe-exit +exit-failure+))
 
-(defun %set-speed (kind arg mode)
-  (declare (type termios-buf mode))
-  (let ((baud (string-to-baud arg)))
-    (when (or (eq kind :input) (eq kind :both))
-      (setf *last-ibaud* baud)
-      (unless (set-tm-ispeed mode baud)
-        (out-flush)
-        (diag "unsupported ispeed ~a" (quote-arg arg))
-        (maybe-exit +exit-failure+)))
-    (when (or (eq kind :output) (eq kind :both))
-      (setf *last-obaud* baud)
-      (unless (set-tm-ospeed mode baud)
-        (out-flush)
-        (diag "unsupported ospeed ~a" (quote-arg arg))
-        (maybe-exit +exit-failure+)))))
+(defun %set-speed (kind arg baud mode)
+  (declare (type u32 baud)
+           (type termios-buf mode))
+  (when (or (eq kind :input) (eq kind :both))
+    (setf *last-ibaud* baud)
+    (unless (set-tm-ispeed mode baud)
+      (out-flush)
+      (diag "unsupported ispeed ~a" (quote-arg arg))
+      (maybe-exit +exit-failure+)))
+  (when (or (eq kind :output) (eq kind :both))
+    (setf *last-obaud* baud)
+    (unless (set-tm-ospeed mode baud)
+      (out-flush)
+      (diag "unsupported ospeed ~a" (quote-arg arg))
+      (maybe-exit +exit-failure+))))
 
 (defun %require-next (settings k name)
   "Return the argument after index K of SETTINGS, which NAME needs."
@@ -835,9 +833,10 @@ exits even where a library caller asked for a condition."
   "Set the KIND speed, given as NAME VALUE; true if MODE must be written."
   (declare (type cstring value)
            (type termios-buf mode))
-  (unless (string-to-baud value)
-    (%usage-fail "invalid ~a ~a" name (quote-arg value)))
-  (%set-speed kind value mode)
+  (let ((baud (string-to-baud value)))
+    (unless baud
+      (%usage-fail "invalid ~a ~a" name (quote-arg value)))
+    (%set-speed kind value baud mode))
   (not checking-p))
 
 (defun %apply-line (value mode)
@@ -894,13 +893,16 @@ exits even where a library caller asked for a condition."
        (setf *max-col* (screen-columns))
        (%display-speed mode nil))
      nil)
-    ((string-to-baud arg)
-     (%set-speed :both arg mode)
-     (not checking-p))
-    ((recover-mode arg mode) t)
     (t
-     (%usage-fail "invalid argument ~a" (quote-arg arg))
-     nil)))
+     (let ((baud (string-to-baud arg)))
+       (cond
+         (baud
+          (%set-speed :both arg baud mode)
+          (not checking-p))
+         ((recover-mode arg mode) t)
+         (t
+          (%usage-fail "invalid argument ~a" (quote-arg arg))
+          nil))))))
 
 (defun %apply-setting (settings k checking-p device-name mode)
   "Apply the setting at index K of SETTINGS to MODE.

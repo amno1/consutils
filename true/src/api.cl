@@ -60,9 +60,12 @@
    yields :EXIT.
 
    Returns one of :HELP, :VERSION, :EXIT."
+  ;; String comparisons against "--help"/"--version" may dispatch on general STRING.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (and args (null (cdr args)))
-      (let ((arg (cstr (first args))))
+      (let ((arg (first args)))
         (cond
+          ((not (stringp arg))       :exit)
           ((string= arg "--help")    :help)
           ((string= arg "--version") :version)
           (t                         :exit)))

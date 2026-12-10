@@ -99,4 +99,46 @@
        #xffffffffffffffff
        (the (unsigned-byte 64) (1- (the (unsigned-byte 64) (ash 1 k)))))))
 
+#+avx512vbmi
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-ext:define-load-time-global +u8-reverse-64+
+    (bytes->u8.64 (lambda (i) (- 63 i)))))
+
+;;; Runtime ISA feature flags, refreshed on image startup via *INIT-HOOKS*.
+(defun avx512-available-p ()
+  "True if this build has the AVX-512 kernels and the CPU can run them."
+  #+avx512vbmi (and (sb-simd-internals:avx512vbmi-supported-p) t)
+  #-avx512vbmi nil)
+
+(defun %best-implementation ()
+  "The fastest implementation this processor can run."
+  (if (avx512-available-p) :avx512 :generic))
+
+(defun %detect-avx512dq-p ()
+  #+avx512dq (and (sb-simd-internals:avx512dq-supported-p) t)
+  #-avx512dq nil)
+
+(defun %detect-avx512ifma-p ()
+  #+avx512ifma (and (sb-simd-internals:avx512ifma-supported-p) t)
+  #-avx512ifma nil)
+
+(sb-ext:define-load-time-global +best-implementation+ (%best-implementation))
+(sb-ext:define-load-time-global +has-avx512dq+ (%detect-avx512dq-p))
+(sb-ext:define-load-time-global +has-avx512ifma+ (%detect-avx512ifma-p))
+
+(defun %refresh-isa-features ()
+  (setf +best-implementation+ (%best-implementation)
+        +has-avx512dq+ (%detect-avx512dq-p)
+        +has-avx512ifma+ (%detect-avx512ifma-p)))
+
+(pushnew '%refresh-isa-features sb-ext:*init-hooks*)
+
+(declaim (inline resolve-implementation))
+(defun resolve-implementation (&optional (requested :auto))
+  "REQUESTED is :GENERIC, :AVX512 or :AUTO (the fastest available).  Returns
+the implementation to use, :GENERIC if :AVX512 is not available."
+  (ecase requested
+    (:generic :generic)
+    ((:auto :avx512) +best-implementation+)))
+
 ;;; kernels/common.cl ends here

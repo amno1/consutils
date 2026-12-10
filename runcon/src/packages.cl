@@ -28,12 +28,9 @@
    #:program-usage-failure
    #:quote-arg
    #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:runcon.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
    #:+exit-canceled+
    #:+exit-cannot-invoke+
    #:+exit-enoent+
@@ -43,6 +40,9 @@
    #:selinux-enabled-p
    #:get-current-context
    #:exec-command
+   #:compute-selinux-context
+   #:apply-selinux-context
+   #:spawn-runcon
    #:runcon-config
    #:make-runcon-config
    #:runcon-config-action

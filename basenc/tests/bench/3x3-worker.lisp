@@ -46,8 +46,8 @@
     ("decode 1KiB"       :dec-array 1024)
     ("decode 64KiB"      :dec-array 65536)
     ("decode 1MiB"       :dec-array 1048576)
-    ("decode cli 16MiB lines of 76" :dec-cli "random-16m.b64")
-    ("decode cli 16MiB one line"    :dec-cli "random-16m.b64nw")))
+    ("decode cli 16MiB lines of 76" :dec-cli "random-16m.b64"   16777216)
+    ("decode cli 16MiB one line"    :dec-cli "random-16m.b64nw" 16777216)))
 
 (if (string= *impl* "lisp")
     (progn
@@ -154,7 +154,9 @@ implementation under test."
                    (sb-sys:vector-sap text) (length text)
                    (sb-sys:vector-sap out))))
     (when (= count (ldb (byte 64 0) -1)) (error "simdutf: invalid base64"))
-    (subseq out 0 count)))
+    (if (= count (length out))
+        out
+        (sb-kernel:%shrink-vector out count))))
 
 (defun basenc-sym (name)
   "Resolve implementation symbol NAME in BASENC.CLI (new) or BASENC (baseline)."
@@ -188,32 +190,38 @@ implementation under test."
                (sb-ext:run-program "md5sum" (list path) :search t :output s))))
     (subseq out 0 32)))
 
-(defun dec-cli-job (file)
+(defun dec-cli-job (file decoded)
   (let* ((path
           (namestring (merge-pathnames file (merge-pathnames "data/" *here*))))
-         (n (with-open-file (s path :element-type '(unsigned-byte 8))
-              (file-length s)))
-         (decoded (* 3 (floor n 4)))
          (tmp (format nil "/tmp/basenc-3x3-~d.out" (sb-posix:getpid))))
-    (if (string= *impl* "c")
-        (flet ((run (output &optional (file path))
-                 (sb-ext:run-program *gnu-base64* (list "-d" file) :search t
-                                     :output output :error nil)))
-          (values (lambda () (run nil)) decoded
-                  (lambda () (run tmp) (prog1 (md5-of tmp) (delete-file tmp)))
-                  (loop repeat 30
-                        minimize (let ((t0 (now))) (run nil "/dev/null")
-                                      (- (now) t0)))))
-        (let* ((config (funcall (symbol-function
-                                 (basenc-sym "MAKE-BASENC-CONFIG"))
-                                :mode :base64 :encoding-type :base64 :decode t
-                                :infile path))
-               (run (symbol-function (basenc-sym "RUN")))
-               (fn (lambda () (unless (eql 0 (funcall run config))
-                                (error "basenc failed")))))
-          (values (lambda () (call-with-stdout-to "/dev/null" fn)) decoded
-                  (lambda () (call-with-stdout-to tmp fn)
-                    (prog1 (md5-of tmp) (delete-file tmp))))))))
+    (flet ((verify-tmp (run-fn)
+             (funcall run-fn tmp)
+             (unwind-protect
+                  (let ((actual (with-open-file (s tmp :element-type '(unsigned-byte 8))
+                                  (file-length s))))
+                    (unless (= actual decoded)
+                      (error "decoded size mismatch on ~a: expected ~d, got ~d"
+                             file decoded actual))
+                    (md5-of tmp))
+               (ignore-errors (delete-file tmp)))))
+      (if (string= *impl* "c")
+          (flet ((run (output &optional (file path))
+                   (sb-ext:run-program *gnu-base64* (list "-d" file) :search t
+                                       :output output :error nil)))
+            (values (lambda () (run nil)) decoded
+                    (lambda () (verify-tmp #'run))
+                    (loop repeat 30
+                          minimize (let ((t0 (now))) (run nil "/dev/null")
+                                        (- (now) t0)))))
+          (let* ((config (funcall (symbol-function
+                                   (basenc-sym "MAKE-BASENC-CONFIG"))
+                                  :mode :base64 :encoding-type :base64 :decode t
+                                  :infile path))
+                 (run (symbol-function (basenc-sym "RUN")))
+                 (fn (lambda () (unless (eql 0 (funcall run config))
+                                  (error "basenc failed")))))
+            (values (lambda () (call-with-stdout-to "/dev/null" fn)) decoded
+                    (lambda () (verify-tmp (lambda (p) (call-with-stdout-to p fn))))))))))
 
 (defun array-job (n)
   "(values thunk bytes verify): THUNK encodes once, VERIFY returns a checksum."
@@ -289,7 +297,7 @@ implementation under test."
                    (:array (array-job (first args)))
                    (:into (into-job (first args)))
                    (:dec-array (dec-array-job (first args)))
-                   (:dec-cli (dec-cli-job (first args)))
+                   (:dec-cli (dec-cli-job (first args) (second args)))
                    (:cli (cli-job (first args) (second args))))
                (let* ((reps (max 1 (floor *target* n)))
                       (reps (if (member kind '(:array :into :dec-array))

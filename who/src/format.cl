@@ -9,26 +9,13 @@
 ;;; Commentary:
 
 ;;; print-line and the seven per-record-type printers. Each takes a
-;;; WHO-CONFIG (defined in driver.cl) and writes to *standard-output*.
+;;; WHO-CONFIG (defined in api.cl) and writes to *standard-output*.
 
 ;;; Code:
 
 (in-package :who.api)
 
 (declaim (optimize (speed 3) (safety 1)))
-
-(defun %pad (string width &key (align :left) (pad-char #\Space))
-  "Pad STRING to WIDTH using PAD-CHAR. :LEFT left-justifies (trailing
-   pad); :RIGHT right-justifies (leading pad)."
-  (declare (type string string)
-           (type fixnum width))
-  (let ((len (length string)))
-    (if (>= len width)
-        string
-        (let ((pad (make-string (- width len) :initial-element pad-char)))
-          (ecase align
-            (:left  (concatenate 'string string pad))
-            (:right (concatenate 'string pad string)))))))
 
 ;; Mirrors who.c's print_line
 (defun %line-text (config user state line time-str idle pid comment exit-str)

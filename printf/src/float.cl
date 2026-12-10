@@ -25,8 +25,6 @@
 
 (in-package :printf.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (flags (:constructor make-flags
                       (&key minus plus space hash zero group)))
   (minus nil :type boolean)
@@ -36,54 +34,30 @@
   (zero nil :type boolean)
   (group nil :type boolean))
 
-(declaim (ftype (function (string string fixnum flags &key (:zero-ok t))
-                          (values simple-string &optional))
-                %pad)
-         (ftype (function (t flags) (values simple-string &optional))
-                %sign-prefix)
-         (ftype (function ((integer -9223372036854775808 18446744073709551615)
-                           (member #\d #\i #\o #\u #\x #\X)
-                           flags (or null fixnum) (or null fixnum))
-                          (values simple-string &optional))
-                format-integer)
-         (ftype (function (t) (values rational &optional)) %value)
-         (ftype (function (integer) (values simple-string &optional)) %digits)
-         (ftype (function (rational (integer 0 #.most-positive-fixnum))
-                          (values simple-string simple-string &optional))
-                %fixed-digits)
-         (ftype (function (rational (integer 0 #.most-positive-fixnum))
-                          (values simple-string integer &optional))
-                %scientific)
-         (ftype (function (rational) (values integer &optional))
-                %decimal-exponent)
-         (ftype (function (fixnum t) (values simple-string &optional))
-                %exponent-string)
-         (ftype (function (string) (values simple-string &optional))
-                %strip-zeros)
-         (ftype (function (integer integer (or null fixnum) t)
-                          (values simple-string &optional))
-                %hex-body)
-         (ftype (function (t (member #\a #\A #\e #\E #\f #\F #\g #\G)
-                           flags (or null fixnum) (or null fixnum))
-                          (values simple-string &optional))
-                format-float))
+(defun %write-padded (out prefix body width flags &key (zero-ok t))
+  "Write PREFIX and BODY padded to WIDTH onto OUT."
+  (let* ((len (+ (length prefix) (length body)))
+         (pad (max 0 (- width len))))
+    (cond ((zerop pad)
+           (write-string prefix out)
+           (write-string body out))
+          ((flags-minus flags)
+           (write-string prefix out)
+           (write-string body out)
+           (loop repeat pad do (write-char #\Space out)))
+          ((and (flags-zero flags) zero-ok)
+           (write-string prefix out)
+           (loop repeat pad do (write-char #\0 out))
+           (write-string body out))
+          (t
+           (loop repeat pad do (write-char #\Space out))
+           (write-string prefix out)
+           (write-string body out)))))
 
 (defun %pad (prefix body width flags &key (zero-ok t))
-  "PREFIX (sign, 0x) and BODY (strings) padded to WIDTH: spaces on the
-   left, on the right with -, zeros between with 0."
-  (with-cstrings (prefix body)
-    (let ((len (+ (length prefix) (length body))))
-      (cond ((>= len width) (concatenate 'string prefix body))
-            ((flags-minus flags)
-             (concatenate 'string prefix body
-                          (make-string (- width len) :initial-element #\Space)))
-            ((and (flags-zero flags) zero-ok)
-             (concatenate 'string prefix
-                          (make-string (- width len) :initial-element #\0)
-                          body))
-            (t (concatenate 'string
-                            (make-string (- width len) :initial-element #\Space)
-                            prefix body))))))
+  "PREFIX (sign, 0x) and BODY (strings) padded to WIDTH."
+  (with-output-to-string (out)
+    (%write-padded out prefix body width flags :zero-ok zero-ok)))
 
 (defun %sign-prefix (negative flags)
   (cond (negative "-")
@@ -96,78 +70,91 @@
 
 (defun format-integer (value conv flags width precision)
   "%d %i %u %o %x %X of the integer VALUE.  Returns a string."
-  ;; Formats 64-bit signed or unsigned values and exact rationals: generic
-  ;; arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((signed (or (char= conv #\d) (char= conv #\i)))
          (radix (case conv (#\o 8) ((#\x #\X) 16) (t 10)))
          (negative (and signed (< value 0)))
-         (digits (if (and precision (zerop precision) (zerop value))
-                     ""
-                     (let ((s (write-to-string (abs value) :base radix
-                                               :radix nil)))
-                       (if (char= conv #\x) (string-downcase s)
-                           (string-upcase s)))))
-         ;; The precision counts digits, not separators, and the zeros it
-         ;; adds are not grouped.
-         (zeros (max 0 (- (or precision 0) (length digits))))
-         (digits (concatenate 'string
-                              (make-string zeros :initial-element #\0)
-                              (if (and (flags-group flags) (= radix 10))
-                                  (group-digits digits)
-                                  digits)))
+         (raw (if (and precision (zerop precision) (zerop value))
+                  ""
+                  (let ((s (write-to-string (abs value) :base radix :radix nil)))
+                    (if (char= conv #\x) (nstring-downcase s) s))))
+         (zeros (max 0 (- (or precision 0) (length raw))))
+         (grouped (if (and (flags-group flags) (= radix 10))
+                      (group-digits raw)
+                      raw))
+         (octal-zero-p (and (flags-hash flags)
+                            (char= conv #\o)
+                            (zerop zeros)
+                            (or (zerop (length grouped))
+                                (char/= (char grouped 0) #\0))))
          (prefix (cond (signed (%sign-prefix negative flags))
                        ((and (flags-hash flags)
                              (or (char= conv #\x) (char= conv #\X))
                              (/= value 0))
                         (if (char= conv #\x) "0x" "0X"))
-                       (t ""))))
-    (when (and (flags-hash flags) (char= conv #\o)
-               (or (zerop (length digits)) (char/= (char digits 0) #\0)))
-      (setf digits (concatenate 'string "0" digits)))
-    (%pad prefix digits (or width 0) flags :zero-ok (null precision))))
+                       (t "")))
+         (body-len (+ (if octal-zero-p 1 0) zeros (length grouped)))
+         (pad (max 0 (- (or width 0) (+ (length prefix) body-len))))
+         (zero-pad-p (and (flags-zero flags) (null precision))))
+    (flet ((write-digits (out)
+             (when octal-zero-p (write-char #\0 out))
+             (loop repeat zeros do (write-char #\0 out))
+             (write-string grouped out)))
+      (with-output-to-string (out)
+        (cond ((or (zerop pad) (flags-minus flags))
+               (write-string prefix out)
+               (write-digits out)
+               (loop repeat pad do (write-char #\Space out)))
+              (zero-pad-p
+               (write-string prefix out)
+               (loop repeat pad do (write-char #\0 out))
+               (write-digits out))
+              (t
+               (loop repeat pad do (write-char #\Space out))
+               (write-string prefix out)
+               (write-digits out)))))))
 
 
 ;;; Decimal conversions
 
-(declaim (inline %value))
+(declaim (inline %value %digits))
 (defun %value (ld)
   "The exact non-negative value of a finite long double."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (* (long-double-mantissa ld) (expt 2 (long-double-exponent ld))))
 
-(declaim (inline %digits))
 (defun %digits (n)
   (write-to-string n :base 10 :radix nil))
 
-(defun %fixed-digits (v precision)
-  "Digits of the rational V >= 0 rounded to PRECISION decimals, as
-   (VALUES INTEGER-PART-STRING FRACTION-STRING)."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun %write-fixed (out v precision hash &key strip)
+  "Write V rounded to PRECISION decimals onto OUT.
+When STRIP is true and not HASH, omit trailing fractional zeros and any bare dot."
   (let* ((n (round (* v (expt 10 precision))))
          (s (%digits n))
-         (s (if (<= (length s) precision)
-                (concatenate 'string (make-string (- (1+ precision) (length s))
-                                                  :initial-element #\0) s)
-                s)))
-    (values (subseq s 0 (- (length s) precision))
-            (subseq s (- (length s) precision)))))
+         (len (length s))
+         (lead-zeros (if (<= len precision) (- precision len) 0))
+         (frac-start (if (<= len precision) 0 (- len precision)))
+         (frac-end len))
+    (when (and strip (not hash))
+      (let ((last-nz (position-if-not (lambda (c) (char= c #\0))
+                                      s :start frac-start :from-end t)))
+        (if last-nz
+            (setf frac-end (1+ last-nz))
+            (setf frac-end frac-start
+                  lead-zeros 0))))
+    (if (<= len precision)
+        (write-char #\0 out)
+        (write-string s out :end frac-start))
+    (when (or hash (plusp lead-zeros) (> frac-end frac-start))
+      (write-char #\. out)
+      (loop repeat lead-zeros do (write-char #\0 out))
+      (write-string s out :start frac-start :end frac-end))))
 
 (defun %scientific (v precision)
   "V >= 0 as PRECISION+1 significant digits.  Returns (VALUES DIGITS
    EXPONENT) with DIGITS a string of PRECISION+1 characters."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (zerop v)
       (values (make-string (1+ precision) :initial-element #\0) 0)
       (let* ((num (numerator v)) (den (denominator v))
-             (x (floor (* (- (integer-length num) (integer-length den))
-                          0.30102999566398d0)))
+             (x (%log10-estimate (integer-length num) (integer-length den)))
              (low (expt 10 precision))
              (high (* 10 low)))
         (loop
@@ -178,188 +165,166 @@
 
 (defun %decimal-exponent (v)
   "floor(log10 V) for the rational V > 0, exactly."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((x (floor (* (- (integer-length (numerator v))
-                        (integer-length (denominator v)))
-                     0.30102999566398d0))))
-    (loop while (>= v (expt 10 (1+ x))) do (incf x))
-    (loop while (< v (expt 10 x)) do (decf x))
+  (let* ((x (%log10-estimate (integer-length (numerator v))
+                             (integer-length (denominator v))))
+         (p (expt 10 x)))
+    (loop while (>= v (* p 10))
+          do (incf x)
+             (setf p (* p 10)))
+    (loop while (< v p)
+          do (decf x)
+             (setf p (/ p 10)))
     x))
 
-(defun %exponent-string (x upper)
-  (format nil "~a~a~2,'0d"
-          (if upper "E" "e")
-          (if (< x 0) "-" "+")
-          (abs x)))
+(defun %write-exponent (out x upper)
+  (write-char (if upper #\E #\e) out)
+  (write-char (if (< x 0) #\- #\+) out)
+  (let ((ax (abs x)))
+    (when (< ax 10) (write-char #\0 out))
+    (princ ax out)))
 
-(defun %strip-zeros (s)
-  "Remove trailing zeros of the fraction in S (and the point if nothing is
-left)."
-  (with-cstrings (s)
-    (if (find #\. s)
-        (let ((end (length s)))
-          (loop while (char= (char s (1- end)) #\0) do (decf end))
-          (when (char= (char s (1- end)) #\.) (decf end))
-          (subseq s 0 end))
-        s)))
+(defun %write-e-digits (out d x precision hash upper &key strip)
+  "Write scientific digits D (length >= 1) and exponent X onto OUT."
+  (write-char (char d 0) out)
+  (let ((end (if (and strip (not hash))
+                 (let ((nz (position-if-not (lambda (c) (char= c #\0))
+                                            d :start 1 :from-end t)))
+                   (if nz (1+ nz) 1))
+                 (length d))))
+    (when (or hash (and (> end 1) (> precision 0)))
+      (write-char #\. out)
+      (when (> end 1)
+        (write-string d out :start 1 :end end))))
+  (%write-exponent out x upper))
 
-(defun %hex-body (m e precision hash)
-  "The part of %a after the sign: 0x8p-3 style."
-  ;; Exact arithmetic on unbounded integers and rationals: generic arithmetic is
-  ;; intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun %write-g-body (out v precision hash upper)
+  "Write V in %g form (without sign) onto OUT."
+  (let ((p (cond ((null precision) 6)
+                 ((zerop precision) 1)
+                 (t precision))))
+    (multiple-value-bind (d x) (%scientific v (1- p))
+      (cond
+        ;; glibc quirk: with #, a carry that moves the value from the last
+        ;; fixed-notation exponent to the first one of the exponent notation
+        ;; leaves no zeros after the point
+        ((and hash (plusp v) (= x p) (= (%decimal-exponent v) (1- p)))
+         (write-char (char d 0) out)
+         (write-char #\. out)
+         (%write-exponent out x upper))
+        ((and (< x p) (>= x -4))
+         (%write-fixed out v (- p 1 x) hash :strip t))
+        (t
+         (%write-e-digits out d x (1- p) hash upper :strip t))))))
+
+(defun %write-hex-body (out m e precision hash upper)
+  "Write %a body after the 0x/0X prefix onto OUT."
   (if (zerop m)
-      (format nil "0x0~ap+0"
-              (cond ((and precision (> precision 0))
-                     (concatenate 'string "."
-                                  (make-string precision :initial-element #\0)))
-                    (hash ".")
-                    (t "")))
+      (progn
+        (write-char #\0 out)
+        (cond ((and precision (> precision 0))
+               (write-char #\. out)
+               (loop repeat precision do (write-char #\0 out)))
+              (hash (write-char #\. out)))
+        (write-char (if upper #\P #\p) out)
+        (write-string "+0" out))
       (let* ((exp2 (+ e 60))
              (keep m) (frac-digits 15))
         (when (and precision (< precision 15))
           (let ((shift (* 4 (- 15 precision))))
-            (setf keep (let ((q (/ m (expt 2 shift)))) (round q))
+            (setf keep (round (/ m (expt 2 shift)))
                   frac-digits precision)))
         (let* ((fbits (* 4 frac-digits))
                (lead (ash keep (- fbits)))
-               (frac (ldb (byte fbits 0) keep)))
+               (frac (ldb (byte fbits 0) keep))
+               (hex-chars (if upper "0123456789ABCDEF" "0123456789abcdef")))
           (when (>= lead 16)
             (setf lead 1 exp2 (+ exp2 4)))
-          (let* ((fs (if (zerop frac-digits) ""
-                         (string-downcase
-                          (format nil "~v,'0x" frac-digits frac))))
-                 (fs (if (and (null precision) (plusp (length fs)))
-                         (string-right-trim "0" fs)
-                         fs))
-                 (fs (if (and precision (> precision 15))
-                         (concatenate 'string fs
-                                      (make-string (- precision 15)
-                                                   :initial-element #\0))
-                         fs)))
-            (format nil "0x~(~x~)~a~ap~a~d" lead
-                    (if (or (plusp (length fs)) hash) "." "")
-                    fs (if (< exp2 0) "-" "+") (abs exp2)))))))
-
-(defun %f-body (v precision hash)
-  "Return V as %f prints it, without sign."
-  ;; V is an exact rational.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((p (or precision 6)))
-    (multiple-value-bind (i f) (%fixed-digits v p)
-      (format nil "~a~a~a" i (if (or (> p 0) hash) "." "") f))))
-
-(defun %e-body (v precision hash upper)
-  "Return V as %e prints it, without sign."
-  ;; V is an exact rational.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((p (or precision 6)))
-    (multiple-value-bind (d x) (%scientific v p)
-      (format nil "~a~a~a~a" (char d 0)
-              (if (or (> p 0) hash) "." "")
-              (subseq d 1) (%exponent-string x upper)))))
-
-(defun %g-unstripped (v p hash upper)
-  "Return V as %g with the precision P prints it, trailing zeros still on."
-  ;; V is an exact rational.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (d x) (%scientific v (1- p))
-    (cond
-      ;; glibc quirk: with #, a carry that moves the value from the last
-      ;; fixed-notation exponent to the first one of the exponent notation
-      ;; leaves no zeros after the point
-      ((and hash (plusp v) (= x p) (= (%decimal-exponent v) (1- p)))
-       (format nil "~a.~a" (char d 0) (%exponent-string x upper)))
-      ((and (< x p) (>= x -4))
-       (multiple-value-bind (i f) (%fixed-digits v (- p 1 x))
-         (format nil "~a~a~a" i
-                 (if (or (plusp (length f)) hash) "." "")
-                 f)))
-      (t
-       (format nil "~a~a~a~a" (char d 0)
-               (if (or (> p 1) hash) "." "")
-               (subseq d 1)
-               (%exponent-string x upper))))))
-
-(defun %g-body (v precision hash upper)
-  "Return V as %g prints it, without sign."
-  ;; V is an exact rational.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((p (cond ((null precision) 6)
-                  ((zerop precision) 1)
-                  (t precision)))
-         (s (%g-unstripped v p hash upper))
-         (epos (position-if (lambda (c) (find c "eE")) s)))
-    (cond (hash s)
-          ;; strip zeros of the mantissa, keep the exponent
-          (epos (concatenate 'string
-                             (%strip-zeros (subseq s 0 epos))
-                             (subseq s epos)))
-          (t (%strip-zeros s)))))
+          (let* ((emit (if (null precision)
+                           (let ((trim 0))
+                             (loop while (and (< trim frac-digits)
+                                              (zerop (ldb (byte 4 (* 4 trim))
+                                                          frac)))
+                                   do (incf trim))
+                             (- frac-digits trim))
+                           frac-digits))
+                 (extra (if (and precision (> precision 15))
+                            (- precision 15)
+                            0)))
+            (write-char (char hex-chars lead) out)
+            (when (or (plusp emit) (plusp extra) hash)
+              (write-char #\. out)
+              (loop for idx from (1- frac-digits) downto (- frac-digits emit)
+                    do (write-char (char hex-chars (ldb (byte 4 (* 4 idx)) frac))
+                                   out))
+              (loop repeat extra do (write-char #\0 out)))
+            (write-char (if upper #\P #\p) out)
+            (write-char (if (< exp2 0) #\- #\+) out)
+            (princ (abs exp2) out))))))
 
 (defun %localize (body group)
   "Return BODY, a number in C form, with the locale's decimal point, and its
 integer part grouped if GROUP."
-  (declare (type string body))
-  ;; Strings of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((end (or (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
-                                   body)
-                  (length body)))
-         (whole (subseq body 0 end))
-         (rest (subseq body end))
-         (point (cached-decimal-point *point*))
-         (dot (position #\. rest)))
-    (concatenate 'string
-                 (if group (group-digits whole) whole)
-                 (if dot
-                     (concatenate 'string (subseq rest 0 dot) point
-                                  (subseq rest (1+ dot)))
-                     rest))))
+  (let* ((dot (position #\. body))
+         (point (when dot (cached-decimal-point *point*)))
+         (need-point (and point (string/= point "."))))
+    (when (and (not group) (not need-point))
+      (return-from %localize body))
+    (let* ((end (or dot
+                    (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
+                                     body)
+                    (length body)))
+           (whole (if group
+                      (group-digits (subseq body 0 end))
+                      (subseq body 0 end))))
+      (with-output-to-string (out)
+        (write-string whole out)
+        (cond (need-point
+               (write-string point out)
+               (write-string body out :start (1+ dot)))
+              (t
+               (write-string body out :start end)))))))
 
 (defun %finite-body (ld lower upper flags precision)
-  "Return the finite LD as the conversion LOWER prints it, without sign."
-  ;; V is an exact rational.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  "Return the finite LD as the conversion LOWER prints it, without sign
+   (and without 0x for %a)."
   (let ((v (%value ld))
         (hash (flags-hash flags)))
-    (ecase lower
-      (#\f (%f-body v precision hash))
-      (#\e (%e-body v precision hash upper))
-      (#\g (%g-body v precision hash upper))
-      (#\a (%hex-body (long-double-mantissa ld) (long-double-exponent ld)
-                      precision hash)))))
+    (with-output-to-string (out)
+      (ecase lower
+        (#\f (%write-fixed out v (or precision 6) hash))
+        (#\e (let ((p (or precision 6)))
+               (multiple-value-bind (d x) (%scientific v p)
+                 (%write-e-digits out d x p hash upper))))
+        (#\g (%write-g-body out v precision hash upper))
+        (#\a (%write-hex-body out (long-double-mantissa ld)
+                              (long-double-exponent ld)
+                              precision hash upper))))))
 
 (defun format-float (ld conv flags width precision)
   "%f %F %e %E %g %G %a %A of the long double LD.  Returns a string."
-  ;; Formats 64-bit signed or unsigned values and exact rationals: generic
-  ;; arithmetic is intended.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((upper (uppercase-char-p conv :ascii))
          (lower (char-downcase conv))
          (sign (%sign-prefix (long-double-sign ld) flags))
          (width (or width 0))
          (special (case (long-double-kind ld)
-                    (:inf "inf")
-                    (:nan "nan"))))
+                    (:inf (if upper "INF" "inf"))
+                    (:nan (if upper "NAN" "nan")))))
     (if special
-        (%pad sign (if upper (string-upcase special) special) width flags
-              :zero-ok nil)
+        (%pad sign special width flags :zero-ok nil)
         (let ((body (%finite-body ld lower upper flags precision)))
-          (when (and upper (char/= lower #\f))
-            (setf body (string-upcase body)))
           (if (char= lower #\a)
               ;; the 0x prefix is part of the body; zero padding goes after it
-              (%pad (concatenate 'string sign (subseq body 0 2))
-                    (%localize (subseq body 2) nil) width flags)
+              (%pad (concatenate 'string sign (if upper "0X" "0x"))
+                    (%localize body nil) width flags)
               (let ((text (%localize body (flags-group flags))))
                 (%pad sign text
-                      ;; glibc counts a separator of several bytes as one
-                      ;; column here, though not for integers.
-                      (+ width (count-if (lambda (c) (<= 128 (char-code c) 191))
-                                         text))
+                      ;; glibc counts a UTF-8 separator of several bytes as
+                      ;; one column here, though not for integers.
+                      (if (utf8-locale-p)
+                          (+ width (count-if
+                                    (lambda (c) (<= 128 (char-code c) 191))
+                                    text))
+                          width)
                       flags)))))))
 
 ;;; float.cl ends here

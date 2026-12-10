@@ -20,27 +20,29 @@
   (:use #:cl)
   (:import-from #:consutils.common
    #:split-string
-   #:cstring
    #:errno
+   #:clear-errno
    #:cstr
-   #:with-cstrings
-   #:strerror
    #:to-octets
    #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
    #:quote-string
+   #:name-external-format
+   #:system-octets
    #:system-string
-   #:write-all
-   #:*program-name*
    #:string-bytes
-   #:diag
-   #:quotef-arg
-   #:readlink-string)
+   #:st-dev
+   #:st-ino
+   #:st-mode
+   #:+s-ifmt+
+   #:+s-ifdir+)
   (:export
+   ;; Re-exported for shellutils callers.
    #:quote-string
    #:*quoting-styles*
    #:match-quoting-style
+   #:canonicalize-mode
    #:read-symlink
    #:canonicalize-path
    #:+can-existing+

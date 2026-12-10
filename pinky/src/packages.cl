@@ -27,14 +27,11 @@
    #:use-byte-output
    #:with-cli-args
    #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:pinky.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
+   #:with-help-and-version
    #:+exit-failure+
-   #:diag)
+   #:+lc-all+
+   #:%setlocale
+   #:%tzset)
   (:export
    #:+utmp-file+
    #:utmp-entry

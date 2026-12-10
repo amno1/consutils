@@ -32,6 +32,9 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
+(declaim (type simple-string +printf-flags+))
+(defparameter +printf-flags+ "'-+ #0I")
+
 ;; Widths and precisions are generic integers: users write any number.
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (printf-spec (:copier nil))
@@ -45,7 +48,7 @@
     (width 0 :type (integer 0))
     (precision nil :type (or null (integer 0)))))
 
-(declaim (inline %note-flag))
+(declaim (inline %note-flag %skip-flags))
 (defun %note-flag (spec flag)
   "Record the flag character FLAG in SPEC."
   (declare (type printf-spec spec)
@@ -58,46 +61,61 @@
     (#\0 (setf (printf-spec-zero-p spec) t))
     (#\' (setf (printf-spec-group-p spec) t))))
 
-(defun %read-count (string start)
-  "Return the number at START of STRING, or 0, and the index after it."
+(defun %skip-flags (string start &optional end)
+  "Return the first index in STRING[START..END) that is not a printf flag."
   (declare (type cstring string)
-           (type fixnum start))
-  ;; A width can be written with any number of digits.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with n of-type (integer 0) = 0
+           (type fixnum start)
+           (type (or null fixnum) end))
+  (loop with limit of-type fixnum = (or end (length string))
         with i of-type fixnum = start
-        for digit = (and (< i (length string))
+        while (and (< i limit) (find (char string i) +printf-flags+))
+        do (incf i)
+        finally (return i)))
+
+(defun %read-count (string start &optional end)
+  "Return the number at START of STRING[..END), or 0, and the index after it."
+  (declare (type cstring string)
+           (type fixnum start)
+           (type (or null fixnum) end)
+           (inline decimal-digit-char-p))
+  (loop with limit of-type fixnum = (or end (length string))
+        with n of-type (integer 0 #.(1+ +int-max+)) = 0
+        with i of-type fixnum = start
+        for digit = (and (< i limit)
                          (let ((ch (char string i)))
                            (and (decimal-digit-char-p ch :ascii)
-                                (digit-char-p ch))))
+                                (the (integer 0 9) (- (char-code ch) 48)))))
         while digit
-        do (setf n (min (1+ +int-max+) (+ (* n 10) digit)))
+        do (setf n (min #.(1+ +int-max+) (+ (* n 10) digit)))
            (incf i)
         finally (return (values n i))))
 
-(defun %parse-spec (prefix allowed)
-  "Parse PREFIX, a directive from its % up to but not including its letter.
+(defun %parse-spec (prefix allowed &key (start 0) end)
+  "Parse PREFIX[START..END), a directive from its % up to but not including
+its letter.
 
 ALLOWED is a string of the flags to keep."
   (declare (type string prefix)
-           (type simple-string allowed))
+           (type simple-string allowed)
+           (type fixnum start)
+           (type (or null fixnum) end))
   ;; Widths are generic integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (prefix)
-    (let* ((spec (make-printf-spec))
-           (flags-end (or (position-if-not (lambda (c) (find c "'-+ #0I"))
-                                           prefix :start 1)
-                          (length prefix))))
-      (loop for i from 1 below flags-end
+    (let* ((limit (or end (length prefix)))
+           (spec (make-printf-spec))
+           (flags-end (%skip-flags prefix (1+ start) limit)))
+      (declare (type fixnum limit flags-end))
+      (loop for i of-type fixnum from (1+ start) below flags-end
             for flag = (char prefix i)
             when (find flag allowed)
               do (%note-flag spec flag))
-      (multiple-value-bind (width end) (%read-count prefix flags-end)
+      (multiple-value-bind (width pend) (%read-count prefix flags-end limit)
         (setf (printf-spec-width spec) width)
-        (when (and (< end (length prefix))
-                   (char= (char prefix end) #\.))
+        (when (and (< pend limit)
+                   (char= (char prefix pend) #\.))
           (setf (printf-spec-precision spec)
-                (values (%read-count prefix (1+ end))))))
+                (values (%read-count prefix (1+ pend) limit)))))
       spec)))
 
 (declaim (inline %too-wide-p))
@@ -120,38 +138,38 @@ ALLOWED is a string of the flags to keep."
         do (out-push-byte (char-code char))))
 
 (declaim (inline %push-octets))
-(defun %push-octets (octets end)
-  "Output the first END bytes of OCTETS."
+(defun %push-octets (octets start end)
+  "Output OCTETS[START..END)."
   (declare (type octets octets)
-           (type fixnum end))
-  (loop for i from 0 below end
+           (type fixnum start end))
+  (loop for i of-type fixnum from start below end
         do (out-push-byte (aref octets i))))
 
-(defun %emit-field (spec sign zeros body end zero-fill-p)
+(defun %emit-field (spec sign zeros body start end zero-fill-p)
   "Output one field padded to the width of SPEC; return its length.
 
 SIGN        is the sign or base prefix, a string.
 ZEROS       is how many zeros the precision asks for in front of BODY.
-BODY, END   are the bytes of the value and how many of them to print.
+BODY        is the byte vector holding the value from START to END.
 ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
   (declare (type printf-spec spec)
            (type simple-string sign)
-           (type fixnum zeros)
            (type octets body)
-           (type fixnum end))
+           (type fixnum zeros start end))
   ;; Widths are generic integers until they are known to fit.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((length (+ (length sign) zeros end))
+  (let* ((body-len (- end start))
+         (length (+ (length sign) zeros body-len))
          (pad (max 0 (- (the fixnum (printf-spec-width spec)) length)))
          (left (printf-spec-left-p spec)))
-    (declare (type fixnum length pad))
+    (declare (type fixnum body-len length pad))
     (unless (or left zero-fill-p)
       (%push-repeated #\Space pad))
     (out-push-string sign)
     (when (and zero-fill-p (not left))
       (%push-repeated #\0 pad))
     (%push-repeated #\0 zeros)
-    (%push-octets body end)
+    (%push-octets body start end)
     (when left
       (%push-repeated #\Space pad))
     (+ length pad)))
@@ -159,22 +177,38 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
 
 ;;; Conversions
 
-(defun %digit-octets (spec magnitude radix)
-  "Return the bytes SPEC prints for MAGNITUDE in RADIX, and the digit count."
-  (declare (type printf-spec spec)
+(defun %fill-digits (buf magnitude radix)
+  "Write MAGNITUDE in RADIX at the end of 22-byte BUF; return start index."
+  (declare (type (simple-array (unsigned-byte 8) (22)) buf)
            (type (unsigned-byte 64) magnitude)
            (type (member 8 10 16) radix))
-  ;; The value is any unsigned long.
+  ;; MAGNITUDE is any unsigned 64-bit integer.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (and (zerop magnitude) (eql (printf-spec-precision spec) 0))
-      (values (make-array 0 :element-type '(unsigned-byte 8)) 0)
-      (let ((digits (coerce (string-downcase
-                             (write-to-string magnitude :base radix))
-                            'simple-string)))
-        (values (if (and (printf-spec-group-p spec) (= radix 10))
-                    (string-bytes (group-digits digits))
-                    (map 'octets #'char-code digits))
-                (length digits)))))
+  (if (zerop magnitude)
+      (progn
+        (setf (aref buf 21) 48)
+        21)
+      (let ((i 22)
+            (m magnitude))
+        (declare (type (integer 0 22) i)
+                 (type (unsigned-byte 64) m))
+        (loop while (plusp m)
+              do (multiple-value-bind (q r) (truncate m radix)
+                   (decf i)
+                   (setf (aref buf i)
+                         (if (< r 10) (+ 48 r) (+ 87 r)))
+                   (setf m q)))
+        i)))
+
+(defun %group-digit-bytes (buf start end)
+  "Return BUF[START..END) with locale thousands separators as octets."
+  (declare (type (simple-array (unsigned-byte 8) (22)) buf)
+           (type (integer 0 22) start end))
+  (let* ((len (- end start))
+         (str (make-string len :element-type 'base-char)))
+    (dotimes (k len)
+      (setf (schar str k) (code-char (aref buf (+ start k)))))
+    (string-bytes (group-digits str))))
 
 (declaim (inline %number-sign))
 (defun %number-sign (spec magnitude radix signed-p negative-p)
@@ -210,26 +244,42 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
            (type (member 8 10 16) radix))
   ;; The value is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (%too-wide-p spec)
-      0
-      (multiple-value-bind (body digits)
-          (%digit-octets spec magnitude radix)
-        (%emit-field spec
-                     (%number-sign spec magnitude radix signed-p negative-p)
-                     (%leading-zeros spec magnitude radix digits)
-                     body
-                     (length body)
-                     (and (printf-spec-zero-p spec)
-                          (null (printf-spec-precision spec)))))))
+  (when (%too-wide-p spec)
+    (return-from %format-number 0))
+  (let ((buf (make-array 22 :element-type '(unsigned-byte 8))))
+    (declare (dynamic-extent buf))
+    (let* ((zero-prec-p (and (zerop magnitude)
+                             (eql (printf-spec-precision spec) 0)))
+           (start (if zero-prec-p 22 (%fill-digits buf magnitude radix)))
+           (digits (- 22 start))
+           (sign (%number-sign spec magnitude radix signed-p negative-p))
+           (zeros (%leading-zeros spec magnitude radix digits))
+           (zero-fill-p (and (printf-spec-zero-p spec)
+                             (null (printf-spec-precision spec)))))
+      (declare (type (integer 0 22) start digits))
+      (if (and (plusp digits) (= radix 10) (printf-spec-group-p spec))
+          (let ((grouped (%group-digit-bytes buf start 22)))
+            (%emit-field spec sign zeros grouped 0 (length grouped)
+                         zero-fill-p))
+          (%emit-field spec sign zeros buf start 22 zero-fill-p)))))
 
-(defun %emit-string (prefix s)
-  "Output the string S as the directive PREFIX says."
-  (declare (type string prefix)
+(declaim (inline %ensure-spec))
+(defun %ensure-spec (spec-or-prefix allowed)
+  "Return SPEC-OR-PREFIX if already a PRINTF-SPEC, else parse it."
+  (declare (type (or string printf-spec) spec-or-prefix)
+           (type simple-string allowed))
+  (if (typep spec-or-prefix 'printf-spec)
+      spec-or-prefix
+      (%parse-spec spec-or-prefix allowed)))
+
+(defun %emit-string (spec-or-prefix s)
+  "Output the string S as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix)
            (type string s))
   ;; Precisions are generic integers until they are known to fit.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   ;; Only - counts: printf pads strings with spaces even when given 0.
-  (let ((spec (%parse-spec prefix "-")))
+  (let ((spec (%ensure-spec spec-or-prefix "-")))
     (if (%too-wide-p spec)
         0
         (let* ((octets (string-bytes s))
@@ -237,50 +287,50 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
                (end (if precision
                         (min precision (length octets))
                         (length octets))))
-          (%emit-field spec "" 0 octets end nil)))))
+          (%emit-field spec "" 0 octets 0 end nil)))))
 
 ;; &optional in these types says that no further values are returned.  Without
 ;; it callers could not rely on the number of values.
-(declaim (ftype (function (string s64) (values fixnum &optional))
+(declaim (ftype (function ((or string printf-spec) s64) (values fixnum &optional))
                 %emit-int)
-         (ftype (function (string u64) (values fixnum &optional))
+         (ftype (function ((or string printf-spec) u64) (values fixnum &optional))
                 %emit-uint %emit-oct %emit-hex))
 
-(defun %emit-int (prefix n)
-  "Output the signed long N as the directive PREFIX says."
-  (declare (type string prefix)
+(defun %emit-int (spec-or-prefix n)
+  "Output the signed long N as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix)
            (type s64 n))
   ;; The most negative long has an unsigned magnitude.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%format-number (%parse-spec prefix "'-+ 0") (abs n) 10 t (minusp n)))
+  (%format-number (%ensure-spec spec-or-prefix "'-+ 0") (abs n) 10 t (minusp n)))
 
-(defun %emit-minus-zero (prefix)
-  "Output \"-0\" as the directive PREFIX says."
-  (declare (type string prefix))
-  (%format-number (%parse-spec prefix "'-+ 0") 0 10 t t))
+(defun %emit-minus-zero (spec-or-prefix)
+  "Output \"-0\" as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix))
+  (%format-number (%ensure-spec spec-or-prefix "'-+ 0") 0 10 t t))
 
-(defun %emit-uint (prefix n)
-  "Output the unsigned long N in decimal as the directive PREFIX says."
-  (declare (type string prefix)
+(defun %emit-uint (spec-or-prefix n)
+  "Output the unsigned long N in decimal as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix)
            (type u64 n))
   ;; The value is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%format-number (%parse-spec prefix "'-0") n 10 nil nil))
+  (%format-number (%ensure-spec spec-or-prefix "'-0") n 10 nil nil))
 
-(defun %emit-oct (prefix n)
-  "Output the unsigned long N in octal as the directive PREFIX says."
-  (declare (type string prefix)
+(defun %emit-oct (spec-or-prefix n)
+  "Output the unsigned long N in octal as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix)
            (type u64 n))
   ;; The value is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%format-number (%parse-spec prefix "-#0") n 8 nil nil))
+  (%format-number (%ensure-spec spec-or-prefix "-#0") n 8 nil nil))
 
-(defun %emit-hex (prefix n)
-  "Output the unsigned long N in hex as the directive PREFIX says."
-  (declare (type string prefix)
+(defun %emit-hex (spec-or-prefix n)
+  "Output the unsigned long N in hex as the directive SPEC-OR-PREFIX says."
+  (declare (type (or string printf-spec) spec-or-prefix)
            (type u64 n))
   ;; The value is any unsigned long.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%format-number (%parse-spec prefix "-#0") n 16 nil nil))
+  (%format-number (%ensure-spec spec-or-prefix "-#0") n 16 nil nil))
 
 ;;; printf.cl ends here

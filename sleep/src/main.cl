@@ -22,8 +22,6 @@
 
 (in-package :sleep)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("sleep")
   (%setlocale +lc-all+ "")
   (multiple-value-bind (operands terminal)

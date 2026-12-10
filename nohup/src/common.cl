@@ -22,12 +22,11 @@
 
 (in-package :nohup.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-
 (defconstant +f-dupfd-cloexec+
   #+linux 1030
   #+darwin 67
-  #+freebsd 17)
+  #+freebsd 17
+  #-(or linux darwin freebsd)
+  (error "+F-DUPFD-CLOEXEC+ is not defined for this platform"))
 
 ;;; common.cl ends here

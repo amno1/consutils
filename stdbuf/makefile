@@ -3,6 +3,8 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
 
+.PHONY: all clean
+
 all: ../bin/stdbuf ../bin/libstdbuf.so
 
 ../bin/stdbuf: stdbuf.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)

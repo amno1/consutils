@@ -78,7 +78,9 @@ Without any OPTION, print some useful set of identified information.
 (defun %apply (config key)
   (case key
     (#\a nil)
-    (#\Z (fatal "--context (-Z) works only on an SELinux-enabled kernel"))
+    (#\Z (if (selinux-enabled-p)
+             (setf (id-config-just-context config) t)
+             (fatal "--context (-Z) works only on an SELinux-enabled kernel")))
     (#\g (setf (id-config-just-group config) t))
     (#\n (setf (id-config-use-name config) t))
     (#\r (setf (id-config-use-real config) t))
@@ -94,7 +96,8 @@ Without any OPTION, print some useful set of identified information.
   (let ((config (make-id-config)))
     (setf (id-config-operands config)
           (with-cli-args (args :long *long-options* :short "agnruzGZ"
-                               :prefix *invocation-name* :key key)
+                               :prefix *invocation-name* :key key
+                               :diag-long-arg-p t)
             ((#\a #\g #\n #\r #\u #\z #\G #\Z :help :version)
              (%apply config key))))
     (let* ((only (+ (if (id-config-just-user config) 1 0)
@@ -104,11 +107,15 @@ Without any OPTION, print some useful set of identified information.
            (default (zerop only)))
       (when (> only 1)
         (fatal "cannot print \"only\" of more than one choice"))
-      (when (and default
+      (when (and (not (or (id-config-just-user config)
+                          (id-config-just-group config)
+                          (id-config-just-group-list config)))
                  (or (id-config-use-real config) (id-config-use-name config)))
         (fatal "printing only names or real IDs requires -u, -g, or -G"))
       (when (and default (id-config-zero config))
-        (fatal "option --zero not permitted in default format")))
+        (fatal "option --zero not permitted in default format"))
+      (when (and (id-config-just-context config) (id-config-operands config))
+        (fatal "cannot print security context when user specified")))
     config))
 
 ;;; cli-options.cl ends here

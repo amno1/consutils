@@ -22,8 +22,6 @@
 
 (in-package :seq)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("seq")
   (setf *locale-ok* (not (null (%setlocale +lc-all+ ""))))
   (let ((config (parse-cli-args (rest sb-ext:*posix-argv*))))

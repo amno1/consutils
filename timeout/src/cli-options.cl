@@ -27,7 +27,7 @@
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (timeout-config (:copier nil))
-    (action :run :type (member :run :help :version))
+    (action :run :type (member :run :help :version :error))
     (foreground-p nil :type boolean)
     (kill-after 0.0d0 :type double-float)
     (preserve-status-p nil :type boolean)
@@ -92,23 +92,29 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "timeout" "Padraig Brady" stream))
 
-(defun %parse-duration-or-fail (str)
-  (let ((d (parse-duration str)))
-    (unless d
-      (diag "invalid time interval ~a" (quote-arg str))
-      (try-help-and-exit +exit-canceled+))
-    d))
+(defun %fail-config (config &optional control &rest args)
+  (when control
+    (apply #'diag control args))
+  (write-try-help *invocation-name* *error-output*)
+  (setf (timeout-config-action config) :error)
+  config)
 
 (defun parse-cli-args (args)
-  (declare (type list args))
   "Parse ARGS (without argv[0]) into
  TIMEOUT-CONFIG matching getopt_long(..., \"+fk:ps:v\")."
-  (let* ((*usage-exit-code* +exit-canceled+)
-         (config (make-timeout-config))
+  (declare (type list args))
+  (let* ((config (make-timeout-config))
          (rest-args
            (with-cli-args (args :long *long-options*
                                 :short "+fk:ps:v"
-                                :fail #'usage-failure
+                                :fail (lambda (control &rest fargs)
+                                        (format *error-output* "~a: "
+                                                *invocation-name*)
+                                        (apply #'format *error-output*
+                                               control fargs)
+                                        (terpri *error-output*)
+                                        (return-from parse-cli-args
+                                          (%fail-config config)))
                                 :diag-long-arg-p t
                                 :value value)
              ((#\f :foreground)
@@ -118,11 +124,16 @@ Exit status:
              ((#\v :verbose)
               (setf (timeout-config-verbose-p config) t))
              ((#\k :kill-after)
-              (setf (timeout-config-kill-after config) (%parse-duration-or-fail
-                                                        value)))
+              (let ((d (parse-duration value)))
+                (unless d
+                  (return-from parse-cli-args
+                    (%fail-config config "invalid time interval ~a"
+                                  (quote-arg value))))
+                (setf (timeout-config-kill-after config) d)))
              ((#\s :signal)
               (let ((sig (operand-to-sig value)))
-                (unless sig (try-help-and-exit +exit-canceled+))
+                (unless sig
+                  (return-from parse-cli-args (%fail-config config)))
                 (setf (timeout-config-term-signal config) sig)))
              (:help
               (setf (timeout-config-action config) :help)
@@ -131,10 +142,14 @@ Exit status:
               (setf (timeout-config-action config) :version)
               (return-from parse-cli-args config)))))
     (when (< (length rest-args) 2)
-      (try-help-and-exit +exit-canceled+))
-    (setf (timeout-config-duration config) (%parse-duration-or-fail
-                                            (first rest-args))
-          (timeout-config-command config) (rest rest-args))
+      (return-from parse-cli-args (%fail-config config)))
+    (let ((dur (parse-duration (first rest-args))))
+      (unless dur
+        (return-from parse-cli-args
+          (%fail-config config "invalid time interval ~a"
+                        (quote-arg (first rest-args)))))
+      (setf (timeout-config-duration config) dur
+            (timeout-config-command config) (rest rest-args)))
     config))
 
 ;;; cli-options.cl ends here

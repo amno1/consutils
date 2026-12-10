@@ -26,7 +26,6 @@
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
    #:clear-errno
    #:quote-arg
    #:%geteuid
@@ -51,7 +50,6 @@
    #:+s-ifreg+
    #:+s-iflnk+
    #:+s-ifsock+
-   #:*program-name*
    #:diag
    #:*exit-on-error*
    #:exit-error

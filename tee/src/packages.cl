@@ -24,21 +24,17 @@
    #:program-usage-failure
    #:*help-header*
    #:define-main
-   #:usage-fail
    #:usage-failure
+   #:with-help-and-version
    #:quote-arg
+   #:quote-name
+   #:diag
+   #:strerror
+   #:%free
    #:*invocation-name*
    #:with-cli-args
    #:print-version-info)
   (:import-from #:tee.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
-   #:+buffer-size+
-   #:diag
-   #:errno
-   #:job
    #:job-buffer
    #:job-fds
    #:job-live
@@ -48,9 +44,7 @@
    #:job-policy
    #:job-ok
    #:job-pollable
-   #:make-job
-   #:quote-name
-   #:strerror)
+   #:make-job)
   (:export
    #:match-output-error
    #:*output-errors*
@@ -62,6 +56,7 @@
    #:tee-config-append
    #:tee-config-ignore-interrupts
    #:tee-config-output-error
+   #:tee-config-method
    #:parse-cli-args
    #:print-help
    #:print-version

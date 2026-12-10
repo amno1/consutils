@@ -33,17 +33,23 @@ code in Lisp that runs at the same speed as hand-tuned C/C++. I have been toying
 with this one since May 2026, and it led me to implement support for an AVX-512
 backend in SBCL. 
 
-Unusually for me, but I am actually happy with this :). I think it serves
-both as a demo that the backend works as intended, but also shows that writing
-fast programs is not so much question of a language, but more of what you do
-with that language.  Instrumental here was also a compiler that gives me
+Unusually for me, but I am actually happy with this :). I think it serves both
+as a demo that the backend works as intended, but also shows that writing fast
+programs is not so much question of a language, but more of what you do with
+that language.  Instrumental here was also a compiler that gives me
 unrestrictied access to the machine, similar as C or C++ compilers do.  I am no
 longer sure this is Lisp, I think this is rather C in Lisp clothes.  I guess
-when in Rome, do as the Romans do! In this case it translates to doing in Lisp
-what you would normally do in C: low-level access to the machine and the OS, and
-writing some inline assembly. By doing so, we are perhaps no longer in the
-land of Lisp, even if the expressed computations are in Lisp notation. I don't
-know to be honest, I'll left that for the discussion.
+when in Rome, do as the Romans do! In this case it means if we want to write
+performant code we have to adapt it to the machine on which it runs.
+
+While Lisp is known for it's meta-programming capabilities and higher-level
+abstractions, it still has to run on real hardware. So when it comes to
+effective execution, we still need to make code run efficiently on the machine
+at hand. It means we need to give Lisp compiler low-level access to the machine
+and the OS as C compilers do, by writing some inline assembly and efficiently
+translating higher-level constructs. By doing so, we are perhaps no longer in
+the land of Lisp, even if the expressed computations are in Lisp notation. I
+don't know to be honest, I'll left that for the discussion.
 
 The interesting parts here are not so special; everything you will find here is
 regularly done in C or C++. I believe I am just the first one to write all of
@@ -83,7 +89,8 @@ hand-tuned C++, which I think is cool.
 This program implements almost all GNU `wc` features verbatim, minus the Unicode
 handling:
 
-- Line, word, byte, and character counts for ASCII and UTF-8 text.
+- Line, word, byte, and character counts for ASCII and UTF-8 text with suppor
+  for Unicode locale.
 
 - Strict UTF-8 mode (`--utf8-strict`) that rejects surrogate-half encodings
   (0xED followed by 0xA0–0xBF) and out-of-range lead bytes (< 0xC2 or > 0xF4).
@@ -102,7 +109,7 @@ handling:
 
 - Multi-threaded scheduler with a reusable worker pool and `pread`-based
   block scheduling, falling back to a single-threaded linear read loop when
-  `number-threads ≤ 1` or when reading from non-seekable streams.
+  `number-threads = 1` or when reading from non-seekable streams.
 
 - Runtime kernel selection via `--implementation` and a dispatch table,
   so the same binary can exercise all available kernels for benchmarking.
@@ -116,12 +123,11 @@ handling:
 
 What we don't have:
 
-Locale and Unicode character handling when counting whitespace, and the `-L` option
-(printed column width) for the same reason. Of course, we can add it; I just
-haven't done it yet. If someone would like to contribute a PR, I would gladly
-accept it. Note that we can still count UTF-8 correctly; it is just that we don't
-recognize all 25 whitespace characters and similar nonsense that the Unicode
-standard defines.
+The `-L` option (printed column width) is currently only one left to
+implement. Of course, we can add it; I just haven't done it yet. If someone
+would like to contribute a PR, I would gladly accept it. Note that we can still
+count UTF-8 correctly; it is just that we don't recognize all 25 whitespace
+characters and similar nonsense that the Unicode standard defines.
 
 ---
 
@@ -137,7 +143,7 @@ custom SBCL / sb-simd tree for AVX-512.** The AVX-512 backend depends on
 instruction-set additions (`avx512bw:u8.64` and mask types) which are only
 available in [a branch that the author
 provides](https://github.com/amno1/sbcl). You will have to clone that repository
-and build SBCL against the `sb-simd-512` branch if you want the AVX-512 kernels to
+and build SBCL against the `sbcl-512` branch if you want the AVX-512 kernels to
 compile.
 
 I do use [`with-user-abort`](https://github.com/compufox/with-user-abort) and

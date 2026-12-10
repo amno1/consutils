@@ -25,14 +25,14 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defun run (operands)
-  "Link the two OPERANDS; returns 0 on success, 1 on failure."
+  "Link the two OPERANDS; returns 0 on success, +EXIT-FAILURE+ on failure."
   (destructuring-bind (file1 file2) operands
     (let ((err (link-file file1 file2)))
       (cond
         (err
          (diag-errno err "cannot create link ~a to ~a"
                      (quoteaf-arg file2) (quoteaf-arg file1))
-         1)
+         +exit-failure+)
         (t 0)))))
 
 ;;; driver.cl ends here

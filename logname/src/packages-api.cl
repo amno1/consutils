@@ -19,15 +19,9 @@
 (defpackage #:logname.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:%getlogin
-   #:write-all
-   #:*program-name*
-   #:diag)
+   #:%getlogin-r
+   #:+erange+
+   #:system-string)
   (:export
    #:login-name))
 

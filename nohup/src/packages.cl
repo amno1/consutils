@@ -28,28 +28,27 @@
    #:*invocation-name*
    #:program-usage-failure
    #:*usage-exit-code*
-   #:with-help-and-version)
-  (:import-from #:nohup.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:%close
-   #:%dup2
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:%getenv
    #:%isatty
-   #:*program-name*
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:+f-dupfd-cloexec+
+   #:%dup2
+   #:%close
    #:clear-errno
+   #:errno
    #:diag
    #:diag-errno
-   #:errno
-   #:write-string-fd)
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+)
+  (:import-from #:nohup.api
+   #:+f-dupfd-cloexec+)
   (:export
    #:fd-reopen
    #:open-nohup-out
    #:exec-command
+   #:spawn-nohup
    #:nohup-config
    #:make-nohup-config
    #:nohup-config-action

@@ -21,19 +21,17 @@
   (:use #:cl #:echo.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:define-main
-   #:system-octets
-   #:write-octets
-   #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:echo.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
    #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:strerror)
+   #:*out*
+   #:cstr
+   #:define-main
+   #:diag-errno
+   #:flush-output-buffer
+   #:out-byte
+   #:out-octets
+   #:print-version-info
+   #:system-octets
+   #:with-help-and-version)
   (:export
    #:interpret-escapes
    #:parse-cli-args

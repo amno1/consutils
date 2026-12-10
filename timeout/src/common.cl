@@ -16,8 +16,7 @@
 
 ;;; Commentary:
 
-;;; Foreign bindings sb-posix lacks (signals, timers, prctl, setrlimit) and
-;;; exit constants for timeout.
+;;; Signal, prctl, rlimit, struct-size, and exit constants for timeout.
 
 ;;; Code:
 
@@ -35,8 +34,6 @@
 (defconstant +pr-set-pdeathsig+ 1)
 (defconstant +pr-set-dumpable+ 4)
 (defconstant +rlimit-core+ 4)
-
-(defconstant +signum-bound+ 64)
 
 (defconstant +sizeof-sigset+ 128)
 (defconstant +sizeof-sigaction+ 152)

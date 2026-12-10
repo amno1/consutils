@@ -23,9 +23,7 @@
   (:import-from #:consutils.common
    #:cstring
    #:errno
-   #:cstr
    #:with-cstrings
-   #:strerror
    #:clear-errno
    #:quoteaf-arg
    #:quotef-arg
@@ -36,10 +34,8 @@
    #:system-length
    #:quote-string
    #:quote-arg
-   #:*program-name*
    #:diag
-   #:diag-errno
-   #:+exit-failure+)
+   #:diag-errno)
   (:export
    #:validate-file-name))
 

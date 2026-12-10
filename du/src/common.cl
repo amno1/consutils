@@ -44,6 +44,8 @@
     (show-time nil :type boolean)
     (time-type :mtime)                      ; :mtime, :atime, :ctime
     (time-style nil :type (or null string))
+    ;; Default for API callers using MAKE-DU-CONFIG directly; CLI overrides via
+    ;; %SET-TIME-FORMAT.
     (time-format "%Y-%m-%d %H:%M" :type string)
     (excludes nil :type list)
     (files0-from nil :type (or null string))

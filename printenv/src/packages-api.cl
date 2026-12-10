@@ -19,26 +19,12 @@
 (defpackage #:printenv.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:utf8-locale-p
-   #:to-octets
-   #:byte-string
    #:*quoting-styles*
    #:match-quoting-style
    #:quote-string
-   #:%write
-   #:%isatty
-   #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:diag
-   #:format-entry
-   #:+exit-failure+)
+   #:format-entry)
   (:export
+   #:+exit-trouble+
    #:quote-string
    #:*quoting-styles*
    #:match-quoting-style

@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "consutils-common")
+  :depends-on ("sb-posix")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -32,7 +32,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:link/api "sb-posix" "consutils-common")
+  :depends-on (:link/api "consutils-common")
   :build-operation program-op
   :build-pathname "../bin/link"
   :entry-point "link::main"

@@ -43,8 +43,8 @@
   ;; sb-posix takes and returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when userspec
-    (multiple-value-bind (uid gid err) (parse-user-spec userspec)
-      (unless err
+    (multiple-value-bind (uid gid err warn) (parse-user-spec userspec)
+      (unless (and err (not warn))
         (setf (ids-uid ids) uid
               (ids-gid ids) gid))))
   (when (and (ids-uid ids) (or (null groups) (null (ids-gid ids))))
@@ -88,8 +88,9 @@
                            "cannot chdir to root directory")
                nil)))))
 
-(defun %parse-spec-inside (ids userspec)
+(defun %parse-spec-inside (ids userspec groups)
   "Take the ids of USERSPEC as seen in the new root; false if it is bad."
+  (declare (type (or null cstring) groups))
   ;; Ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (null userspec)
@@ -98,8 +99,18 @@
         (when err
           (diag "~a" err))
         (unless (and err (not warn))
-          (setf (ids-uid ids) uid
-                (ids-gid ids) gid)
+          (let ((prev-uid (ids-uid ids)))
+            (setf (ids-uid ids) uid)
+            (when (and prev-uid (not (eql uid prev-uid)))
+              (setf (ids-gid ids) nil
+                    (ids-gid-inferred ids) nil
+                    (ids-username ids) nil)
+              (when (null groups)
+                (setf (ids-outer-gids ids) nil
+                      (ids-outer-gids-p ids) nil)))
+            (when gid
+              (setf (ids-gid ids) gid
+                    (ids-gid-inferred ids) nil)))
           t))))
 
 (defun %complete-from-passwd (ids groups)
@@ -120,8 +131,8 @@
              t)
             ((ids-gid ids) t)
             (t
-             (diag-errno (or err (errno)) "no group specified for unknown ~
-                                           uid: ~d" uid)
+             (diag-errno (or err 0) "no group specified for unknown ~
+                                     uid: ~d" uid)
              nil))))))
 
 (defun %given-groups (ids groups)
@@ -140,12 +151,13 @@
   "Return the gids of the user, whether to set them, and success."
   ;; Group ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((gids (user-groups (ids-username ids) (ids-gid ids))))
+  (multiple-value-bind (gids gerr)
+      (user-groups (ids-username ids) (ids-gid ids))
     (cond
       ((not (eq gids :error)) (values gids t t))
       ((ids-outer-gids-p ids) (values (ids-outer-gids ids) t t))
       (t
-       (diag-errno (errno) "failed to get supplemental groups")
+       (diag-errno (or gerr 0) "failed to get supplemental groups")
        (values nil nil nil)))))
 
 (defun %choose-groups (ids groups)
@@ -195,7 +207,7 @@
   (let ((command (or (chroot-config-command config)
                      (list (or (sb-ext:posix-getenv "SHELL") "/bin/sh") "-i")))
         (groups (chroot-config-groups config)))
-    (if (not (and (%parse-spec-inside ids (chroot-config-userspec config))
+    (if (not (and (%parse-spec-inside ids (chroot-config-userspec config) groups)
                   (%complete-from-passwd ids groups)
                   (%set-supplementary-groups ids groups)
                   (%set-ids ids)))

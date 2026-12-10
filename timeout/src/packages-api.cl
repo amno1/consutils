@@ -22,31 +22,29 @@
    #:+clock-realtime+
    #:signal-number
    #:sig-to-str
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
    #:clear-errno
    #:ignored-at-start-p
    #:quote-arg
    #:with-c-argv
    #:fork-single-threaded
-   #:%setlocale
+   #:spawn-process
+   #:wait-process
+   #:+spawn-reset-signals+
+   #:+spawn-setpgid+
    #:%sigemptyset
    #:%sigaddset
    #:%sigdelset
    #:%sigprocmask
    #:%sigaction
    #:%execvp
-   #:%write
-   #:write-all
-   #:*program-name*
-   #:string-bytes
-   #:write-string-fd
+   #:%close
+   #:%poll
+   #:%nanosleep
+   #:%pidfd-open
+   #:%pidfd-send-signal
    #:diag
    #:diag-errno
-   #:+lc-all+
    #:+exit-canceled+
    #:+exit-cannot-invoke+
    #:+exit-enoent+
@@ -71,6 +69,7 @@
    #:parse-duration
    #:operand-to-sig
    #:sig-to-str
-   #:run-timeout))
+   #:run-timeout
+   #:spawn-timeout))
 
 ;;; packages-api.cl ends here

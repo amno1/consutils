@@ -23,24 +23,15 @@
    #:*help-header*
    #:define-main
    #:*invocation-name*
-   #:*usage-exit-code*
-   #:usage-failure
-   #:system-octets
-   #:write-all
+   #:+lc-all+
+   #:%setlocale
+   #:diag
+   #:diag-errno
+   #:write-string-fd
    #:with-cli-args
    #:quote-arg
    #:print-version-info
-   #:try-help-and-exit)
-  (:import-from #:timeout.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:%setlocale
-   #:+lc-all+
-   #:*program-name*
-   #:diag
-   #:diag-errno
-   #:write-string-fd)
+   #:write-try-help)
   (:export
    #:+exit-timedout+
    #:+exit-canceled+
@@ -50,6 +41,7 @@
    #:operand-to-sig
    #:sig-to-str
    #:run-timeout
+   #:spawn-timeout
    #:timeout-config
    #:make-timeout-config
    #:timeout-config-action

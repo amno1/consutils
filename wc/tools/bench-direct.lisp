@@ -34,7 +34,7 @@
 
 (defun test-direct (path nthreads)
   (let* ((fd (sb-posix:open path sb-posix:o-rdonly))
-         (size (sb-posix:stat-size (sb-posix:fstat fd)))
+         (size (consutils.common:file-status-size (consutils.common:fd-status fd)))
          (sap
           (sb-posix:mmap nil size sb-posix:prot-read sb-posix:map-private fd 0))
          (chunk-size (ceiling size nthreads))

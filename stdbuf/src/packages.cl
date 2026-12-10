@@ -53,6 +53,7 @@
    #:set-libstdbuf-options
    #:set-ld-preload
    #:exec-command
+   #:spawn-stdbuf
    #:stdbuf-config
    #:make-stdbuf-config
    #:stdbuf-config-action

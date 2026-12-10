@@ -22,17 +22,16 @@
 
 (in-package :sleep)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun run (intervals)
   "Validate the strings INTERVALS, sum them and sleep; return 0 or 1."
-  ;; The operands are a list of any length.
   (declare (type list intervals))
+  (when (null intervals)
+    (diag "missing operand")
+    (write-try-help)
+    (return-from run +exit-failure+))
   (let ((seconds 0.0d0)
         (ok t))
     (declare (type double-float seconds))
-    (when (null intervals)
-      (program-usage-failure "missing operand"))
     (sb-int:with-float-traps-masked (:overflow :underflow :invalid
                                                :divide-by-zero :inexact)
       (dolist (arg intervals)

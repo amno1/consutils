@@ -24,6 +24,10 @@
   (:import-from #:consutils.common
    #:argmatch-message
    #:*help-header*
+   #:cstr
+   #:cstring
+   #:%setlocale
+   #:+lc-all+
    #:define-main
    #:program-usage-failure
    #:usage-failure
@@ -35,17 +39,10 @@
    #:with-cli-args
    #:quote-arg
    #:quotef-arg
-   #:name-external-format
    #:print-version-info
    #:argmatch
    #:try-help-and-exit)
   (:import-from #:du.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:%setlocale
-   #:*program-name*
-   #:+lc-all+
    #:du-config-all
    #:du-config-apparent-size
    #:du-config-block-size

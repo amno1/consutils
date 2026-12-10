@@ -29,17 +29,14 @@
    #:program-usage-failure
    #:quote-arg
    #:print-version-info
+   #:string-bytes
    #:with-help-and-version)
   (:import-from #:seq.api
-   #:cstr
-   #:cstring
    #:with-cstrings
    #:%setlocale
    #:*locale-ok*
-   #:*program-name*
    #:+exit-failure+
-   #:+lc-all+
-   #:diag)
+   #:+lc-all+)
   (:export
    #:seq-operand
    #:make-seq-operand

@@ -26,7 +26,6 @@
    #:diag
    #:diag-errno
    #:parse-standard-args
-   #:program-usage-failure
    #:print-version-info
    #:quote-arg
    #:write-try-help
@@ -34,8 +33,6 @@
    #:%setlocale
    #:+lc-all+
    #:+exit-failure+)
-  (:import-from #:sleep.api
-   #:dtimespec-bound)
   (:export
    #:parse-duration
    #:xnanosleep

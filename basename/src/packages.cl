@@ -21,6 +21,8 @@
   (:use #:cl #:basename.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:+lc-all+
+   #:%setlocale
    #:define-main
    #:program-usage-failure
    #:usage-failure
@@ -30,10 +32,6 @@
    #:quote-arg
    #:with-cli-args
    #:print-version-info)
-  (:import-from #:basename.api
-   #:cstr
-   #:cstring
-   #:with-cstrings)
   (:export
    #:basename
    #:base-name

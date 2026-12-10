@@ -24,12 +24,10 @@
 
 (in-package :printenv)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (printenv-config (:copier nil))
+  (action :run :type (member :run :help :version))
   (null-terminate nil :type boolean)
   (quoting-style nil)                   ; NIL: not given
-  (quoting-style-given nil)
   (variables nil :type list))
 
 (declaim (type list *long-options*))
@@ -67,31 +65,31 @@ for details about the options it supports.
   (multiple-value-bind (style problem) (match-quoting-style string)
     (if problem
         ;; GNU's argmatch exits 1, not with the status of other usage errors.
-        (usage-fail *program-name* *invocation-name* 1 "~a"
+        (usage-fail *program-name* *invocation-name* +exit-failure+ "~a"
                     (argmatch-message problem string option
                                       (mapcar #'car *quoting-styles*)))
         style)))
 
 (defun parse-cli-args (args)
-  "Parse ARGS (without the program name).  Acts on --help and --version
-   and exits with status 2 on a usage error."
+  "Parse ARGS (without the program name).  Records --help and --version
+   in ACTION and exits with status 2 on a usage error."
   (let ((config (make-printenv-config)))
     (setf (printenv-config-variables config)
           (with-cli-args (args :long *long-options*
                                :short "+0"
+                               :prefix *invocation-name*
                                :fail #'usage-failure
                                :diag-long-arg-p t
+                               :key key
                                :value value)
             (#\0 (setf (printenv-config-null-terminate config) t
-                       (printenv-config-quoting-style config) :literal
-                       (printenv-config-quoting-style-given config) t))
+                       (printenv-config-quoting-style config) :literal))
             (:quoting-style
              (setf (printenv-config-quoting-style config)
-                   (%style-argument value "--quoting-style")
-                   (printenv-config-quoting-style-given config) t))
-            (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
-            (:version (print-version) (finish-output)
-                      (sb-ext:exit :code 0 :abort t))))
+                   (%style-argument value "--quoting-style")))
+            ((:help :version)
+             (setf (printenv-config-action config) key)
+             (return-from parse-cli-args config))))
     config))
 
 ;;; cli-options.cl ends here

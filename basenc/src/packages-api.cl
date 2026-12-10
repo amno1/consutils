@@ -27,23 +27,29 @@
    #:string-bytes
    #:error-text
    #:cstring
-   #:errno
    #:cstr
    #:with-cstrings
    #:quotef-arg
+   #:diag-errno
    #:%read)
   (:import-from #:consutils.io
    #:%write
    #:%aligned-alloc
    #:%free)
   (:local-nicknames #+avx512vbmi (#:avx512bw #:sb-simd-avx512bw)
-                    #+avx512vbmi (#:avx512vbmi #:sb-simd-avx512vbmi))
+                    #+avx512vbmi (#:avx512vbmi #:sb-simd-avx512vbmi)
+                    #+avx512dq   (#:avx512f #:sb-simd-avx512f)
+                    #+avx512dq   (#:avx512dq #:sb-simd-avx512dq)
+                    #+avx512ifma (#:avx512ifma #:sb-simd-avx512ifma))
   (:export
    ;; Encoders: (simple-array (unsigned-byte 8) (*)) -> (simple-array
    ;; (unsigned-byte 8) (*))
    #:encode-base64 #:encode-base64url #:encode-base64-into
-   ;; SAP-level base64 encoder and line wrapper
-   #:encode-base64-sap #:encode-base64-lines-sap #:wrap-lines-sap
+   ;; SAP-level encoders and line wrappers
+   #:encode-base64-sap #:encode-base64-lines-sap
+   #:encode-base32-sap #:encode-base32-lines-sap
+   #:encode-base16-sap #:encode-base2-sap #:encode-z85-sap
+   #:wrap-lines-sap
    #:resolve-implementation
    #:encode-base32 #:encode-base32hex
    #:encode-base16

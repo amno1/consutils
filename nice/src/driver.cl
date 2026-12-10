@@ -22,34 +22,30 @@
 
 (in-package :nice)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %print-niceness ()
   "Print the current niceness; return the exit status."
-  ;; The values are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (n err) (get-niceness)
     (cond
       (err (diag-errno err "cannot get niceness") +exit-canceled+)
-      (t (setf (fill-pointer *out*) 0)
-         (out-octets (integer-octets n))
-         (out-byte 10)
-         (let ((werr (flush-output-buffer)))
-           (cond (werr (diag-errno werr "write error") +exit-canceled+)
-                 (t 0)))))))
+      (t (let ((*out* (make-array 32 :element-type '(unsigned-byte 8)
+                                     :fill-pointer 0 :adjustable t)))
+           (out-octets (integer-octets n))
+           (out-byte #.(char-code #\Newline))
+           (let ((werr (flush-output-buffer)))
+             (cond (werr (diag-errno werr "write error") +exit-canceled+)
+                   (t 0))))))))
 
 (defun %adjust (adjustment)
   "Change the niceness by ADJUSTMENT; return false if nice cannot go on."
-  ;; The adjustment is an integer.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (err reading-p) (adjust-niceness adjustment)
     (cond
       ((null err) t)
       (reading-p (diag-errno err "cannot get niceness") nil)
       ;; A process without the privilege runs the command all the same.
-      (t (not (or (diag-errno err "cannot set niceness")
-                  (not (or (= err sb-posix:eacces)
-                           (= err sb-posix:eperm)))))))))
+      (t (let ((write-err (diag-errno err "cannot set niceness")))
+           (and (not write-err)
+                (or (= err sb-posix:eacces)
+                    (= err sb-posix:eperm))))))))
 
 (defun run (config)
   "Print current niceness or adjust niceness and exec COMMAND."

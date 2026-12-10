@@ -20,14 +20,14 @@
   (:use #:cl)
   (:import-from #:character-classes
    #:alphabetic-char-p
-   #:decimal-digit-char-p)
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:+sizeof-timespec+
    #:+clock-realtime+
    #:%clock-gettime
    #:%clock-getres
    #:%clock-settime
-   #:%gmtime-r
    #:%mktime
    #:%timegm
    #:%nl-langinfo
@@ -35,21 +35,14 @@
    #:st-mtime-sec
    #:st-mtime-nsec
    #:write-time-format
-   #:+sizeof-stat+
    #:+sizeof-tm+
    #:cstring
    #:errno
    #:cstr
    #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:%stat
    #:%tzset
    #:%localtime-r
-   #:%strftime
-   #:system-string
    #:%setlocale
-   #:*program-name*
    #:diag
    #:diag-errno
    #:+lc-time+

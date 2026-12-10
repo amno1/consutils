@@ -18,11 +18,6 @@
 
 (defpackage #:true.api
   (:use #:cl)
-  (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings)
   (:export
    #:+true-status+
    #:+false-status+

@@ -24,9 +24,7 @@
 
 (in-package :printf.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-(deftype argint () '(integer -9223372036854775808 18446744073709551615))
+(defconstant +int-min+ (- -1 +int-max+))
 
 (declaim (ftype (function ((integer 0 #x10ffff)) (values null &optional))
                 %out-utf8)
@@ -69,30 +67,21 @@
 (declaim (inline %byte-at %hex-at))
 (defun %byte-at (fmt i)
   "Return the byte at I of FMT, or NIL past its end."
-  ;; I is checked here, so aref need not do it again.
-  (declare (optimize (speed 3) (safety 0))
-           (type octets fmt)
-           (type (and fixnum unsigned-byte) i))
   (and (< i (length fmt)) (aref fmt i)))
 
 (defun %hex-at (fmt i)
   "Return the value of the hex digit at I of FMT, or NIL if there is none."
-  (declare (optimize (speed 3) (safety 0))
-           (type octets fmt)
-           (type (and fixnum unsigned-byte) i))
   (let ((b (%byte-at fmt i)))
     (and b (hex-digit-char-p (code-char b)))))
 
 (defun %escape-hex (fmt p)
   "Print \\xHH, whose x is at P of FMT; return the index after it."
-  (declare (type octets fmt)
-           (type fixnum p))
-  (loop with value of-type (integer 0 4095) = 0
-        with i of-type fixnum = (1+ p)
+  (loop with value = 0
+        with i = (1+ p)
         repeat 2
         for digit = (%hex-at fmt i)
         while digit
-        do (setf value (+ (* value 16) (the (integer 0 15) digit)))
+        do (setf value (+ (* value 16) digit))
            (incf i)
         finally (when (= i (1+ p))
                   (die "missing hexadecimal number in escape"))
@@ -103,12 +92,10 @@
   "Print the octal escape at P of FMT; return the index after it.
 
 OCTAL-0 says that it has a leading 0 which does not count."
-  (declare (type octets fmt)
-           (type fixnum p))
-  (loop with value of-type (integer 0 4095) = 0
-        with i of-type fixnum = (if (and octal-0 (eql (%byte-at fmt p) 48))
-                                    (1+ p)
-                                    p)
+  (loop with value = 0
+        with i = (if (and octal-0 (eql (%byte-at fmt p) #.(char-code #\0)))
+                     (1+ p)
+                     p)
         repeat 3
         for b = (%byte-at fmt i)
         for digit = (and b (octal-digit-char-p (code-char b)))
@@ -120,26 +107,18 @@ OCTAL-0 says that it has a leading 0 which does not count."
 
 (defun %read-universal (fmt p count)
   "Return the number written by the COUNT hex digits of FMT starting at P."
-  (declare (type octets fmt)
-           (type fixnum p)
-           (type (member 4 8) count))
-  (loop with value of-type (unsigned-byte 32) = 0
-        for i of-type fixnum from p
+  (loop with value = 0
+        for i from p
         repeat count
         for digit = (%hex-at fmt i)
         do (unless digit
              (die "missing hexadecimal number in escape"))
-           (setf value (+ (* value 16) (the (integer 0 15) digit)))
+           (setf value (+ (* value 16) digit))
         finally (return value)))
 
 (defun %escape-universal (fmt p c)
   "Print \\u or \\U, the letter C being at P of FMT; return the end."
-  (declare (type octets fmt)
-           (type fixnum p)
-           (type byte8 c))
-  ;; The code point is an unsigned word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((count (if (eql c 117) 4 8))
+  (let* ((count (if (eql c #.(char-code #\u)) 4 8))
          (value (%read-universal fmt (1+ p) count)))
     (when (<= #xd800 value #xdfff)
       (die "invalid universal character name \\~a~(~v,'0x~)"
@@ -153,16 +132,13 @@ OCTAL-0 says that it has a leading 0 which does not count."
 
 (defun %escape-single (fmt p c)
   "Print escaped letter C at P of FMT; return the end."
-  (declare (type octets fmt)
-           (type fixnum p)
-           (type (or null byte8) c))
   (let ((byte (and c (c-escape-byte (code-char c)))))
     (cond
       (byte (out-byte byte)
             (1+ p))
-      ((member c '(117 85)) ; \u \U
+      ((or (eql c #.(char-code #\u)) (eql c #.(char-code #\U)))
        (%escape-universal fmt p c))
-      (t (out-byte 92)
+      (t (out-byte #.(char-code #\\))
          (cond (c (out-byte c)
                   (1+ p))
                (t p))))))
@@ -170,31 +146,26 @@ OCTAL-0 says that it has a leading 0 which does not count."
 (defun print-esc (fmt start octal-0)
   "Print the backslash escape at FMT[START] (the backslash) and return
    the number of octets after the backslash that it used (print_esc)."
-  (declare (type octets fmt)
-           (type fixnum start))
   (let* ((p (1+ start))
          (c (%byte-at fmt p))
-         (end (cond ((eql c 120) (%escape-hex fmt p)) ; \xHH
+         (end (cond ((eql c #.(char-code #\x)) (%escape-hex fmt p))
                     ((and c (octal-digit-char-p (code-char c)))
                      (%escape-octal fmt p octal-0))
                     ((eql c #.(char-code #\c))
                      (flush-printed)
                      (throw 'printf-exit 0))
                     (t (%escape-single fmt p c)))))
-    (declare (type fixnum end))
     (- end start 1)))
 
 (defun print-esc-string (octets)
   "%b: the argument with its escapes interpreted (octal as \0NNN)."
-  (declare (type octets octets))
-  (loop
-    with i of-type fixnum = 0
-    with n of-type fixnum = (length octets)
-    while (< i n) do
-      (if (= (aref octets i) 92) ;;\\
-          (incf i (1+ (print-esc octets i t)))
-          (progn (out-byte (aref octets i))
-                 (incf i)))))
+  (loop with i = 0
+        with n = (length octets)
+        while (< i n) do
+          (if (= (aref octets i) #.(char-code #\\))
+              (incf i (1+ (print-esc octets i t)))
+              (progn (out-byte (aref octets i))
+                     (incf i)))))
 
 
 ;;; Arguments
@@ -228,53 +199,35 @@ OCTAL-0 says that it has a leading 0 which does not count."
 
 (defun %out-padded (octets end width flags)
   "Add the bytes of OCTETS before END, padded with blanks to WIDTH."
-  (declare (type octets octets)
-           (type fixnum end)
-           (type (or null fixnum) width)
-           (type flags flags))
-  ;; A width can be any fixnum.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((pad (max 0 (- (or width 0) end))))
     (unless (flags-minus flags)
-      (out-repeat 32 pad))
+      (out-repeat #.(char-code #\Space) pad))
     (out-octets octets :end end)
     (when (flags-minus flags)
-      (out-repeat 32 pad))))
-
-(defun %out-chars (string)
-  "Add STRING, each character of which is one byte, to the output."
-  (declare (type simple-string string))
-  ;; The string may be of base characters or not.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop for c across string
-        do (out-byte (ldb (byte 8 0) (char-code c)))))
+      (out-repeat #.(char-code #\Space) pad))))
 
 (defun %out-char (arg width flags)
   "%c of the argument ARG, which is NIL if none is left."
-  (declare (type (or null octets) arg)
-           (type (or null fixnum) width)
-           (type flags flags))
-  ;; A width can be any fixnum.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((pad (max 0 (- (or width 0) 1)))
         (byte (if (and arg (plusp (length arg))) (aref arg 0) 0)))
     (unless (flags-minus flags)
-      (out-repeat 32 pad))
+      (out-repeat #.(char-code #\Space) pad))
     (out-byte byte)
     (when (flags-minus flags)
-      (out-repeat 32 pad))))
+      (out-repeat #.(char-code #\Space) pad))))
 
 (defun print-direc (conv flags width precision arg)
   "Print one conversion; ARG is an octet vector or NIL (no argument left)."
   (case conv
     ((#\d #\i)
-     (%out-chars (format-integer (%integer-arg arg t) conv flags
-                                 width precision)))
+     (out-octets (string-bytes (format-integer (%integer-arg arg t) conv flags
+                                               width precision))))
     ((#\o #\u #\x #\X)
-     (%out-chars (format-integer (%integer-arg arg nil) conv flags
-                                 width precision)))
+     (out-octets (string-bytes (format-integer (%integer-arg arg nil) conv flags
+                                               width precision))))
     ((#\a #\A #\e #\E #\f #\F #\g #\G)
-     (%out-chars (format-float (%float-arg arg) conv flags width precision)))
+     (out-octets (string-bytes (format-float (%float-arg arg) conv flags
+                                             width precision))))
     (#\c (%out-char arg width flags))
     (#\s (if arg
              (%out-padded arg
@@ -282,7 +235,7 @@ OCTAL-0 says that it has a leading 0 which does not count."
                               (min precision (length arg))
                               (length arg))
                           width flags)
-             (out-repeat 32 (max 0 (or width 0))))))
+             (out-repeat #.(char-code #\Space) (max 0 (or width 0))))))
   nil)
 
 ;;; print_formatted
@@ -303,33 +256,30 @@ OCTAL-0 says that it has a leading 0 which does not count."
 (declaim (inline %peek))
 (defun %peek (scan &optional (i (scan-pos scan)))
   "Return the byte of SCAN's format at index I, or 0 past its end."
-  (declare (type scan scan)
-           (type fixnum i))
   (let ((fmt (scan-fmt scan)))
     (if (< i (length fmt))
         (aref fmt i)
         0)))
 
 (declaim (ftype (function (scan fixnum)
-                          (values (or null (integer 0 #x7fffffff)) fixnum
+                          (values (or null (integer 0 #.+int-max+)) fixnum
                                   &optional))
                 %scan-number)
          (ftype (function (scan (integer 0 3))
-                          (values (integer 0 #x7fffffff) &optional))
+                          (values (integer 0 #.+int-max+) &optional))
                 %positional-index))
 
 (defun %scan-number (scan start)
   "Read the digits of SCAN's format from START.
 
-Returns the number they write, at most the largest int, or NIL if there are
-none, and the index after them."
-  (declare (type scan scan)
-           (type fixnum start))
-  (loop with n of-type (or null (integer 0 #x7fffffff)) = nil
-        with i of-type fixnum = start
-        for digit = (digit-char-p (code-char (%peek scan i)))
-        while digit
-        do (setf n (min #x7fffffff (+ (* (or n 0) 10) digit)))
+Returns the number they write, at most +INT-MAX+, or NIL if there are none,
+and the index after them."
+  (loop with n = nil
+        with i = start
+        for ch = (code-char (%peek scan i))
+        while (decimal-digit-char-p ch :ascii)
+        do (let ((digit (- (char-code ch) #.(char-code #\0))))
+             (setf n (min +int-max+ (+ (* (or n 0) 10) digit))))
            (incf i)
         finally (return (values n i))))
 
@@ -338,20 +288,16 @@ none, and the index after them."
 
 POS is 0 for the directive itself, 1 for its width, 2 for its precision and
 3 for its value, which takes no N$."
-  (declare (type scan scan)
-           (type (integer 0 3) pos))
   (if (= pos 3)
       0
       (multiple-value-bind (n end) (%scan-number scan (scan-pos scan))
-        (if (and n (> n 0) (= (%peek scan end) 36))
+        (if (and n (> n 0) (= (%peek scan end) #.(char-code #\$)))
             (progn (setf (scan-pos scan) (1+ end))
                    n)
             0))))
 
 (defun %take-argument (scan pos)
   "Choose the argument the part POS of a directive reads."
-  (declare (type scan scan)
-           (type (integer 0 3) pos))
   (let* ((named (%positional-index scan pos))
          (index (cond
                   ((> named 0)
@@ -362,7 +308,6 @@ POS is 0 for the directive itself, 1 for its width, 2 for its precision and
                   ((or (< pos 3) (< (scan-directive scan) 0))
                    (incf (scan-serial scan)))
                   (t (scan-directive scan)))))
-    (declare (type fixnum index))
     (when (>= index 0)
       (setf (scan-current scan) index
             (scan-end scan) (max (scan-end scan) index)))))
@@ -370,49 +315,43 @@ POS is 0 for the directive itself, 1 for its width, 2 for its precision and
 (declaim (inline %current-argument))
 (defun %current-argument (scan)
   "Return the argument SCAN is at, or NIL if none is left."
-  (declare (type scan scan))
-  ;; The index is a sum of fixnums.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((args (scan-args scan))
         (i (+ (scan-base scan) (scan-current scan))))
     (and (< i (length args))
-         (the octets (aref args i)))))
+         (aref args i))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; The conversion letters, a bit for each in this order.
   (defun %conversion-bit (letter)
     "Return the bit position of the conversion LETTER, 16 if it is none."
-    (declare (type character letter))
     (or (position letter "aAcdeEfFgGiosuxX") 16))
   (defun %conversion-mask (letters)
     "Return the bits of all the conversion LETTERS."
-    ;; Run while compiling.
-    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
     (loop for letter across letters
           sum (ash 1 (%conversion-bit letter)))))
 
 (declaim (inline %forbid))
 (defun %forbid (scan mask)
   "Rule the conversions of MASK out of SCAN's directive."
-  (declare (type scan scan)
-           (type (unsigned-byte 16) mask))
   (setf (scan-ok scan) (logandc2 (scan-ok scan) mask)))
 
 (defun %scan-flags (scan flags)
   "Read SCAN's flag characters into FLAGS, ruling out conversions."
-  (declare (type scan scan)
-           (type flags flags))
   (loop (case (%peek scan)
-          (39 (setf (flags-group flags) t)                     ; '
-              (%forbid scan #.(%conversion-mask "aAceEosxX")))
-          (73 (%forbid scan #.(%conversion-mask "aAceEosxX")))  ; I
-          (45 (setf (flags-minus flags) t))
-          (43 (setf (flags-plus flags) t))
-          (32 (setf (flags-space flags) t))
-          (35 (setf (flags-hash flags) t)
-              (%forbid scan #.(%conversion-mask "cdisu")))
-          (48 (setf (flags-zero flags) t)
-              (%forbid scan #.(%conversion-mask "cs")))
+          (#.(char-code #\')
+           (setf (flags-group flags) t)
+           (%forbid scan #.(%conversion-mask "aAceEosxX")))
+          (#.(char-code #\I)
+           (%forbid scan #.(%conversion-mask "aAceEosxX")))
+          (#.(char-code #\-) (setf (flags-minus flags) t))
+          (#.(char-code #\+) (setf (flags-plus flags) t))
+          (#.(char-code #\Space) (setf (flags-space flags) t))
+          (#.(char-code #\#)
+           (setf (flags-hash flags) t)
+           (%forbid scan #.(%conversion-mask "cdisu")))
+          (#.(char-code #\0)
+           (setf (flags-zero flags) t)
+           (%forbid scan #.(%conversion-mask "cs")))
           (t (return)))
         (incf (scan-pos scan))))
 
@@ -420,25 +359,18 @@ POS is 0 for the directive itself, 1 for its width, 2 for its precision and
   "Take the argument a * at POS stands for.
 
 Returns its value and text, or 0 and NIL if no argument is left."
-  (declare (type scan scan)
-           (type (integer 1 2) pos))
-  ;; The argument can be any integer printf accepts.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (incf (scan-pos scan))
   (%take-argument scan pos)
   (let ((arg (%current-argument scan)))
     (if arg
-        (values (the (signed-byte 64) (%integer-arg arg t)) arg)
+        (values (%integer-arg arg t) arg)
         (values 0 nil))))
 
 (defun %scan-width (scan)
   "Read the field width at SCAN's position; return it, or NIL for none."
-  (declare (type scan scan))
-  ;; The argument of a * is any signed long.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (= (%peek scan) 42)
+  (if (= (%peek scan) #.(char-code #\*))
       (multiple-value-bind (width arg) (%star-argument scan 1)
-        (unless (<= (- (expt 2 31)) width (1- (expt 2 31)))
+        (unless (<= +int-min+ width +int-max+)
           (die "invalid field width: ~a" (quote-arg arg)))
         width)
       (multiple-value-bind (width end) (%scan-number scan (scan-pos scan))
@@ -449,17 +381,14 @@ Returns its value and text, or 0 and NIL if no argument is left."
   "Read the precision at SCAN's position.
 
 Returns NIL if there is none, and a negative number if a * gave one."
-  (declare (type scan scan))
-  ;; The argument of a * is any signed long.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
-    ((/= (%peek scan) 46) nil)
+    ((/= (%peek scan) #.(char-code #\.)) nil)
     (t
      (incf (scan-pos scan))
      (%forbid scan #.(%conversion-mask "c"))
-     (if (= (%peek scan) 42)
+     (if (= (%peek scan) #.(char-code #\*))
          (multiple-value-bind (precision arg) (%star-argument scan 2)
-           (when (> precision #x7fffffff)
+           (when (> precision +int-max+)
              (die "invalid precision: ~a" (quote-arg arg)))
            (max -1 precision))
          (multiple-value-bind (precision end)
@@ -471,8 +400,6 @@ Returns NIL if there is none, and a negative number if a * gave one."
   "Fail if the flags do not allow the letter at SCAN's position.
 
 START is where the directive begins."
-  (declare (type scan scan)
-           (type fixnum start))
   (unless (logbitp (%conversion-bit (code-char (%peek scan))) (scan-ok scan))
     (let ((fmt (scan-fmt scan)))
       (die "~a: invalid conversion specification"
@@ -481,10 +408,6 @@ START is where the directive begins."
 
 (defun %check-size (conversion width precision)
   "Fail as C's printf does where a field would be too long for it."
-  (declare (type character conversion)
-           (type (or null fixnum) width precision))
-  ;; A negated width can be one more than the largest int.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (or (and width (>= (abs width) +int-max+))
             ;; A string only has the precision as its limit.
             (and precision
@@ -494,18 +417,17 @@ START is where the directive begins."
 
 (defun %print-conversion (scan start)
   "Print the directive begun at START, from its flags on."
-  (declare (type scan scan)
-           (type fixnum start))
-  ;; Widths and precisions go up to the largest int, and a negative width
-  ;; given by an argument is negated.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (setf (scan-ok scan) #xffff)
   (let ((flags (make-flags)))
     (%scan-flags scan flags)
     (let ((width (%scan-width scan))
           (precision (%scan-precision scan)))
       ;; Length modifiers (l L h j t z) are skipped.
-      (loop while (case (%peek scan) ((108 76 104 106 116 122) t))
+      (loop while (case (%peek scan)
+                    ((#.(char-code #\l) #.(char-code #\L)
+                      #.(char-code #\h) #.(char-code #\j)
+                      #.(char-code #\t) #.(char-code #\z))
+                     t))
             do (incf (scan-pos scan)))
       (%check-conversion scan start)
       (%take-argument scan 3)
@@ -519,19 +441,18 @@ START is where the directive begins."
 
 (defun %print-percent (scan)
   "Print the directive whose % SCAN is at, leaving SCAN on its last byte."
-  (declare (type scan scan))
   (let ((start (scan-pos scan)))
     (incf (scan-pos scan))
-    (if (= (%peek scan) 37)
-        (out-byte 37)
+    (if (= (%peek scan) #.(char-code #\%))
+        (out-byte #.(char-code #\%))
         (progn
           (%take-argument scan 0)
           (case (%peek scan)
-            (98                         ; %b
+            (#.(char-code #\b)
              (%take-argument scan 3)
              (let ((arg (%current-argument scan)))
                (when arg (print-esc-string arg))))
-            (113                        ; %q
+            (#.(char-code #\q)
              (%take-argument scan 3)
              (let ((arg (%current-argument scan)))
                ;; %q: so that a shell reads it back.
@@ -542,18 +463,14 @@ START is where the directive begins."
 (defun print-formatted (fmt args &optional (start 0))
   "Print FMT (octets) once with ARGS (a vector of octet vectors) from START.
 Returns the number of arguments used."
-  (declare (type octets fmt)
-           (type simple-vector args)
-           (type fixnum start))
-  ;; The count left is a difference of fixnums.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with scan = (make-scan fmt args start)
         while (< (scan-pos scan) (length fmt))
         do (let ((c (%peek scan)))
              (case c
-               (37 (%print-percent scan))
-               (92 (incf (scan-pos scan)
-                         (print-esc fmt (scan-pos scan) nil)))
+               (#.(char-code #\%) (%print-percent scan))
+               (#.(char-code #\\)
+                (incf (scan-pos scan)
+                      (print-esc fmt (scan-pos scan) nil)))
                (t (out-byte c)))
              (incf (scan-pos scan)))
         finally (return (min (- (length args) start)

@@ -26,20 +26,17 @@
    #:*invocation-name*
    #:program-usage-failure
    #:with-cli-args
-   #:quote-arg
    #:quoteaf-arg
    #:print-version-info
    #:argmatch
    #:with-help-and-version)
+  (:import-from #:consutils.selinux
+   #:selinux-enabled-p)
   (:import-from #:stat.api
-   #:cstr
-   #:cstring
    #:with-cstrings
    #:%setlocale
    #:%tzset
-   #:*program-name*
    #:+lc-all+
-   #:default-format
    #:diag
    #:diag-errno
    #:make-stat-config
@@ -51,8 +48,7 @@
    #:stat-config-format-str
    #:stat-config-interpret-escapes-p
    #:stat-config-terse-p
-   #:stat-config-trailing-delim
-   #:statx-info-mode)
+   #:stat-config-trailing-delim)
   (:export
    #:statx-info
    #:statx-info-mode

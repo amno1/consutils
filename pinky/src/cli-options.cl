@@ -23,13 +23,11 @@
 
 (in-package :pinky)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (declaim (type list *long-options*))
 (defparameter *long-options*
-  '(("lookup" :lookup)
-    ("help" :help)
-    ("version" :version)))
+  '(("lookup" nil :lookup)
+    ("help" nil :help)
+    ("version" nil :version)))
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]... [USER]...

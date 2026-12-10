@@ -1,0 +1,9 @@
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/17489/pg17489.txt
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/17518/pg17518.txt
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/39524/pg39524.txt
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/39530/pg39530.txt
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/24264/pg24264.txt
+https://au.archive.ubuntu.com/pub/gutenberg/cache/epub/1982/pg1982.txt
+https://www.aozora.gr.jp/files/789_ruby_5639.zip
+https://unicode.org/udhr/assemblies/udhr_txt.zip
+https://unicode.org/Public/emoji/latest/emoji-test.txt

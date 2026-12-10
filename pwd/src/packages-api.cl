@@ -19,21 +19,27 @@
 (defpackage #:pwd.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:*help-header*
-   #:cstring
-   #:errno
-   #:cstr
    #:with-cstrings
+   #:clear-errno
+   #:errno
    #:strerror
    #:quote-arg
    #:quoteaf-arg
-   #:print-version-info)
+   #:st-dev
+   #:st-ino
+   #:sap-byte-string
+   #:byte-string
+   #:system-string
+   #:string-bytes
+   #:name-external-format
+   #:%close
+   #:%readdir
+   #:%closedir)
   (:export
    #:logical-getcwd
    #:valid-logical-path-p
    #:physical-getcwd
    #:robust-getcwd
-   #:current-directory
-   #:run))
+   #:current-directory))
 
 ;;; packages-api.cl ends here

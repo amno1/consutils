@@ -37,7 +37,9 @@
        status)
       (text
        ;; The name is written in the bytes the system gave.
-       (let ((e (write-all out-fd (system-octets (format nil "~a~%" text)))))
+       (let ((e (write-all out-fd (system-octets
+                                   (concatenate 'string (the string text)
+                                                (string #\Newline))))))
          (if e
              (progn (diag-errno e "write error")
                     +exit-write-error+)

@@ -20,18 +20,18 @@
   (:nicknames #:pwd)
   (:use #:cl #:pwd.api)
   (:import-from #:consutils.common
+   #:*help-header*
+   #:*invocation-name*
+   #:print-version-info
    #:define-main
    #:write-names
    #:diag
    #:usage-failure
    #:with-cli-args
-   #:with-help-and-version)
-  (:import-from #:pwd.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:print-help
-   #:print-version)
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:+exit-failure+)
   (:export
    #:logical-getcwd
    #:valid-logical-path-p

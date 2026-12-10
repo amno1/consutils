@@ -41,31 +41,22 @@
    #:cstr
    #:with-cstrings
    #:parse-mount-line
-   #:strerror
    #:clear-errno
    #:quote-arg
    #:quoteaf-arg
    #:quote-string
-   #:match-quoting-style
-   #:byte-string
    #:sap-byte-string
    #:c-escape-byte
+   #:*out-stream*
    #:%free
    #:%open
    #:%close
-   #:%stat
    #:%tzset
    #:%localtime-r
    #:%strftime
    #:%setlocale
-   #:%localeconv
-   #:%write
-   #:*out-stream*
-   #:write-all
-   #:*program-name*
    #:string-bytes
    #:group-digits
-   #:write-string-fd
    #:diag
    #:diag-errno
    #:*exit-on-error*
@@ -84,10 +75,11 @@
    #:+int-max+
    #:octets
    #:default-quoting-style
-                  #:+exit-failure+)
+   #:+exit-failure+)
   (:import-from #:consutils.selinux
    #:selinux-enabled-p
-   #:file-context)
+   #:file-context
+   #:fd-context)
   (:import-from #:consutils.util
    #:out-flush
    #:out-push-byte
@@ -95,6 +87,7 @@
   (:export
    #:statx-info
    #:statx-info-mode
+   #:mode-type
    #:statfs-info
    #:query-statx
    #:query-statfs

@@ -21,18 +21,15 @@
   (:use #:cl #:yes.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
+   #:*program-name*
    #:define-main
+   #:strerror
    #:system-octets
-   #:usage-fail
    #:usage-failure
    #:parse-standard-args
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:yes.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:errno)
   (:export
    #:build-yes-pattern
    #:build-filled-buffer

@@ -31,12 +31,22 @@
 
 (defun users-driver (filename check-pids &key (stream *standard-output*)
                                                   (error-stream *error-output*))
-  "Read FILENAME and list user names; returns the exit status, 0.  A file that
-cannot be read has no users, and ERROR-STREAM is not written to."
-  (declare (type string filename) (ignore error-stream))
-  (list-entries-users (read-utmp filename :check-pids check-pids
-                                          :user-process-only t)
-                      :stream stream)
-  0)
+  "Read FILENAME and list user names; return 0 on success or 1 if FILENAME
+   cannot be read."
+  (declare (type string filename))
+  ;; The errno is boxed and streams are of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (entries errno)
+      (read-utmp filename :check-pids check-pids :user-process-only t)
+    (cond (errno
+           (format error-stream "~a: ~a~@[: ~a~]~%"
+                   *program-name* (quotef-arg filename)
+                   (and (plusp errno) (strerror errno)))
+           (finish-output error-stream)
+           1)
+          (t
+           (list-entries-users entries :stream stream)
+           (finish-output stream)
+           0))))
 
 ;;; driver.cl ends here

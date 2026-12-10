@@ -29,47 +29,39 @@
    #:out-push-byte
    #:out-push-string
    #:quotef
-   #:%parse-xstrtoul-base0
    #:integer-arg)
   (:import-from #:consutils.terminal
    #:change-window-size
-   #:isatty-p
    #:get-window-size
-   #:%xstrtol-columns
    #:screen-columns)
   (:import-from #:consutils.common
-   #:%close
-   #:%dup2
    #:write-try-help
    #:u32
-                  #:cstring
-                  #:errno
-                  #:cstr
-                  #:with-cstrings
-                  #:strerror
-                  #:clear-errno
-                  #:+exit-success+
-                  #:+exit-failure+
-                  #:+ulong-max+
-                  #:+uint32-max+
-                  #:+int-max+
-                  #:*program-name*
-                  #:*invocation-name*
-                  #:*exit-on-error*
-                  #:*out-stream*
-                  #:exit-error
-                  #:exit-error-code
-                  #:%getenv
-                  #:maybe-exit
-                  #:write-string-fd
-                  #:diag
-                  #:diag-errno
-                  #:quote-arg)
+   #:cstring
+   #:errno
+   #:cstr
+   #:with-cstrings
+   #:+exit-failure+
+   #:+ulong-max+
+   #:+uint32-max+
+   #:+int-max+
+   #:*program-name*
+   #:*invocation-name*
+   #:*exit-on-error*
+   #:*out-stream*
+   #:exit-error
+   #:exit-error-code
+   #:maybe-exit
+   #:diag
+   #:diag-errno
+   #:quote-arg)
   (:export
    #:+exit-failure+
    #:+tcsanow+
    #:+tcsadrain+
    #:+tcsaflush+
+   #:mode-info
+   #:control-info
    #:termios-buf
    #:make-termios-buf
    #:read-termios

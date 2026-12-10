@@ -28,13 +28,8 @@
 (defconstant +exit-invalid+ 2)
 (defconstant +exit-failure+ 3)
 
-(defconstant +re-pattern-buffer-size+ 64)
-(defconstant +re-registers-size+ 24)
 ;; RE_SYNTAX_POSIX_BASIC & ~RE_CONTEXT_INVALID_DUP & ~RE_NO_EMPTY_RANGES
 (defconstant +expr-re-syntax+ #x2c6)
-
-(defvar *invocation-name* "expr"
-  "argv[0] as typed, which Try --help diagnostics and Usage use.")
 
 (declaim (inline %mb-cur-max))
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

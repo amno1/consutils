@@ -1,0 +1,35 @@
+wordcount UTF-8 CLI, 3 sets x 3 runs: median of per-set best (GiB/s)
+gnu:       /usr/bin/wc (C, 1t)
+consutils: /home/arthur/repos/cl/consutils/bin/wc (--implementation generic/avx2/avx512 1t, and avx512 8t)
+lisp:      /home/arthur/repos/sbcl-512/run-sbcl.sh
+
+case                     gnu     swar    avx2    avx512  avx512-mt a512/gnu mt/gnu   spread%
+lw  plato-en 64m            0.42    1.87    4.71    5.19      7.55   12.48x   18.14x   31.8
+lw  plato-el 64m            0.26    0.38    0.80    0.86      2.58    3.25x    9.81x    8.2
+lw  ell-poly 64m            0.26    0.27    0.46    0.54      1.83    2.06x    6.97x   10.6
+lw  hugo-fr-typo 64m        0.38    1.01    1.95    2.50      5.25    6.61x   13.88x   12.8
+lw  cyrillic 64m            0.28    0.72    1.93    2.56      5.38    9.06x   19.07x   13.8
+lw  hongloumeng 64m         0.37    0.46    0.70    1.00      3.28    2.72x    8.95x   21.3
+lw  wagahai-jp 64m          0.26    0.37    0.93    1.26      3.58    4.94x   14.03x   27.9
+lw  udhr-all 64m            0.38    0.76    1.46    1.89      4.54    4.95x   11.89x    5.2
+lw  emoji 64m               0.73    1.06    1.69    1.73      3.98    2.37x    5.47x    8.4
+lw  stress-all 64m          0.39    0.77    1.48    1.85      4.40    4.73x   11.23x   11.1
+lwm plato-en 64m            0.42    1.81    4.58    6.01      7.14   14.34x   17.05x   35.4
+lwm ell-poly 64m            0.27    0.27    0.45    0.53      1.87    1.97x    6.98x   10.4
+lwm wagahai-jp 64m          0.25    0.37    0.91    1.36      3.77    5.43x   15.04x   20.3
+lwm stress-all 64m          0.40    0.76    1.43    1.80      4.70    4.56x   11.90x   14.9
+
+a512/gnu = avx512(1t) / gnu; mt/gnu = avx512-mt / gnu (above 1: faster).
+spread%  = largest difference between 3 set bests relative to median (noisiest column).
+
+--------------------------------------------------------------------------------------
+BENCHMARK LIMITS (read before citing any ratio):
+  * CPU / OS: AMD Ryzen AI 9 365 w/ Radeon 880M / Linux 7.3.7-1-cachyos
+  * C baseline: wc (GNU coreutils) 9.12 (single-threaded)
+  * Lisp binary: /home/arthur/repos/cl/consutils/bin/wc (/home/arthur/repos/sbcl-512/run-sbcl.sh); MT column uses --number-threads=8
+  * Locale: LC_ALL=C.UTF-8 (POSIXLY_CORRECT unset); every run checks exact count parity vs GNU wc.
+  * Measurement: full cold CLI subprocess wall time (`bin/wc` includes ~6 ms SBCL runtime startup
+    vs ~0.4 ms for GNU wc, which slightly compresses avx512-1t/mt ratios on 64 MiB ~10-20 ms runs).
+  * Cache: warm OS page cache (inputs ~64 MiB from tests/bench/data/, repeated whole-line corpora).
+  * Apples-to-apples: gnu, swar, avx2, avx512 are all 1-thread; avx512-mt shows multi-thread scaling.
+--------------------------------------------------------------------------------------

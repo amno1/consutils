@@ -22,8 +22,6 @@
 
 (in-package :pathchk)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun run (config)
   "Validate all file names in CONFIG; returns 0 if all pass, 1 otherwise."
   (let ((basic (pathchk-config-basic-portability-p config))

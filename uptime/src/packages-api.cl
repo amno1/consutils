@@ -19,12 +19,6 @@
 (defpackage #:uptime.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:needs-shell-quote-p
-   #:quote-auto
    #:strerror
    #:*program-name*
    #:+unix-to-universal+
@@ -51,8 +45,6 @@
    #:user-process-count
    #:last-boot-time
    #:compute-uptime
-   #:quote-auto
-   #:needs-shell-quote-p
    #:print-uptime
    #:uptime-driver))
 

@@ -33,10 +33,18 @@
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (duinfo (:copier nil))
-    (size 0 :type s64)
+    (size 0 :type integer)
     (inodes 0 :type (unsigned-byte 62))
     (tmax-sec +time-min+ :type s64)
     (tmax-nsec -1 :type (signed-byte 64))))
+
+(defun duinfo-reset (d)
+  "Reset D to zero size and inodes with minimum timestamp, returning D."
+  (setf (duinfo-size d) 0
+        (duinfo-inodes d) 0
+        (duinfo-tmax-sec d) +time-min+
+        (duinfo-tmax-nsec d) -1)
+  d)
 
 (defun duinfo-set (d size sec nsec)
   (setf (duinfo-size d) size
@@ -75,34 +83,43 @@
     (is-lnk-p nil :type boolean)
     (usable-size-p nil :type boolean)))
 
-(defun %stat-info-from (sap)
-  "Return the struct stat at SAP as a STAT-INFO."
-  (declare (type sb-sys:system-area-pointer sap))
+;; Offsets 16/20 (st_nlink), 64 (st_blocks), and 104/112 (st_ctime) target
+;; Linux LP64 struct stat; remaining fields reuse consutils.common.
+(defun %stat-info-from (sap &optional st)
+  "Fill ST (allocating a STAT-INFO when NIL) from struct stat at SAP."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type (or null stat-info) st))
   ;; Struct fields are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((mode (sb-sys:sap-ref-32 sap 24))
-         (type (logand mode #o170000)))
-    (make-stat-info
-     :dev (sb-sys:sap-ref-64 sap 0)
-     :ino (sb-sys:sap-ref-64 sap 8)
-     :nlink (sb-sys:sap-ref-64 sap 16)
-     :mode mode
-     :size (sb-sys:signed-sap-ref-64 sap 48)
-     :blocks (sb-sys:signed-sap-ref-64 sap 64)
-     :atime-sec (sb-sys:signed-sap-ref-64 sap 72)
-     :atime-nsec (sb-sys:signed-sap-ref-64 sap 80)
-     :mtime-sec (sb-sys:signed-sap-ref-64 sap 88)
-     :mtime-nsec (sb-sys:signed-sap-ref-64 sap 96)
-     :ctime-sec (sb-sys:signed-sap-ref-64 sap 104)
-     :ctime-nsec (sb-sys:signed-sap-ref-64 sap 112)
-     :is-dir-p (= type #o040000)
-     :is-lnk-p (= type #o120000)
-     :usable-size-p (or (= type #o100000) (= type #o120000)))))
+  (let* ((info (or st (make-stat-info)))
+         (mode (st-mode sap))
+         (type (logand mode +s-ifmt+)))
+    (setf (stat-info-dev info) (st-dev sap)
+          (stat-info-ino info) (st-ino sap)
+          (stat-info-nlink info) #+x86-64 (sb-sys:sap-ref-64 sap 16)
+                                 #-x86-64 (sb-sys:sap-ref-32 sap 20)
+          (stat-info-mode info) mode
+          (stat-info-size info) (st-size sap)
+          (stat-info-blocks info) (sb-sys:signed-sap-ref-64 sap 64)
+          (stat-info-atime-sec info) (st-atime-sec sap)
+          (stat-info-atime-nsec info) (st-atime-nsec sap)
+          (stat-info-mtime-sec info) (st-mtime-sec sap)
+          (stat-info-mtime-nsec info) (st-mtime-nsec sap)
+          (stat-info-ctime-sec info) (sb-sys:signed-sap-ref-64 sap 104)
+          (stat-info-ctime-nsec info) (sb-sys:signed-sap-ref-64 sap 112)
+          (stat-info-is-dir-p info) (= type +s-ifdir+)
+          (stat-info-is-lnk-p info) (= type +s-iflnk+)
+          (stat-info-usable-size-p info) (or (= type +s-ifreg+)
+                                             (= type +s-iflnk+)))
+    info))
 
-(defun %status-at (dirfd name follow-p)
-  "Return the status of NAME in the directory DIRFD, or NIL, leaving the errno."
+(defun %status-at (dirfd name follow-p &optional st)
+  "Return the status of NAME in the directory DIRFD, or NIL, leaving the errno.
+
+Reuses ST when non-NIL."
   (declare (type (signed-byte 32) dirfd)
-           (type string name))
+           (type string name)
+           (type (or null stat-info) st))
   ;; The name is encoded by the foreign call.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-alien:with-alien ((buffer (array sb-alien:unsigned-char
@@ -110,23 +127,25 @@
     (let ((sap (sb-alien:alien-sap buffer)))
       (and (zerop (%fstatat dirfd name sap
                             (if follow-p 0 +at-symlink-nofollow+)))
-           (%stat-info-from sap)))))
+           (%stat-info-from sap st)))))
 
-(defun stat-entry (path deref-p &optional (dirfd +at-fdcwd+))
+(defun stat-entry (path deref-p &optional (dirfd +at-fdcwd+) st)
   "Stat PATH, relative to the directory DIRFD, following links if DEREF-P.
+   Reuses ST when non-NIL.
    Returns (VALUES STAT-INFO 0 NIL) on success,
    (VALUES NIL 0 :DANGLING) for a dangling symlink when DEREF-P is T,
    or (VALUES NIL ERRNO :ERROR) on failure."
-  (declare (type (signed-byte 32) dirfd))
+  (declare (type (signed-byte 32) dirfd)
+           (type (or null stat-info) st))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((status (%status-at dirfd path deref-p)))
+  (let ((status (%status-at dirfd path deref-p st)))
     (if status
         (values status 0 nil)
         (let* ((err (errno))
                (link (and deref-p
                           (= err sb-posix:enoent)
-                          (%status-at dirfd path nil))))
+                          (%status-at dirfd path nil st))))
           (if (and link (stat-info-is-lnk-p link))
               (values nil 0 :dangling)
               (values nil err :error))))))
@@ -148,7 +167,8 @@ SIGNED-P allows a minus sign.  The radix is NIL if the sign is not allowed."
          (i (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
                                  string)
                 len))
-         (sign (and (< i len) (find (char string i) "+-"))))
+         (sign (and (< i len)
+                    (case (char string i) ((#\+ #\-) (char string i))))))
     (when sign (incf i))
     (cond ((and (eql sign #\-) (not signed-p)) (values nil 0 nil))
           ((and (< (+ i 2) len)
@@ -403,16 +423,22 @@ Returns the amount, tenths, rounding, exponent and the tenths to print."
         (write-char #\i out))
       (write-char #\B out))))
 
-(defun %write-amount (amount shown-tenths exponent opts block-size)
+(defun %write-amount (amount shown-tenths exponent opts block-size
+                      &optional decimal-cache)
   "Return the text of AMOUNT with SHOWN-TENTHS and its suffix.
 
 EXPONENT is -1 if the amount was not scaled."
   ;; Counts are arbitrary-precision integers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-output-to-string (out)
-    (write-string (princ-to-string amount) out)
+    (let ((digits (princ-to-string amount)))
+      (write-string (if (getf opts :group)
+                        (group-digits digits)
+                        digits)
+                    out))
     (when shown-tenths
-      (format out ".~d" shown-tenths))
+      (write-string (cached-decimal-point decimal-cache) out)
+      (format out "~d" shown-tenths))
     (when (getf opts :si)
       (%write-suffix out
                      (if (< exponent 0)
@@ -421,7 +447,7 @@ EXPONENT is -1 if the amount was not scaled."
                          exponent)
                      opts))))
 
-(defun human-readable (n opts to-block-size)
+(defun human-readable (n opts to-block-size &optional decimal-cache)
   "Convert byte/inode count N to human-readable string (gnulib human_ceiling)."
   ;; Counts are arbitrary-precision integers: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -445,38 +471,65 @@ EXPONENT is -1 if the amount was not scaled."
         (incf exponent)
         (setf shown 0
               amount 1)))
-    (%write-amount amount shown exponent opts to-block-size)))
+    (%write-amount amount shown exponent opts to-block-size decimal-cache)))
 
 
 ;;; Exclude patterns (fnmatch) and Time formatting
 
-(defun %matches-tail-p (pattern path)
+(defun %matches-tail-p (pattern path &optional (end (1- (length path))))
   "Return true if PATTERN matches PATH from its start or after a slash.
 
-Both are bytes ended by a NUL."
-  (declare (type (simple-array (unsigned-byte 8) (*)) pattern path))
+Both are bytes ended by a NUL; END is the index of PATH's NUL byte."
+  (declare (type (simple-array (unsigned-byte 8) (*)) pattern path)
+           (type fixnum end))
   ;; Pointers into the vectors are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-sys:with-pinned-objects (pattern path)
     (let ((p (sb-sys:vector-sap pattern))
           (s (sb-sys:vector-sap path)))
       (or (zerop (%fnmatch p s 0))
-          (loop for i fixnum from 0 below (1- (length path))
+          (loop for i fixnum from 0 below end
                 thereis (and (= (aref path i) 47)
                              (/= (aref path (1+ i)) 47)
                              (zerop (%fnmatch p (sb-sys:sap+ s (1+ i))
                                               0))))))))
 
-(defun %excluded-p (patterns path)
-  "Return true if one of PATTERNS, bytes ended by a NUL, matches PATH."
+(defun %path-octets (path &optional buf)
+  "Return (VALUES OCTETS END BUF) for NUL-terminated bytes of PATH."
+  (declare (type string path)
+           (type (or null (simple-array (unsigned-byte 8) (*))) buf))
+  ;; Byte buffer reuse and string encoding.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((byte-mode (eq (name-external-format) :latin-1)))
+    (if (if byte-mode
+            (every (lambda (c) (< (char-code c) 256)) path)
+            (every #'ascii-char-p path))
+        (let* ((len (length path))
+               (need (1+ len))
+               (vec (if (and buf (>= (length buf) need))
+                        buf
+                        (make-array (max 256 need)
+                                    :element-type '(unsigned-byte 8)))))
+          (loop for i fixnum from 0 below len
+                do (setf (aref vec i) (char-code (char path i))))
+          (setf (aref vec len) 0)
+          (values vec len vec))
+        (let ((vec (sb-ext:string-to-octets
+                    path :external-format (if byte-mode :latin-1 :utf-8)
+                         :null-terminate t)))
+          (values vec (1- (length vec)) buf)))))
+
+(defun %excluded-p (patterns path &optional buf)
+  "Return (VALUES EXCLUDED-P BUF) when one of PATTERNS matches PATH."
   (declare (type list patterns)
-           (type string path))
-  (and patterns
-       (let ((bytes (sb-ext:string-to-octets
-                     path :external-format (name-external-format)
-                          :null-terminate t)))
-         (loop for pattern in patterns
-               thereis (%matches-tail-p pattern bytes)))))
+           (type string path)
+           (type (or null (simple-array (unsigned-byte 8) (*))) buf))
+  (if (null patterns)
+      (values nil buf)
+      (multiple-value-bind (bytes end new-buf) (%path-octets path buf)
+        (values (loop for pattern in patterns
+                      thereis (%matches-tail-p pattern bytes end))
+                new-buf))))
 
 (defun excluded-file-name-p (patterns path)
   "Return T if one of the wildcard PATTERNS matches PATH or a tail of it."
@@ -524,6 +577,7 @@ may be abbreviated, or NIL and what is wrong with it."
       (setf (sb-alien:deref time 0) sec)
       (if (sb-sys:sap= (%localtime-r (sb-alien:alien-sap time) tm-sap)
                        (sb-sys:int-sap 0))
+          ;; Fallback to raw epoch seconds when localtime_r rejects out-of-range.
           (princ-to-string sec)
           (with-output-to-string (out)
             (write-time-format out format tm-sap sec nsec))))))

@@ -10,8 +10,9 @@
 (let* ((args (cli-positional-args))
        (ours (resolve-ours "id" "../../bin/id" *load-truename* (first args)))
        (gnu "/usr/bin/id")
-       (users (list "root" "daemon" "nobody" (or (sb-ext:posix-getenv "USER") "root")
-                    "0" "1" "65534" (format nil "~d" (sb-posix:getuid))
+       (users (list "root" "daemon" "nobody" "mail" (or (sb-ext:posix-getenv "USER") "root")
+                    "0" "1" "8" "65534" (format nil "~d" (sb-posix:getuid))
+                    " 0" (format nil "~c0" #\Tab)
                     "nosuchuser" "99999" "" " " "+0" "-1"
                     "root:root" "root:0" "root:" "root:nosuchgroup"
                     "1000:1000" ":" "a b" "Root"))
@@ -22,7 +23,7 @@
                 ("-Z") ("-uZ") ("--user") ("--group") ("--groups")
                 ("--name" "--user") ("--real" "--group")
                 ("--zero" "--groups") ("--context") ("--us") ("--gr") ("--g")
-                ("--na" "-u") ("--help-x") ("-x") ("--foo") ("--user=1")
+                ("--na" "-u") ("--help-x") ("-x") ("--foo") ("--foo=bar") ("--user=1")
                 ("--") ("--" "-u") ("-u" "--" "root"))))
   (flet ((check-id (argv &key wrap label)
            (check-gnu gnu ours argv

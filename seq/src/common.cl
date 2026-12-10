@@ -22,8 +22,6 @@
 
 (in-package :seq.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defconstant +seq-fast-step-limit+ 200)
 
 (defvar *locale-ok* nil

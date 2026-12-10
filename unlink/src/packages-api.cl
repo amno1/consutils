@@ -19,20 +19,13 @@
 (defpackage #:unlink.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:needs-shell-quote-p
    #:shell-quote
-   #:path-separator-p
+   #:strerror
    #:*program-name*)
   (:export
    #:unlink-file
    #:+unlink-success+
    #:+unlink-failure+
-   #:unlink-driver
-   #:shell-quote
-   #:needs-shell-quote-p))
+   #:unlink-driver))
 
 ;;; packages-api.cl ends here

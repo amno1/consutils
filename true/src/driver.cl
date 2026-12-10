@@ -58,8 +58,9 @@ for details about the options it supports.
         (finish-output stream)
         (mode-exit-status mode))
     (error (e)
-      (format error-stream "~a: ~a~%" (mode-program-name mode) (error-text e))
-      (ignore-errors (finish-output error-stream))
+      (ignore-errors
+        (format error-stream "~a: ~a~%" *program-name* (error-text e))
+        (finish-output error-stream))
       1)))
 
 (defun run

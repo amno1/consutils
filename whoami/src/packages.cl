@@ -26,7 +26,6 @@
    #:*program-name*
    #:strerror
    #:write-names
-   #:usage-fail
    #:program-usage-failure
    #:quote-arg
    #:usage-failure
@@ -34,16 +33,10 @@
    #:print-version-info
    #:write-try-help
    #:with-help-and-version)
-  (:import-from #:whoami.api
-   #:cstr
-   #:cstring
-   #:with-cstrings)
   (:export
    #:current-user-name
    #:effective-uid
    #:user-name-by-uid
-   #:quote-auto
-   #:needs-shell-quote-p
    #:run
    #:try-help
    #:print-help

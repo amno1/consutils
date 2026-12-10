@@ -38,6 +38,9 @@
    #:listing-quoting-style
    #:stop-finalizer-thread
    #:*invocation-name*
+   #:*program-name*
+   #:*out*
+   #:string-bytes
    #:define-main
    #:with-cli-args
    #:quote-arg
@@ -46,13 +49,9 @@
    #:try-help-and-exit)
   (:import-from #:env.api
    #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
    #:+signum-bound+
    #:diag
-   #:diag-errno
-   #:string-bytes)
+   #:diag-errno)
   (:export
    #:+exit-canceled+
    #:+exit-cannot-invoke+
@@ -67,6 +66,8 @@
    #:reset-signal-handlers
    #:apply-signal-mask
    #:list-signal-handling
+   #:env-signals->masks
+   #:spawn-env
    #:read-env0-file
    #:env-vector-unset
    #:env-vector-set

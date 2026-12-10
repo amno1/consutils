@@ -20,6 +20,9 @@
   (:nicknames #:date)
   (:use #:cl #:date.api)
   (:import-from #:consutils.common
+   #:fd-mode
+   #:mode-type-p
+   #:+s-ifdir+
    #:program-usage-failure
    #:*invocation-name*
    #:maybe-exit
@@ -29,10 +32,8 @@
    #:argmatch-message
    #:*help-header*
    #:define-main
-   #:usage-fail
    #:usage-failure
    #:with-cli-args
-   #:write-all
    #:system-octets
    #:name-external-format
    #:quote-arg
@@ -43,8 +44,8 @@
    #:cstring
    #:with-cstrings
    #:%setlocale
-   #:*program-name*
    #:+lc-all+
+   #:with-tz
    #:diag
    #:diag-errno
    #:quotef-arg)

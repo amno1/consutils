@@ -19,25 +19,17 @@
 (defpackage #:id.api
   (:use #:cl)
   (:import-from #:character-classes
-   #:decimal-digit-char-p)
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
   (:import-from #:consutils.common
    #:group-name
-   #:cstring
    #:errno
-   #:cstr
    #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:*program-name*
-   #:diag
-   #:diag-errno
    #:lookup-pwuid
    #:lookup-pwnam
-   #:lookup-grgid
    #:user-groups
    #:process-groups
    #:*out-stream*
-   #:*out*
    #:out-byte
    #:out
    #:flush-output-buffer)

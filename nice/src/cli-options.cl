@@ -23,8 +23,6 @@
 
 (in-package :nice)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (nice-config (:copier nil))
   (action :run :type (member :run :help :version))
   (adjustment 10 :type integer)
@@ -102,7 +100,7 @@ option/adjustment error."
       (let ((adj (parse-adjustment adjustment-given)))
         (unless adj
           (diag "invalid adjustment ~a" (quote-arg adjustment-given))
-          (sb-ext:exit :code +exit-canceled+ :abort t))
+          (maybe-exit +exit-canceled+))
         (setf (nice-config-adjustment config) adj)))
     (setf (nice-config-command config) rest-args)
     (when (and (null rest-args) adjustment-given)

@@ -23,17 +23,9 @@
    #:*help-header*
    #:define-main
    #:*invocation-name*
-   #:usage-fail
-   #:program-usage-failure
-   #:quote-arg
-   #:usage-failure
    #:parse-standard-args
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:users.api
-   #:cstr
-   #:cstring
-   #:with-cstrings)
   (:import-from #:consutils.utmp
    #:run-with-utmp-operand)
   (:export
@@ -44,8 +36,6 @@
    #:read-utmp
    #:extract-trimmed-name
    #:collect-user-names
-   #:quote-auto
-   #:needs-shell-quote-p
    #:list-entries-users
    #:users-driver
    #:print-help

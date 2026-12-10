@@ -1,6 +1,8 @@
 LISP ?= $(if $(wildcard $(HOME)/repos/sbcl-512/run-sbcl.sh),$(HOME)/repos/sbcl-512/run-sbcl.sh,sbcl)
 LISPFLAGS := --noinform --no-userinit --non-interactive
 
+.PHONY: all clean
+
 all: ../bin/[ ../bin/test
 
 ../bin/[: ../bin/lbracket
@@ -18,4 +20,4 @@ all: ../bin/[ ../bin/test
 		--eval '(asdf:make "lbracket")'
 
 clean:
-	rm -f '../bin/[' ../bin/test ../bin/lbracket src/*.fasl
+	rm -f '../bin/[' ../bin/test ../bin/lbracket

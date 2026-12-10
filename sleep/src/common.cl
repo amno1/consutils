@@ -16,16 +16,16 @@
 
 ;;; Commentary:
 
-;;; The nanosleep binding for sleep.
+;;; The nanosleep and pause bindings for sleep.
 
 ;;; Code:
 
 (in-package :sleep.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (sb-alien:define-alien-routine ("nanosleep" %nanosleep) sb-alien:int
   (req sb-sys:system-area-pointer)
   (rem sb-sys:system-area-pointer))
+
+(sb-alien:define-alien-routine ("pause" %pause) sb-alien:int)
 
 ;;; common.cl ends here

@@ -24,8 +24,6 @@
 
 (in-package :printf.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defvar *exit-status* 0
   "The status to exit with when no error ends the program early.")
 (defvar *posixly-correct* nil)
@@ -35,26 +33,25 @@ where GNU does not say why.")
 (defvar *point* nil
   "NIL, or a list of the locale's decimal point once it has been asked for.")
 
+(defparameter +utf8-replacement-format+ '(:utf-8 :replacement #\?))
+(defparameter +latin1-replacement-format+ '(:latin-1 :replacement #\?))
 
 (declaim (ftype (function (octets &key (:start fixnum) (:end (or null fixnum)))
                           (values simple-string &optional))
                 from-octets))
 (defun from-octets (octets &key (start 0) end)
   "Return the bytes of OCTETS from START to END as a diagnostic shows them."
-  ;; The external format is looked up each time.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-ext:octets-to-string
    octets :start start :end end
-          :external-format (list (name-external-format)
-                                 :replacement #\?)))
+          :external-format (if (eq (name-external-format) :latin-1)
+                               +latin1-replacement-format+
+                               +utf8-replacement-format+)))
 
 ;;; Diagnostics and exit
 
 (defun flush-printed ()
   "Write what was printed so far, and remember if that fails.  Returns the errno
 then."
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((err (flush-output-buffer)))
     (when err
       (setf *write-failed* err))))
@@ -71,9 +68,9 @@ then."
 (defun die (control &rest args)
   "error (EXIT_FAILURE, 0, ...): what was produced so far is written first."
   (apply #'report control args)
-  (throw 'printf-exit 1))
+  (throw 'printf-exit +exit-failure+))
 
 (defun note-failure ()
-  (setf *exit-status* 1))
+  (setf *exit-status* +exit-failure+))
 
 ;;; common.cl ends here

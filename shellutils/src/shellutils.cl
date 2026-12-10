@@ -67,38 +67,6 @@ MATCHER looks up the name of a style for PROGRAM."
       (write-char (if (eq newline :zero) #\Nul #\Newline) stream)))
   text)
 
-(defun %wait-status (pid)
-  "Wait for the child PID to end and return its exit status."
-  ;; Public Lisp API: sb-posix returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((status
-          (loop
-            (handler-case (return (nth-value 1 (sb-posix:waitpid pid 0)))
-              (sb-posix:syscall-error (e)
-                (unless (= (sb-posix:syscall-errno e) sb-posix:eintr)
-                  (error e)))))))
-    (cond
-      ((sb-posix:wifexited status) (sb-posix:wexitstatus status))
-      ((sb-posix:wifsignaled status) (+ 128 (sb-posix:wtermsig status)))
-      (t 1))))
-
-(defun %fork-and-wait (child-thunk)
-  "Run CHILD-THUNK in a forked child process and return its exit status."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((pid (consutils.common:fork-single-threaded)))
-    (cond
-      ((zerop pid)
-       (handler-case
-           (progn
-             (funcall child-thunk)
-             (sb-ext:exit :code 0 :abort t))
-         (error (e)
-           (declare (ignore e))
-           (sb-ext:exit :code 125 :abort t))))
-      (t (%wait-status pid)))))
-
 
 ;;; Utilities (A-Z + [)
 
@@ -202,113 +170,23 @@ zero-copy/streaming/parallel SIMD path. Returns exit status (0 or 1)."
                   :out-fd fd))
    (%ensure-list files)))
 
-;; The ids a chrooted command is to run with.
-(defstruct (chroot-ids (:copier nil))
-  (uid nil)
-  (gid nil)
-  (username nil)
-  (gid-inferred nil)
-  (gids nil)
-  (gids-p nil))
-
-(defun %chroot-from-passwd (ids groups)
-  "Fill in the group and user name of IDS from the passwd entry."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (and (chroot-ids-uid ids)
-             (or (null groups) (null (chroot-ids-gid ids))))
-    (let ((pw (consutils.common:lookup-pwuid (chroot-ids-uid ids))))
-      (when pw
-        (unless (chroot-ids-gid ids)
-          (setf (chroot-ids-gid ids) (sb-posix:passwd-gid pw)
-                (chroot-ids-gid-inferred ids) t))
-        (setf (chroot-ids-username ids) (sb-posix:passwd-name pw))))))
-
-(defun %chroot-groups (ids groups required-p)
-  "Note in IDS the supplementary groups.
-
-REQUIRED-P says to give up if GROUPS are bad and none were found before."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond
-    ((and groups (plusp (length groups)))
-     (multiple-value-bind (gids ok)
-         (chroot.api:parse-additional-groups groups :show-errors nil)
-       (cond (ok (setf (chroot-ids-gids ids) gids
-                       (chroot-ids-gids-p ids) t))
-             ((and required-p (not (chroot-ids-gids-p ids)))
-              (sb-ext:exit :code chroot.api:+exit-canceled+ :abort t)))))
-    ((and (null groups) (chroot-ids-gid ids) (chroot-ids-username ids))
-     (let ((gids (chroot.api:user-groups (chroot-ids-username ids)
-                                         (chroot-ids-gid ids))))
-       (unless (eq gids :error)
-         (setf (chroot-ids-gids ids) gids
-               (chroot-ids-gids-p ids) t))))))
-
-(defun %chroot-before (ids userspec groups)
-  "Look up what can be told before the change of root."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when userspec
-    (multiple-value-bind (uid gid err) (chroot.api:parse-user-spec userspec)
-      (unless err
-        (setf (chroot-ids-uid ids) uid
-              (chroot-ids-gid ids) gid))))
-  (%chroot-from-passwd ids groups)
-  (%chroot-groups ids groups nil))
-
-(defun %chroot-after (ids userspec groups)
-  "Look the ids up again inside the new root."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when userspec
-    (multiple-value-bind (uid gid err warn)
-        (chroot.api:parse-user-spec userspec)
-      (when (and err (not warn))
-        (sb-ext:exit :code chroot.api:+exit-canceled+ :abort t))
-      (setf (chroot-ids-uid ids) uid
-            (chroot-ids-gid ids) gid)))
-  (%chroot-from-passwd ids groups)
-  (%chroot-groups ids groups t))
-
-(defun %chroot-become (ids userspec groups)
-  "Take on the groups and user of IDS."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((gids (chroot-ids-gids ids)))
-    (when (or (and (chroot-ids-gid-inferred ids) (or gids groups))
-              (and (null userspec) groups)
-              (chroot-ids-gids-p ids))
-      (unless (chroot.api:apply-setgroups gids)
-        (sb-ext:exit :code chroot.api:+exit-canceled+ :abort t))))
-  (when (chroot-ids-gid ids)
-    (sb-posix:setgid (chroot-ids-gid ids)))
-  (when (chroot-ids-uid ids)
-    (sb-posix:setuid (chroot-ids-uid ids))))
-
-(defun chroot (newroot &key command userspec groups skip-chdir)
+(defun chroot (newroot &key command userspec groups skip-chdir program-path)
   "Run COMMAND (default \"$SHELL -i\") with root directory set to NEWROOT
 in a child process. USERSPEC specifies USER[:GROUP], GROUPS specifies
 comma-separated supplementary groups, and SKIP-CHDIR skips `chdir(\"/\")'
 when NEWROOT is `/'. Returns the child exit status."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((command (or (%ensure-list command)
-                     (list (or (sb-ext:posix-getenv "SHELL") "/bin/sh") "-i")))
-        (old-root (chroot.api:is-root-p newroot)))
-    (when (and (not old-root) skip-chdir)
-      (error "chroot: --skip-chdir is only permitted when NEWROOT is \"/\""))
-    (%fork-and-wait
-     (lambda ()
-       (let ((ids (make-chroot-ids)))
-         (unless old-root
-           (%chroot-before ids userspec groups))
-         (sb-posix:chroot newroot)
-         (unless skip-chdir
-           (sb-posix:chdir "/"))
-         (%chroot-after ids userspec groups)
-         (%chroot-become ids userspec groups)
-         (sb-ext:exit :code (chroot.api:exec-command command) :abort t))))))
+  (let ((consutils.common:*program-name* "chroot"))
+    (multiple-value-bind (status code)
+        (chroot.api:spawn-chroot newroot
+                                 :command (%ensure-list command)
+                                 :userspec userspec
+                                 :groups groups
+                                 :skip-chdir skip-chdir
+                                 :program-path program-path
+                                 :wait t)
+      (or status code))))
 
 (defun %date-spec (name specs)
   "Return the format that NAME, a string or symbol, stands for in SPECS."
@@ -550,47 +428,6 @@ interpreted. Writes to STREAM if non-nil and returns the emitted string."
                       stream)
         (write-char end stream)))))
 
-(defun %env-mark (table signals value)
-  "Set the entry of TABLE for each of SIGNALS to VALUE."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (dolist (s (%ensure-list signals))
-    (setf (aref table (or (env.api:parse-signal-spec (princ-to-string s))
-                          (error "env: ~a: invalid signal" s)))
-          value)))
-
-(defun %env-exec (program argv environment chdir signals list-p)
-  "In the child: set up signals and directory, then execute PROGRAM.
-
-SIGNALS is NIL, or a list of the signal modes and the signals to block."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when chdir
-    (sb-posix:chdir chdir))
-  ;; The signals changed here may be ones SBCL collects garbage with.
-  (sb-sys:without-gcing
-   (let ((deferred nil))
-    (when signals
-      (destructuring-bind (modes blocked) signals
-        (setf deferred (env.api:reset-signal-handlers modes))
-        (env.api:apply-signal-mask blocked)))
-    ;; Listed once set up, as env does.
-    (when list-p
-      (env.api:list-signal-handling))
-    (env.api:exec-with-env program argv environment deferred))))
-
-(defun %env-signals (default ignore block)
-  "Return what %ENV-EXEC is to do about signals, or NIL."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (or default ignore block)
-    (let ((modes (make-array 65 :initial-element nil))
-          (blocked (make-array 65 :initial-element nil)))
-      (%env-mark modes default :default)
-      (%env-mark modes ignore :ignore)
-      (%env-mark blocked block t)
-      (list modes blocked))))
-
 (defun env (&key command ignore-environment unset set chdir null argv0
                  quoting-style default-signal ignore-signal block-signal
                  list-signal-handling debug env0-from
@@ -626,14 +463,21 @@ child exit status (when COMMAND is provided)."
          environment)
         (t
          ;; Parsed here, so that a bad signal is the caller's error.
-         (let ((signals (%env-signals default-signal ignore-signal
-                                      block-signal)))
-           (%fork-and-wait
-            (lambda ()
-              (%env-exec (first command)
-                         (if argv0 (cons argv0 (rest command)) command)
-                         environment chdir signals
-                         list-signal-handling)))))))))
+         (multiple-value-bind (dfl-mask ign-mask blk-mask)
+             (env.api:env-signals->masks default-signal ignore-signal
+                                         block-signal)
+           (let ((consutils.common:*program-name* "env"))
+             (multiple-value-bind (status code)
+                 (env.api:spawn-env command
+                                    :environment environment
+                                    :argv0 argv0
+                                    :chdir chdir
+                                    :default-signals dfl-mask
+                                    :ignore-signals ign-mask
+                                    :block-signals blk-mask
+                                    :list-signal-handling list-signal-handling
+                                    :wait t)
+               (or status code)))))))))
 
 (defun expr (&rest tokens)
   "Evaluate an expression given as TOKENS (atoms are coerced to strings; a
@@ -900,8 +744,8 @@ Supports TARGET (user string or list), -Z CONTEXT, -g GROUP, -G GROUPS,
     (%emit-text name stream t)))
 
 (defun nice (&key command adjustment)
-  "Get current scheduling niceness (when COMMAND is NIL), or run COMMAND in a
-forked child with niceness adjusted by ADJUSTMENT (default 10)."
+  "Get current scheduling niceness (when COMMAND is NIL), or spawn COMMAND in
+a child process with niceness adjusted by ADJUSTMENT (default 10)."
   (let ((cmd-list (%ensure-list command)))
     (when (null cmd-list)
       (multiple-value-bind (prio err) (nice.api:get-niceness)
@@ -914,53 +758,22 @@ forked child with niceness adjusted by ADJUSTMENT (default 10)."
                              (princ-to-string adjustment))
                             (error "nice: invalid adjustment ~s"
                                    adjustment))))))
-      (%fork-and-wait
-       (lambda ()
-         (nice.api:adjust-niceness adj)
-         (let ((rc (nice.api:exec-command cmd-list)))
-           (sb-ext:exit :code rc :abort t)))))))
-
-(defun %fd-closed-p (fd)
-  "True when the descriptor FD is not open."
-  (declare (type (signed-byte 32) fd))
-  (handler-case (progn (sb-posix:fcntl fd sb-posix:f-getfd) nil)
-    (sb-posix:syscall-error () t)))
-
-(defun %nohup-redirect (home-dir)
-  "In the child: take standard input and outputs away from the terminal."
-  ;; Public Lisp API: the directory is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((out-tty (consutils.terminal:isatty-p 1))
-        (err-tty (consutils.terminal:isatty-p 2)))
-    (when (consutils.terminal:isatty-p 0)
-      (let ((in-fd (sb-posix:open "/dev/null" sb-posix:o-rdonly)))
-        (when (/= in-fd 0)
-          (sb-posix:dup2 in-fd 0)
-          (sb-posix:close in-fd))))
-    (cond
-      ;; Standard error with nowhere else to go needs the file too.
-      ((or out-tty (and err-tty (%fd-closed-p 1)))
-       (let ((out-fd (nohup.api:open-nohup-out out-tty home-dir)))
-         (when (minusp out-fd)
-           (sb-ext:exit :code 125 :abort t))
-         (when err-tty
-           (sb-posix:dup2 out-fd 2))))
-      (err-tty (sb-posix:dup2 1 2)))))
+      (let ((consutils.common:*program-name* "nice"))
+        (multiple-value-bind (status code)
+            (nice.api:spawn-nice cmd-list :adjustment adj :wait t)
+          (or status code))))))
 
 (defun nohup (command &optional home-dir)
-  "Run COMMAND in a forked child immune to SIGHUP, redirecting TTY stdout/stderr
-to nohup.out and TTY stdin from /dev/null. Returns the child exit status."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  "Spawn COMMAND in a child immune to SIGHUP, redirecting TTY stdout/stderr
+to nohup.out (or HOME-DIR/nohup.out) and TTY stdin from /dev/null. Returns the
+child exit status."
   (let ((cmd-list (%ensure-list command)))
     (unless cmd-list
       (error "nohup: missing operand"))
-    (%fork-and-wait
-     (lambda ()
-       (%nohup-redirect home-dir)
-       ;; EXEC-COMMAND ignores SIGHUP.
-       (sb-ext:exit :code (nohup.api:exec-command cmd-list) :abort t)))))
+    (let ((consutils.common:*program-name* "nohup"))
+      (multiple-value-bind (status code)
+          (nohup.api:spawn-nohup cmd-list :home-dir home-dir :wait t)
+        (or status code)))))
 
 (defun nproc (&key all (ignore 0) (environment #'sb-ext:posix-getenv) stream)
   "Return the number of installed (when ALL) or available processing units,
@@ -1139,13 +952,17 @@ child process."
     (let ((cmd-list (%ensure-list command)))
       (unless cmd-list
         (error "runcon: no command specified"))
-      (%fork-and-wait
-       (lambda ()
-         (setf runcon.api:*exit-on-error* nil)
-         (runcon.api:apply-selinux-context role type user range
-                                           compute context (first cmd-list))
-         (let ((rc (runcon.api:exec-command cmd-list)))
-           (sb-ext:exit :code rc :abort t)))))))
+      (let ((consutils.common:*program-name* "runcon"))
+        (multiple-value-bind (status code)
+            (runcon.api:spawn-runcon cmd-list
+                                     :role role
+                                     :type type
+                                     :user user
+                                     :range range
+                                     :compute compute
+                                     :context context
+                                     :wait t)
+          (or status code))))))
 
 (defun seq (last-or-args &key first increment format equal-width
                               (separator (string #\Newline))
@@ -1187,7 +1004,7 @@ LAST-OR-ARGS may be LAST (number or string) or a list (FIRST LAST) or
                 (or (string-equal last-str "inf")
                     (seq.api:all-digits-p last-str))
                 (= (length separator) 1)
-                (< (char-code (char separator 0)) 256))
+                (< (char-code (char separator 0)) 128))
            (seq.api:seq-fast first-str last-str 1
                              (char-code (char separator 0))))
           (t
@@ -1223,7 +1040,7 @@ like \"0.5s\", \"2m\", \"1h\"). Returns T."
   (let ((info (stat.api:query-statfs file)))
     (and info
          (not (stat.api:print-formatted
-               format t escapes-p delim -1 file info dereference)))))
+               format t escapes-p delim file info dereference)))))
 
 (defun %stat-one-file (file formats mask escapes-p delim dereference cached)
   "Print the status of FILE; return true on success.
@@ -1231,17 +1048,15 @@ like \"0.5s\", \"2m\", \"1h\"). Returns T."
 FORMATS is a cons of the format for most files and the one for devices."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (info fd)
-      (stat.api:query-statx file dereference (or cached :default) mask)
+  (let ((info (stat.api:query-statx file dereference (or cached :default) mask)))
     (and info
-         (let ((type (logand (stat.api:statx-info-mode info)
-                             stat.api:+s-ifmt+)))
+         (let ((type (stat.api:mode-type (stat.api:statx-info-mode info))))
            (not (stat.api:print-formatted
                  (if (or (= type stat.api:+s-ifblk+)
                          (= type stat.api:+s-ifchr+))
                      (cdr formats)
                      (car formats))
-                 nil escapes-p delim fd file info dereference))))))
+                 nil escapes-p delim file info dereference))))))
 
 (defun stat (files &key dereference file-system format printf terse cached
                         (stream *standard-output*))
@@ -1290,25 +1105,8 @@ STREAM. Supports -L DEREFERENCE, -f FILE-SYSTEM, -c FORMAT, --printf PRINTF,
                stream value))
       mode)))
 
-(defun %stdbuf-exec (modes lib-path cmd-list)
-  "In the child: ask for MODES through LIB-PATH, then execute CMD-LIST."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((consutils.common:*program-name* "stdbuf"))
-    (when (or (nth-value 1 (apply #'stdbuf.api:set-libstdbuf-options modes))
-              (stdbuf.api:set-ld-preload lib-path))
-      (sb-ext:exit :code consutils.common:+exit-canceled+ :abort t))
-    (let ((errno (stdbuf.api:exec-command cmd-list)))
-      (consutils.common:diag-errno errno "failed to run command ~a"
-                                   (consutils.common:quote-arg
-                                    (first cmd-list)))
-      (sb-ext:exit :code (if (= errno sb-posix:enoent)
-                             consutils.common:+exit-enoent+
-                             consutils.common:+exit-cannot-invoke+)
-                   :abort t))))
-
 (defun stdbuf (command &key input output error program-path)
-  "Run COMMAND in a forked child with modified stdio buffering for
+  "Run COMMAND cleanly in a child process with modified stdio buffering for
 stdin/stdout/stderr (`\"0\"', `\"L\"', or integer/size string). Returns the
 child exit status."
   ;; Public Lisp API: arguments are whatever the caller passes.
@@ -1325,9 +1123,15 @@ child exit status."
       (error "stdbuf: you must specify a buffering mode option"))
     (unless lib-path
       (error "stdbuf: failed to find libstdbuf.so"))
-    (%fork-and-wait
-     (lambda ()
-       (%stdbuf-exec modes lib-path cmd-list)))))
+    (let ((consutils.common:*program-name* "stdbuf"))
+      (multiple-value-bind (status code)
+          (stdbuf.api:spawn-stdbuf cmd-list
+                                   :input (first modes)
+                                   :output (second modes)
+                                   :error (third modes)
+                                   :lib-path lib-path
+                                   :wait t)
+        (or status code)))))
 
 (defun %stty-check (errno device)
   "Signal an error about DEVICE if ERRNO is one."
@@ -1557,12 +1361,14 @@ Returns the child or timeout exit status."
       (error "timeout: invalid kill-after ~s" kill-after))
     (unless cmd-list
       (error "timeout: missing command"))
-    (%fork-and-wait
-     (lambda ()
-       (sb-ext:exit :code (timeout.api:run-timeout dur ka sig foreground
-                                                   preserve-status verbose
-                                                   cmd-list)
-                    :abort t)))))
+    (let ((consutils.common:*program-name* "timeout"))
+      (values
+       (timeout.api:spawn-timeout dur cmd-list
+                                  :kill-after ka
+                                  :signal sig
+                                  :foreground foreground
+                                  :preserve-status preserve-status
+                                  :verbose verbose)))))
 
 (defun true (&rest args)
   "Do nothing, successfully; always returns T."

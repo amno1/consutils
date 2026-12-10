@@ -1,0 +1,48 @@
+basenc CLI all-encodings, 3 sets x 3 runs: median of per-set best (MB/s)
+(MB/s = 10^6 bytes/s of input for encode, of decoded output for decode)
+gnu:     /usr/bin/basenc (basenc (GNU coreutils) 9.12)
+generic: /home/arthur/repos/cl/consutils/basenc/tests/bench/basenc-generic (BASENC_NO_SIMD=1)
+avx512:  /home/arthur/repos/cl/consutils/bin/basenc
+lisp:    /home/arthur/repos/sbcl-512/run-sbcl.sh
+
+case                         gnu       generic   avx512    a512/gnu  a512/gen  spread%
+base64    enc 64MiB -w 76       2077.0    1728.7    8157.0     3.93x     4.72x    32.8
+base64    enc 64MiB -w 0        2579.7    2152.9    8149.3     3.16x     3.79x    25.8
+base64    dec 16MiB w76          685.2     753.0    2699.0     3.94x     3.58x    18.6
+base64    dec 16MiB -w0         1092.6     791.0    3356.8     3.07x     4.24x    58.8
+base64url enc 64MiB -w 76       1544.7    1698.3    8296.2     5.37x     4.88x    13.3
+base64url enc 64MiB -w 0        1847.0    2019.5    8951.3     4.85x     4.43x    16.3
+base64url dec 16MiB w76          430.0     599.7    1382.0     3.21x     2.30x    10.6
+base32    enc 64MiB -w 76       1504.3     777.0    8563.0     5.69x    11.02x    11.0
+base32    enc 64MiB -w 0        1753.8     834.2    9046.9     5.16x    10.84x    16.5
+base32    dec 16MiB w76          646.9     535.8    2521.0     3.90x     4.70x    27.0
+base32    dec 16MiB -w0         1014.8     583.8    2408.1     2.37x     4.12x    28.7
+base32hex enc 64MiB -w 76        884.3     751.1    7862.0     8.89x    10.47x    11.5
+base32hex dec 16MiB w76          187.3     532.9    2561.4    13.67x     4.81x     8.6
+base16    enc 64MiB -w 76       1137.2    1550.4    5763.3     5.07x     3.72x    20.6
+base16    enc 64MiB -w 0        1390.1    1894.3    7093.3     5.10x     3.74x    32.3
+base16    dec 16MiB w76          911.3     768.8    2823.6     3.10x     3.67x    18.0
+base16    dec 16MiB -w0         1037.7     802.6    2542.4     2.45x     3.17x    14.9
+base2msbf enc 16MiB -w 76        391.0     859.1    1442.6     3.69x     1.68x     9.6
+base2msbf enc 16MiB -w 0         549.9    1403.6    2404.7     4.37x     1.71x     8.3
+base2msbf dec  8MiB w76          147.1     459.2     689.4     4.69x     1.50x    26.3
+base2msbf dec  8MiB -w0          150.1     625.5    1273.9     8.48x     2.04x     9.5
+base2lsbf enc 16MiB -w 0         465.5    1322.8    1887.2     4.05x     1.43x    35.9
+base2lsbf dec  8MiB w76          134.9     413.9     648.6     4.81x     1.57x    25.4
+z85       enc 64MiB -w 76        386.0     828.9    3215.7     8.33x     3.88x    38.2
+z85       enc 64MiB -w 0         401.5     916.3    4288.9    10.68x     4.68x    13.6
+z85       dec 16MiB w76          679.5     934.9    2292.3     3.37x     2.45x    26.4
+z85       dec 16MiB -w0          803.5     879.3    2739.6     3.41x     3.12x    10.6
+base58    enc 64KiB -w 0           8.4       3.2       6.3     0.74x     1.98x    43.0
+base58    dec 64KiB w76           17.8       4.4       7.8     0.44x     1.78x    21.4
+
+a512/gnu = avx512 / gnu; a512/gen = avx512 / generic (above 1: faster).
+spread%  = largest difference between 3 set bests relative to median (noisiest column).
+
+--------------------------------------------------------------------------------------
+BENCHMARK LIMITS (read before citing any ratio):
+  * CPU: AMD Ryzen AI 9 365 w/ Radeon 880M
+  * Measurement: full cold CLI subprocess wall time (includes ~6-10 ms SBCL startup
+    vs ~0.4 ms for GNU basenc, which compresses ratios on fast <20 ms runs like base58 64KiB).
+  * Cache: warm OS page cache, output redirected to /dev/null; every case checks exact md5sum parity.
+--------------------------------------------------------------------------------------

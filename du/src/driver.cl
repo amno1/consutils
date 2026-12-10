@@ -32,7 +32,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (du-config-apparent-size config)
       (if (stat-info-usable-size-p st) (max 0 (stat-info-size st)) 0)
-      (the s64 (* (max 0 (stat-info-blocks st)) 512))))
+      (* (max 0 (stat-info-blocks st)) 512)))
 
 (defun %entry-time (config st)
   (declare (type du-config config)
@@ -77,12 +77,22 @@
     (root-dev 0 :type u64)
     (tot-dui (make-duinfo))
     (scratch (make-duinfo))               ; the sums of a file being printed
+    (root-entries (make-duinfo))          ; scratch for depth-0 entry sums
+    (root-subdirs (make-duinfo))          ; scratch for depth-0 subdir sums
+    (stat-buf (make-stat-info))           ; reused across stat-entry calls
+    (exclude-buf nil :type (or null (simple-array (unsigned-byte 8) (*))))
+    (decimal-cache (list nil) :type list)
     (quote-style nil)
     (frames nil :type list)               ; innermost first
     (path "" :type string)                ; that of the innermost frame
     (line-buffered nil :type boolean)
     (out-fd 1 :type (signed-byte 32))
     (ok t :type boolean)))
+
+(declaim (inline %child-path))
+(defun %child-path (state name path)
+  "Return PATH if already joined, else join (WALK-STATE-PATH STATE) and NAME."
+  (or path (%join-child (walk-state-path state) name)))
 
 (defun %flush (state)
   "Write what is buffered for the output of STATE."
@@ -117,7 +127,8 @@
                                    (duinfo-inodes dui)
                                    (duinfo-size dui))
                                (du-config-human-opts config)
-                               (du-config-block-size config)))
+                               (du-config-block-size config)
+                               (walk-state-decimal-cache state)))
     (out-byte 9)
     (when (du-config-show-time config)
       (out-name (%format-local-time (du-config-time-format config)
@@ -130,11 +141,10 @@
               (>= (length *out*) +out-limit+))
       (%flush state))))
 
-(defun %maybe-print (state dui path level is-dir-p)
-  "Print the line for PATH if its LEVEL and size ask for one."
+(defun %should-print-p (state dui level is-dir-p)
+  "Return true if DUI at LEVEL (IS-DIR-P true for directories) should print."
   (declare (type walk-state state)
            (type duinfo dui)
-           (type string path)
            (type fixnum level))
   ;; Sizes can exceed a word: generic comparisons are intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -147,10 +157,18 @@
                        (duinfo-inodes dui)
                        (duinfo-size dui)))
             (threshold (du-config-threshold config)))
-        (when (if (< threshold 0)
-                  (<= value (- threshold))
-                  (>= value threshold))
-          (%emit-line state dui path (walk-state-quote-style state)))))))
+        (if (< threshold 0)
+            (<= value (- threshold))
+            (>= value threshold))))))
+
+(defun %maybe-print (state dui path level is-dir-p)
+  "Print the line for PATH if its LEVEL and size ask for one."
+  (declare (type walk-state state)
+           (type duinfo dui)
+           (type string path)
+           (type fixnum level))
+  (when (%should-print-p state dui level is-dir-p)
+    (%emit-line state dui path (walk-state-quote-style state))))
 
 
 ;;; Inodes and cycles
@@ -222,12 +240,13 @@
                     The following directory is part of the cycle:~%  ~a~%"
          (quoteaf-arg path)))
 
-(defun %cycle-p (state st path level)
-  "Return true if the directory PATH is one of its own ancestors, warning
+(defun %cycle-p (state st name path level)
+  "Return true if the directory NAME/PATH is one of its own ancestors, warning
 where following no links should have made that impossible."
   (declare (type walk-state state)
            (type stat-info st)
-           (type string path)
+           (type string name)
+           (type (or null string) path)
            (type fixnum level))
   ;; Inode keys are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -238,7 +257,7 @@ where following no links should have made that impossible."
                        (and (eq mode :comfollow) (plusp level)))
                    (not (%mount-in-cycle-p
                          state (cons (stat-info-dev st) (stat-info-ino st)))))
-          (%emit-cycle-warning state path)))
+          (%emit-cycle-warning state (%child-path state name path))))
       t)))
 
 
@@ -268,16 +287,20 @@ where following no links should have made that impossible."
 
 (defun %stat-or-report (state name path deref-p)
   "Return the status of NAME in the directory being walked, or diagnose it as
-PATH and return NIL."
-  (declare (type walk-state state))
+NAME/PATH and return NIL."
+  (declare (type walk-state state)
+           (type string name)
+           (type (or null string) path))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (st err kind)
-      (stat-entry name deref-p (%current-fd state))
+      (stat-entry name deref-p (%current-fd state) (walk-state-stat-buf state))
     (case kind
       ;; GNU gives no reason for a link that leads nowhere.
-      (:dangling (%fail state nil "cannot access ~a" (quoteaf-arg path)))
-      (:error (%fail state err "cannot access ~a" (quoteaf-arg path))))
+      (:dangling (%fail state nil "cannot access ~a"
+                        (quoteaf-arg (%child-path state name path))))
+      (:error (%fail state err "cannot access ~a"
+                     (quoteaf-arg (%child-path state name path)))))
     st))
 
 (defun %other-filesystem-p (state st level)
@@ -318,7 +341,7 @@ its parent, ENTRIES and SUBDIRS."
   (let ((separate (du-config-separate-dirs (walk-state-config state)))
         (self (frame-self frame))
         (inside (frame-inside frame))
-        (printed (make-duinfo)))
+        (printed (duinfo-reset (walk-state-scratch state))))
     (duinfo-add (duinfo-add printed self) inside)
     (unless separate
       (duinfo-add printed (frame-below frame))
@@ -407,28 +430,41 @@ walked later; if it cannot be read it is finished at once."
                 (subseq path 0 (frame-path-length parent)))
           (%finish-directory state frame path (frame-inside parent)
                              (frame-below parent)))
-        (%finish-directory state frame path (make-duinfo) (make-duinfo)))))
+        (%finish-directory state frame path
+                           (duinfo-reset (walk-state-root-entries state))
+                           (duinfo-reset (walk-state-root-subdirs state))))))
 
 (defun %visit (state name path level entries subdirs)
-  "Count NAME, of path PATH and at depth LEVEL, adding to the sums of its
-parent, ENTRIES and SUBDIRS."
+  "Count NAME, of optional path PATH and at depth LEVEL, adding to the sums of
+its parent, ENTRIES and SUBDIRS."
   (declare (type walk-state state)
-           (type string name path)
+           (type string name)
+           (type (or null string) path)
            (type fixnum level)
            (type duinfo entries)
            (type duinfo subdirs))
-  (unless (%excluded-p (walk-state-excludes state) path)
-    (let ((st (%stat-or-report state name path
-                               (%follows-links-p state level))))
-      (when (and st
-                 (not (%other-filesystem-p state st level))
-                 (not (%counted-before-p state st))
-                 (not (%cycle-p state st path level)))
-        (if (stat-info-is-dir-p st)
-            (%start-directory state st name path level entries subdirs)
-            (let ((self (%own-sums state st (walk-state-scratch state))))
-              (duinfo-add entries self)
-              (%maybe-print state self path level nil)))))))
+  (let ((excludes (walk-state-excludes state)))
+    (when excludes
+      (setf path (%child-path state name path))
+      (multiple-value-bind (excluded-p new-buf)
+          (%excluded-p excludes path (walk-state-exclude-buf state))
+        (setf (walk-state-exclude-buf state) new-buf)
+        (when excluded-p
+          (return-from %visit nil)))))
+  (let ((st (%stat-or-report state name path
+                             (%follows-links-p state level))))
+    (when (and st
+               (not (%other-filesystem-p state st level))
+               (not (%cycle-p state st name path level))
+               (not (%counted-before-p state st)))
+      (if (stat-info-is-dir-p st)
+          (%start-directory state st name (%child-path state name path)
+                            level entries subdirs)
+          (let ((self (%own-sums state st (walk-state-scratch state))))
+            (duinfo-add entries self)
+            (when (%should-print-p state self level nil)
+              (%emit-line state self (%child-path state name path)
+                          (walk-state-quote-style state))))))))
 
 (defun %walk-next (state)
   "Take one step in the innermost directory being walked."
@@ -438,7 +474,7 @@ parent, ENTRIES and SUBDIRS."
     ;; A directory below may have lost the way back here.
     (if (and (frame-names frame) (>= (dirlink-fd link) 0))
         (let ((name (pop (frame-names frame))))
-          (%visit state name (%join-child (walk-state-path state) name)
+          (%visit state name nil
                   (1+ (frame-level frame))
                   (frame-inside frame) (frame-below frame)))
         (%end-directory state))))
@@ -449,7 +485,9 @@ parent, ENTRIES and SUBDIRS."
            (type string name))
   (unwind-protect
        (progn
-         (%visit state name name 0 (make-duinfo) (make-duinfo))
+         (%visit state name name 0
+                 (duinfo-reset (walk-state-root-entries state))
+                 (duinfo-reset (walk-state-root-subdirs state)))
          (loop while (walk-state-frames state)
                do (%walk-next state)))
     (dolist (frame (walk-state-frames state))
@@ -492,6 +530,21 @@ FILES-FROM is what --files0-from named, or NIL."
                       "cannot open ~a for reading" (quoteaf-arg name))
           (maybe-exit 1)))))
 
+(defun %flush-pending (state name pending index)
+  "Walk the NUL-terminated bytes buffered in PENDING and return updated INDEX."
+  (declare (type walk-state state)
+           (type string name)
+           (type (and (vector (unsigned-byte 8)) (not simple-array)) pending)
+           (type fixnum index))
+  ;; Underlying storage of adjustable vector.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((len (length pending))
+        (octets (the (simple-array (unsigned-byte 8) (*))
+                     (sb-kernel:%array-data pending))))
+    (setf (fill-pointer pending) 0)
+    (%walk-argument state name (system-string octets len) (incf index))
+    index))
+
 (defun %walk-chunk (state name chunk end pending index)
   "Walk the names ended in the first END bytes of CHUNK; PENDING holds the
 start of one.  Returns INDEX plus the number of names."
@@ -505,12 +558,7 @@ start of one.  Returns INDEX plus the number of names."
   (loop for i fixnum from 0 below end
         for byte = (aref chunk i)
         do (if (zerop byte)
-               (let ((octets (coerce pending
-                                     '(simple-array (unsigned-byte 8) (*)))))
-                 (setf (fill-pointer pending) 0)
-                 (%walk-argument state name
-                                 (system-string octets (length octets))
-                                 (incf index)))
+               (setf index (%flush-pending state name pending index))
                (vector-push-extend byte pending)))
   index)
 
@@ -537,10 +585,7 @@ start of one.  Returns INDEX plus the number of names."
                (return-from %walk-names-from)))))
     ;; The last name need not be ended.
     (when (plusp (length pending))
-      (%walk-chunk state name
-                   (make-array 1 :element-type '(unsigned-byte 8)
-                                 :initial-element 0)
-                   1 pending index))))
+      (%flush-pending state name pending index))))
 
 (defun %walk-files0 (state name)
   "Walk the names that the file NAME, or standard input if \"-\", lists."
@@ -551,7 +596,7 @@ start of one.  Returns INDEX plus the number of names."
   (let ((fd (%open-files0 name)))
     (when fd
       (unwind-protect (%walk-names-from state name fd)
-        (unless (zerop fd)
+        (unless (string= name "-")
           (sb-posix:close fd))))))
 
 (defun %terminal-quoting-style (config out-fd)
@@ -595,6 +640,7 @@ start of one.  Returns INDEX plus the number of names."
               for index of-type fixnum from 1
               do (%walk-argument state nil name index)))
     (when (du-config-total config)
+      ;; GNU du intentionally prints "total" unquoted regardless of quoting style.
       (%emit-line state (walk-state-tot-dui state) "total" nil))
     (%flush state)
     (if (walk-state-ok state) 0 1)))

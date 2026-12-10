@@ -33,9 +33,9 @@
                      (ecase action
                        (:help (print-help s))
                        (:version (print-version s)))))
-             (werr (write-all out-fd text)))
+             (werr (write-all out-fd (system-octets text))))
         (when werr
-          (diag "write error: ~a" (strerror werr)))))
+          (diag-errno werr "write error"))))
     +exit-failure+))
 
 ;;; driver.cl ends here

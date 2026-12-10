@@ -22,11 +22,9 @@
 
 (in-package :readlink)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defstruct (readlink-config (:copier nil))
-  ;; NIL, :all-but-last, :existing, :missing
-  (canonicalize nil)
+  (action :run :type (member :run :help :version))
+  (canonicalize nil :type (or null canonicalize-mode))
   (no-newline nil :type boolean)
   (verbose nil :type boolean)
   (zero nil :type boolean)
@@ -91,16 +89,17 @@ Print value of a symbolic link or canonical file name
                                 :short "efmnqsvz"
                                 :prefix *invocation-name*
                                 :diag-long-arg-p t)
-             (#\f (setf (readlink-config-canonicalize config) :all-but-last))
-             (#\e (setf (readlink-config-canonicalize config) :existing))
-             (#\m (setf (readlink-config-canonicalize config) :missing))
+             (#\f (setf (readlink-config-canonicalize config) +can-all-but-last+))
+             (#\e (setf (readlink-config-canonicalize config) +can-existing+))
+             (#\m (setf (readlink-config-canonicalize config) +can-missing+))
              (#\n (setf (readlink-config-no-newline config) t))
              ((#\q #\s) (setf (readlink-config-verbose config) nil))
              (#\v (setf (readlink-config-verbose config) t))
              (#\z (setf (readlink-config-zero config) t))
-             (:help (print-help) (finish-output) (sb-ext:exit :code 0 :abort t))
-             (:version (print-version) (finish-output)
-                       (sb-ext:exit :code 0 :abort t)))))
+             (:help (setf (readlink-config-action config) :help)
+                    (return-from parse-cli-args config))
+             (:version (setf (readlink-config-action config) :version)
+                       (return-from parse-cli-args config)))))
     (when (null operands)
       (program-usage-failure "missing operand"))
 

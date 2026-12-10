@@ -24,23 +24,67 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(declaim (inline %getpwuid-r))
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:define-alien-routine ("getpwuid_r" %getpwuid-r) sb-alien:int
+    (uid sb-alien:unsigned-int)
+    (pwd sb-sys:system-area-pointer)
+    (buf sb-sys:system-area-pointer)
+    (buflen sb-alien:unsigned-long)
+    (result sb-sys:system-area-pointer)))
+
 ;;; Public API
 
 (defun effective-uid ()
   "Return the current effective user id as an unsigned integer."
   (%geteuid))
 
+(defun %call-getpwuid-r (uid pwd-sap buf-sap buflen result-sap)
+  "Invoke getpwuid_r and return (VALUES NAME ERRNO DONE)."
+  (declare (type (unsigned-byte 32) uid)
+           (type sb-sys:system-area-pointer pwd-sap buf-sap result-sap)
+           (type fixnum buflen))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((rc (%getpwuid-r uid pwd-sap buf-sap buflen result-sap)))
+    (cond ((/= rc 0) (values nil rc nil))
+          ((zerop (sb-sys:sap-int (sb-sys:sap-ref-sap result-sap 0)))
+           (values nil 0 t))
+          (t
+           ;; pw_name is the first member of struct passwd.
+           (let ((name-sap (sb-sys:sap-ref-sap pwd-sap 0)))
+             (if (zerop (sb-sys:sap-int name-sap))
+                 (values nil 0 t)
+                 (values (sb-alien:cast
+                          (sb-alien:sap-alien name-sap (* sb-alien:char))
+                          sb-alien:c-string)
+                         0 t)))))))
+
 (defun user-name-by-uid (uid)
   "Return (VALUES NAME ERRNO). NAME is NIL when the uid has no passwd entry;
    ERRNO is the errno value at failure time (0 on success or \"not found\")."
   (declare (type (unsigned-byte 32) uid))
-  ;; pw_name is the first member of struct passwd.
-  (clear-errno)
-  (let ((passwd (%getpwuid uid)))
-    (if (sb-alien:null-alien passwd)
-        ;; No entry (errno 0) or an error.
-        (values nil (errno))
-        (values (sb-alien:deref passwd) 0))))
+  ;; Alien struct passwd/buffer pointers and boxed errno integers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:with-alien ((pwd (array (sb-alien:unsigned 64) 8))
+                        (buf (array (sb-alien:unsigned 8) 1024))
+                        (result (array (sb-alien:unsigned 64) 1)))
+    (let ((pwd-sap (sb-alien:alien-sap pwd))
+          (result-sap (sb-alien:alien-sap result)))
+      (multiple-value-bind (name err done)
+          (%call-getpwuid-r uid pwd-sap (sb-alien:alien-sap buf) 1024
+                            result-sap)
+        (when (or done (/= err sb-posix:erange))
+          (return-from user-name-by-uid (values name err))))
+      (loop for size of-type fixnum = 2048 then (* size 2)
+            while (<= size (* 1024 1024))
+            do (let ((heap (make-array size :element-type '(unsigned-byte 8))))
+                 (multiple-value-bind (name err done)
+                     (sb-sys:with-pinned-objects (heap)
+                       (%call-getpwuid-r uid pwd-sap (sb-sys:vector-sap heap)
+                                         size result-sap))
+                   (when (or done (/= err sb-posix:erange))
+                     (return-from user-name-by-uid (values name err)))))
+            finally (return (values nil sb-posix:erange))))))
 
 (defun current-user-name ()
   "Return (VALUES NAME ERRNO UID) for the current effective user.

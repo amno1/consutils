@@ -36,24 +36,24 @@
         (diag-errno err "cannot read file system information for ~a"
                     (quoteaf-arg filename))
         (return-from %do-statfs nil))
-      (not (print-formatted fmt t escapes-p delim -1 filename
+      (not (print-formatted fmt t escapes-p delim filename
                             info follow-links-p)))))
 
 (defun %do-stat (filename fmt fmt2 mask escapes-p delim follow-links-p
                  cached-mode)
   (with-cstrings (filename)
-    (multiple-value-bind (info fd err)
+    (multiple-value-bind (info err)
         (query-statx filename follow-links-p cached-mode mask)
       (unless info
         (if (string= filename "-")
             (diag-errno err "cannot stat standard input")
             (diag-errno err "cannot statx ~a" (quoteaf-arg filename)))
         (return-from %do-stat nil))
-      (let* ((fmode (logand (statx-info-mode info) +s-ifmt+))
+      (let* ((fmode (mode-type (statx-info-mode info)))
              (use-fmt (if (or (= fmode +s-ifblk+) (= fmode +s-ifchr+))
                           fmt2
                           fmt)))
-        (not (print-formatted use-fmt nil escapes-p delim fd
+        (not (print-formatted use-fmt nil escapes-p delim
                               filename info follow-links-p))))))
 
 (defun run (config)
@@ -65,9 +65,12 @@
          (fmt-opt (stat-config-format-str config))
          (escapes-p (stat-config-interpret-escapes-p config))
          (delim (stat-config-trailing-delim config))
-         (fmt (or fmt-opt (default-format fs-p terse-p nil)))
-         (fmt2 (or fmt-opt (default-format fs-p terse-p t)))
-         (mask (format-to-mask fmt))
+         (selinux-p (and (null fmt-opt) (not fs-p) (selinux-enabled-p)))
+         (fmt (or fmt-opt (default-format fs-p terse-p nil selinux-p)))
+         (fmt2 (if (or fs-p terse-p fmt-opt)
+                   fmt
+                   (default-format nil nil t selinux-p)))
+         (mask (if fs-p 0 (format-to-mask fmt)))
          (ok t))
     (with-run-caches
       (dolist (file (stat-config-files config))

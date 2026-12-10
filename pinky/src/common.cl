@@ -22,9 +22,6 @@
 
 (in-package :pinky.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
-
 (defstruct (pinky-config (:copier nil))
   (action :run :type (member :run :help :version))
   (short-format-p t :type boolean)

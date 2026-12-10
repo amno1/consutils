@@ -1,7 +1,6 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require :sb-posix)
-  (require :sb-simd)
-  (require :sb-gmp))
+  (require :sb-simd))
 
 ;; Same scheme as wordcount.asd: the SIMD kernels are chosen when the
 ;; system is built.  :AVX512VBMI is the instruction set the base64
@@ -10,9 +9,13 @@
 ;; builds the portable version.
 #+sbcl
 (unless (uiop:getenv "BASENC_NO_SIMD")
-  (when (and (member :avx512 (symbol-value 'sb-impl:+internal-features+))
-             (funcall (intern "AVX512VBMI-SUPPORTED-P" "SB-SIMD-INTERNALS")))
-    (pushnew :avx512vbmi *features*)))
+  (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+    (when (funcall (intern "AVX512VBMI-SUPPORTED-P" "SB-SIMD-INTERNALS"))
+      (pushnew :avx512vbmi *features*))
+    (when (funcall (intern "AVX512DQ-SUPPORTED-P" "SB-SIMD-INTERNALS"))
+      (pushnew :avx512dq *features*))
+    (when (funcall (intern "AVX512IFMA-SUPPORTED-P" "SB-SIMD-INTERNALS"))
+      (pushnew :avx512ifma *features*))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (unless (find-package :basenc.system)
@@ -37,21 +40,31 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "sb-simd" "sb-gmp" "consutils-common"
+  :depends-on ("sb-posix" "sb-simd" "consutils-common"
                "consutils-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
                              (src "common")
-                             (src "base58")
                              (:module "kernels"
                               :serial t
                               :components ((src "common")
                                            (src "base64-encode")
+                                           (src "base32-encode")
                                            (src "wrap")
                                            (src "base64-lines")
                                            (src "base64-decode")
-                                           (src "base2-encode")))
+                                           (src "base32-decode")
+                                           (src "base16-encode")
+                                           (src "base16-decode")
+                                           (src "base2-encode")
+                                           (src "base2-decode")
+                                           (src "z85-encode")
+                                           (src "z85-decode")))
+                             (src "mpn")
+                             (src "mpn-ntt")
+                             (src "mpn-div")
+                             (src "base58")
                              (src "dispatch")
                              (src "decode")
                              (src "api")

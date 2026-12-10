@@ -19,7 +19,6 @@
 (defpackage #:printf.api
   (:use #:cl)
   (:import-from #:character-classes
-   #:ascii-char-p
    #:decimal-digit-char-p
    #:hex-digit-char-p
    #:octal-digit-char-p
@@ -29,30 +28,26 @@
   (:import-from #:consutils.common
    #:out-quoted
    #:c-escape-byte
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
    #:strerror
    #:utf8-locale-p
    #:system-octets
    #:cached-decimal-point
    #:group-digits
-   #:%setlocale
    #:name-external-format
    #:out-repeat
    #:diag-errno
    #:+int-max+
    #:+long-max+
    #:+ulong-max+
+   #:+exit-failure+
    #:quote-arg
-   #:*program-name*
    #:diag
    #:*out-stream*
    #:*out*
    #:out-byte
    #:out-octets
    #:out-string
+   #:string-bytes
    #:flush-output-buffer
    #:octets)
   (:export

@@ -21,25 +21,25 @@
   (:use #:cl #:expr.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
+   #:*program-name*
+   #:*out*
+   #:%setlocale
+   #:+lc-all+
    #:define-main
+   #:diag-errno
+   #:flush-output-buffer
+   #:out-byte
+   #:out-octets
    #:print-version-info
-   #:usage-fail
-   #:write-all
    #:system-octets
+   #:usage-fail
    #:with-help-and-version)
   (:import-from #:expr.api
    #:cstr
-   #:cstring
-   #:with-cstrings
-   #:%setlocale
-   #:*invocation-name*
-   #:*program-name*
    #:+exit-failure+
    #:+exit-false+
-   #:+exit-invalid+
-   #:+lc-all+
-   #:diag
-   #:diag-errno)
+   #:+exit-invalid+)
   (:export
    #:expr-value
    #:make-int-value

@@ -21,21 +21,25 @@
   (:use #:cl #:id.api)
   (:import-from #:consutils.common
    #:*help-header*
+   #:*invocation-name*
    #:define-main
    #:with-cli-args
    #:quote-arg
+   #:diag
    #:diag-errno
+   #:errno
+   #:clear-errno
+   #:sap-byte-string
+   #:integer-octets
+   #:out-name
+   #:out-octets
    #:lookup-pwuid
    #:*out*
    #:print-version-info)
-  (:import-from #:id.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:strerror)
+  (:import-from #:consutils.selinux
+   #:selinux-enabled-p
+   #:selinux-function
+   #:free-context)
   (:export
    #:user-name
    #:group-name

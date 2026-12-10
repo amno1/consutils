@@ -22,19 +22,16 @@
 
 (in-package :nproc)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun run (config &key (out-fd 1))
   "Print the number of processing units; returns the exit status."
-  ;; The count is any unsigned long.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (num-processors (nproc-config-mode config)))
-         (ignore (nproc-config-ignore config)))
-    (setf (fill-pointer *out*) 0)
+         (ignore (nproc-config-ignore config))
+         (*out* (make-array 64 :element-type '(unsigned-byte 8)
+                               :fill-pointer 0 :adjustable t)))
     (out-octets (integer-octets (if (< ignore n) (- n ignore) 1)))
-    (out-byte 10)
+    (out-byte #.(char-code #\Newline))
     (let ((e (flush-output-buffer out-fd)))
-      (cond (e (diag-errno e "write error") 1)
+      (cond (e (diag-errno e "write error") +exit-failure+)
             (t 0)))))
 
 ;;; driver.cl ends here

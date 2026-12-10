@@ -29,6 +29,8 @@
    #:with-cstrings
    #:strerror
    #:quote-arg
+   #:spawn-process
+   #:+spawn-reset-signals+
    #:exec-command
    #:split-string
    #:%setgroups
@@ -37,7 +39,6 @@
    #:*program-name*
    #:diag
    #:diag-errno
-   #:lookup-pwuid
    #:lookup-pwnam
    #:lookup-grnam
    #:user-groups
@@ -53,6 +54,8 @@
    #:parse-additional-groups
    #:user-groups
    #:apply-setgroups
-   #:exec-command))
+   #:exec-command
+   #:find-chroot-program
+   #:spawn-chroot))
 
 ;;; packages-api.cl ends here

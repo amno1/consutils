@@ -19,6 +19,9 @@
 (defpackage #:yes.api
   (:use #:cl)
   (:import-from #:consutils.common
+   #:fd-mode
+   #:mode-type-p
+   #:+s-ififo+
    #:cstring
    #:errno
    #:cstr

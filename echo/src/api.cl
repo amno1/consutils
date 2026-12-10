@@ -27,7 +27,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline %read-hex-byte %read-octal-byte %emit-escape))
+(declaim (inline %read-hex-byte %read-octal-byte %emit-escape %append-octets))
 
 (defun %read-hex-byte (octets i n)
   "Parse 1 or 2 hex digits at OCTETS[I..N).
@@ -67,6 +67,26 @@ NEXT-I)."
              (incf i))
     (values (ldb (byte 8 0) v) i)))
 
+(defun %append-octets (out octets start end)
+  "Append OCTETS[START..END) to the adjustable byte vector OUT."
+  (declare (type (and (vector (unsigned-byte 8)) (not simple-array)) out)
+           (type (simple-array (unsigned-byte 8) (*)) octets)
+           (type fixnum start end))
+  ;; Resizable storage vector access.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((count (- end start)))
+    (when (plusp count)
+      (let* ((old (length out))
+             (new (+ old count))
+             (cap (array-total-size out)))
+        (when (> new cap)
+          (adjust-array out (max (* 2 cap) new)))
+        (setf (fill-pointer out) new)
+        (sb-kernel:with-array-data ((data out) (base) (limit))
+          (declare (ignore limit))
+          (replace (the (simple-array (unsigned-byte 8) (*)) data)
+                   octets :start1 (+ base old) :start2 start :end2 end))))))
+
 (defun %emit-escape (octets i n out)
   "Interpret one escape sequence at OCTETS[I..N) into OUT.
 Returns (VALUES NEXT-I STOP-P)."
@@ -101,18 +121,26 @@ Returns (VALUES NEXT-I STOP-P)."
 Returns T if a \\c was met, which ends all output."
   (declare (type (simple-array (unsigned-byte 8) (*)) octets)
            (type (and (vector (unsigned-byte 8)) (not simple-array)) out))
+  ;; Specialized sequence scan.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((i 0)
         (n (length octets)))
     (declare (type fixnum i n))
     (loop while (< i n)
-          for b = (aref octets i)
-          do (incf i)
-             (if (and (= b #.(char-code #\\)) (< i n))
-                 (multiple-value-bind (next stop-p)
-                     (%emit-escape octets i n out)
-                   (when stop-p (return-from interpret-escapes t))
-                   (setf i next))
-                 (vector-push-extend b out)))
+          for slash = (position #.(char-code #\\) octets :start i)
+          do (if slash
+                 (progn
+                   (%append-octets out octets i slash)
+                   (setf i (1+ slash))
+                   (if (< i n)
+                       (multiple-value-bind (next stop-p)
+                           (%emit-escape octets i n out)
+                         (when stop-p (return-from interpret-escapes t))
+                         (setf i next))
+                       (vector-push-extend #.(char-code #\\) out)))
+                 (progn
+                   (%append-octets out octets i n)
+                   (return))))
     nil))
 
 ;;; api.cl ends here

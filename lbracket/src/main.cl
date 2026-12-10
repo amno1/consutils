@@ -31,7 +31,7 @@
   (use-byte-output)
   (let ((config (parse-cli-args
                  (rest sb-ext:*posix-argv*)
-                 (if (string= *program-name* "test") :test :lbracket))))
+                 (if (string= (cstr *program-name*) "test") :test :lbracket))))
     (with-help-and-version (test-config-action config)
       (run config))))
 

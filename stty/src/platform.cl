@@ -62,11 +62,9 @@
 #+linux (defconstant +iuclc+    #x200)
 #-linux (defconstant +iuclc+    0)
 (defconstant +ixon+     sb-posix:ixon)
-#+linux (defconstant +ixany+    #x800)
-#-linux (defconstant +ixany+    #x800)
+(defconstant +ixany+    #x800)
 (defconstant +ixoff+    sb-posix:ixoff)
-#+linux (defconstant +imaxbel+  #x2000)
-#-linux (defconstant +imaxbel+  #x2000)
+(defconstant +imaxbel+  #x2000)
 #+linux (defconstant +iutf8+    #x4000)
 #-linux (defconstant +iutf8+    0)
 
@@ -136,9 +134,7 @@
 
 ;;; Control character indices (c_cc) and sane defaults
 
-(defconstant +posix-vdisable+
-  #+linux sb-posix:vdisable
-  #-linux sb-posix:vdisable)
+(defconstant +posix-vdisable+ sb-posix:vdisable)
 
 (defconstant +vintr+    sb-posix:vintr)
 (defconstant +vquit+    sb-posix:vquit)

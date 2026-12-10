@@ -21,29 +21,29 @@
   (:use #:cl #:printenv.api)
   (:import-from #:consutils.common
    #:*help-header*
-   #:system-octets
-   #:listing-quoting-style
-   #:define-main
-   #:byte-string
-   #:usage-fail
    #:*invocation-name*
+   #:*program-name*
+   #:print-version-info
    #:argmatch-message
-   #:quote-arg
+   #:usage-fail
    #:usage-failure
    #:with-cli-args
-   #:print-version-info)
-  (:import-from #:printenv.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*program-name*
    #:+exit-failure+
-   #:+exit-trouble+
-   #:diag
-   #:strerror
+   #:listing-quoting-style
+   #:system-octets
+   #:byte-string
+   #:name-external-format
+   #:sap-byte-string
    #:string-bytes
-   #:to-octets
-   #:write-all)
+   #:*out*
+   #:out-octets
+   #:out-byte
+   #:flush-output-buffer
+   #:diag-errno
+   #:define-main
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+)
   (:export
    #:quote-string
    #:*quoting-styles*
@@ -52,6 +52,10 @@
    #:format-entry
    #:printenv-config
    #:make-printenv-config
+   #:printenv-config-action
+   #:printenv-config-null-terminate
+   #:printenv-config-quoting-style
+   #:printenv-config-variables
    #:parse-cli-args
    #:print-help
    #:print-version

@@ -22,9 +22,8 @@
 
 (in-package :logname)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (define-main ("logname")
+  (%setlocale +lc-all+ "")
   (with-help-and-version (parse-cli-args (rest sb-ext:*posix-argv*))
     (run)))
 

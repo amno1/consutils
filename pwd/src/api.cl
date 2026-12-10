@@ -29,159 +29,222 @@
 
 (in-package :pwd.api)
 
-(declaim (optimize (speed 3) (safety 1)))
+(defconstant +o-path+ #+linux #x200000 #-linux 0)
+(defconstant +dirent-name-offset+ 19)
+
+(sb-alien:define-alien-type %byte-c-string
+  (sb-alien:c-string :external-format :latin-1))
+
+(sb-alien:define-alien-routine ("stat" %c-stat) sb-alien:int
+  (path %byte-c-string)
+  (buf sb-sys:system-area-pointer))
+
+(sb-alien:define-alien-routine ("lstat" %c-lstat) sb-alien:int
+  (path %byte-c-string)
+  (buf sb-sys:system-area-pointer))
+
+(sb-alien:define-alien-routine ("getcwd" %c-getcwd)
+    sb-sys:system-area-pointer
+  (buf sb-sys:system-area-pointer)
+  (size sb-alien:unsigned-long))
+
+(sb-alien:define-alien-routine ("getenv" %c-getenv) %byte-c-string
+  (name %byte-c-string))
+
+(sb-alien:define-alien-routine ("open" %c-open) sb-alien:int
+  (path %byte-c-string)
+  (flags sb-alien:int)
+  (mode sb-alien:unsigned-int))
+
+(sb-alien:define-alien-routine ("opendir" %c-opendir)
+    sb-sys:system-area-pointer
+  (name %byte-c-string))
+
+(sb-alien:define-alien-routine ("chdir" %c-chdir) sb-alien:int
+  (path %byte-c-string))
+
+(sb-alien:define-alien-routine ("fchdir" %c-fchdir) sb-alien:int
+  (fd sb-alien:int))
+
+(defun %decode-system-path (byte-str)
+  "Decode Latin-1 byte-string BYTE-STR into the active name encoding."
+  (if (eq (name-external-format) :latin-1)
+      byte-str
+      (let ((octets (string-bytes byte-str)))
+        (handler-case (system-string octets (length octets))
+          (sb-int:character-decoding-error () byte-str)))))
+
+(defun %null-sap-p (sap)
+  "Return true if SAP is a null pointer."
+  (declare (type sb-sys:system-area-pointer sap))
+  (sb-sys:sap= sap (sb-sys:int-sap 0)))
+
+(defun %stat-dev-ino (path &optional follow-p)
+  "Return (VALUES (DEV . INO) NIL) for PATH, or (VALUES NIL ERRNO) on failure."
+  (sb-alien:with-alien ((buf (array (sb-alien:unsigned 64) 32)))
+    (let ((status (sb-alien:alien-sap buf)))
+      (clear-errno)
+      (if (zerop (if follow-p
+                     (%c-stat path status)
+                     (%c-lstat path status)))
+          (values (cons (st-dev status) (st-ino status)) nil)
+          (values nil (errno))))))
+
+(declaim (inline %same-inode-p))
+(defun %same-inode-p (id1 id2)
+  "Return T iff ID1 and ID2 refer to the same device+inode."
+  (and (= (car id1) (car id2))
+       (= (cdr id1) (cdr id2))))
 
 
-(declaim (inline same-inode-p))
-(defun same-inode-p (st1 st2)
-  "Return T iff ST1 and ST2 refer to the same device+inode."
-  ;; Device and inode numbers are boxed words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (and (= (sb-posix:stat-dev st1) (sb-posix:stat-dev st2))
-       (= (sb-posix:stat-ino st1) (sb-posix:stat-ino st2))))
-
 ;;; Logical validation
+
+(defun %dot-component-p (path after-dot n)
+  "True if PATH starting one past #\. at AFTER-DOT ends the component (\".\" or \"..\")."
+  (or (>= after-dot n)
+      (char= (char path after-dot) #\/)
+      (and (char= (char path after-dot) #\.)
+           (or (>= (1+ after-dot) n)
+               (char= (char path (1+ after-dot)) #\/)))))
 
 (defun valid-logical-path-p (path)
   "Return T iff PATH has no standalone \".\" or \"..\" component.
    Mirrors pwd.c's textual scan (the `strstr(p, \"/.\")' loop)."
   (with-cstrings (path)
-    (let ((pos 0)
-          (n (length path)))
-      (loop
-        (let ((dot-pos (search "/." path :start2 pos)))
-          (unless dot-pos (return t))
-          (let ((next (+ dot-pos 2)))
-            (when (or (>= next n)                              ; "/." at end
-                      (char= (char path next) #\/)             ; "/./"
-                      (and (char= (char path next) #\.)        ; "/.."
-                           (or (>= (1+ next) n)
-                               (char= (char path (1+ next)) #\/))))
-              (return nil)))
-          (setf pos (1+ dot-pos)))))))
+    (let ((n (length path)))
+      (when (and (plusp n)
+                 (char= (char path 0) #\.)
+                 (%dot-component-p path 1 n))
+        (return-from valid-logical-path-p nil))
+      (loop with pos = 0
+            for dot-pos = (search "/." path :start2 pos)
+            while dot-pos
+            when (%dot-component-p path (+ dot-pos 2) n)
+              do (return-from valid-logical-path-p nil)
+            do (setf pos (+ dot-pos 2))
+            finally (return t)))))
 
 (defun logical-getcwd ()
   "Return $PWD if it is an absolute path, free of \".\" / \"..\" components,
    and refers to the same device+inode as \".\". Otherwise NIL. Never chdir's."
-  (let ((pwd (sb-ext:posix-getenv "PWD")))
+  (let ((pwd (%c-getenv "PWD")))
     (when (and pwd
                (plusp (length pwd))
                (char= (char pwd 0) #\/)
                (valid-logical-path-p pwd))
-      (handler-case
-          (let ((st1 (sb-posix:stat pwd))
-                (st2 (sb-posix:stat ".")))
-            (when (same-inode-p st1 st2) pwd))
-        (error () nil)))))
+      (let ((id1 (%stat-dev-ino pwd t))
+            (id2 (%stat-dev-ino "." t)))
+        (when (and id1 id2 (%same-inode-p id1 id2))
+          (%decode-system-path pwd))))))
 
 ;;; Robust walk (fallback when getcwd(2) fails)
 
-;; Open a directory only to come back to it.
-(defconstant +o-path+ #+linux #x200000 #-linux 0)
-
 (defun %parent-path (height)
   "Return the name of the directory HEIGHT levels up: \"..\", \"../..\", ..."
-  (declare (type (integer 1 100000) height))
+  (declare (type (integer 1 *) height))
   (with-output-to-string (out)
     (write-string ".." out)
     (loop repeat (1- height)
           do (write-string "/.." out))))
 
-(defmacro %or-fail ((control &rest args) &body body)
-  "Run BODY; if a system call fails there, signal an error saying CONTROL,
-formatted with ARGS, and the system's reason."
-  `(handler-case (progn ,@body)
-     (sb-posix:syscall-error (e)
-       (error "~a: ~a" (format nil ,control ,@args)
-              (strerror (sb-posix:syscall-errno e))))))
+(defun %syscall-fail (err control &rest args)
+  "Signal a formatted error combining CONTROL/ARGS and strerror(ERR)."
+  (error "~a: ~a" (apply #'format nil control args) (strerror err)))
 
-(defun %matching-name (entry dot-sb use-lstat)
-  "Return the name of ENTRY if it is the directory of status DOT-SB.
+(defun %matching-name (entry dot-id use-lstat)
+  "Return the raw byte-string name of ENTRY if it matches DOT-ID.
 
 USE-LSTAT says that the inode numbers of the entries cannot be trusted, as
 the parent is on another device."
-  ;; SB-POSIX returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((name (cstr (sb-posix:dirent-name entry)))
-        (inode (sb-posix:dirent-ino entry)))
+  (let ((name (sap-byte-string (sb-sys:sap+ entry +dirent-name-offset+)))
+        (inode (sb-sys:sap-ref-64 entry 0)))
     (unless (or (string= name ".") (string= name ".."))
       (if (or use-lstat (zerop inode))
-          (let ((status (handler-case (sb-posix:lstat name)
-                          (sb-posix:syscall-error () nil))))
+          (let ((status (%stat-dev-ino name nil)))
             (and status
-                 (= (sb-posix:stat-ino status) (sb-posix:stat-ino dot-sb))
+                 (= (cdr status) (cdr dot-id))
                  (or (not use-lstat)
-                     (= (sb-posix:stat-dev status)
-                        (sb-posix:stat-dev dot-sb)))
+                     (= (car status) (car dot-id)))
                  name))
-          (and (= inode (sb-posix:stat-ino dot-sb))
+          (and (= inode (cdr dot-id))
                name)))))
 
-(defun %search-directory (dir dot-sb use-lstat)
-  "Return the name in DIR of the directory of status DOT-SB, or NIL."
-  ;; The directory and its entries are alien pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  ;; READDIR signals a failure and returns a null pointer at the end.
-  (loop for entry = (sb-posix:readdir dir)
-        until (sb-alien:null-alien entry)
-        thereis (%matching-name entry dot-sb use-lstat)))
+(defun %search-directory (dir dot-id use-lstat)
+  "Return (VALUES NAME ERRNO) for the entry in DIR matching DOT-ID."
+  (loop
+    (clear-errno)
+    (let ((entry (%readdir dir)))
+      (when (%null-sap-p entry)
+        (let ((err (errno)))
+          (return (values nil (unless (zerop err) err)))))
+      (let ((match (%matching-name entry dot-id use-lstat)))
+        (when match
+          (return (values match nil)))))))
 
-(defun find-dir-entry (dot-sb height)
+(defun find-dir-entry (dot-id height)
   "Find the name of the current directory within its parent, and change to the
-parent. DOT-SB is the status of the current directory; HEIGHT is the level
+parent. DOT-ID is (DEV . INO) of the current directory; HEIGHT is the level
 above where the walk began, for diagnostics.
 
-Returns (VALUES NAME PARENT-STATUS)."
-  ;; SB-POSIX returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((dir (%or-fail ("cannot open directory ~a"
-                        (quote-arg (%parent-path height)))
-               (sb-posix:opendir ".."))))
-    (unwind-protect
-         (progn
-           (%or-fail ("failed to chdir to ~a"
-                      (quote-arg (%parent-path height)))
-             (sb-posix:chdir ".."))
-           (let* ((parent (%or-fail ("failed to stat ~a"
-                                     (quote-arg (%parent-path height)))
-                            (sb-posix:stat ".")))
-                  (name (%or-fail ("reading directory ~a"
-                                   (quote-arg (%parent-path height)))
-                          (%search-directory
-                           dir dot-sb
-                           (/= (sb-posix:stat-dev parent)
-                               (sb-posix:stat-dev dot-sb))))))
-             (unless name
-               (error "couldn't find directory entry in ~a with matching ~
-                       i-node" (quote-arg (%parent-path height))))
-             (values name parent)))
-      (sb-posix:closedir dir))))
+Returns (VALUES NAME PARENT-ID)."
+  (let ((parent-q nil))
+    (flet ((parent-label ()
+             (or parent-q (setf parent-q (quote-arg (%parent-path height))))))
+      (clear-errno)
+      (let ((dir (%c-opendir "..")))
+        (when (%null-sap-p dir)
+          (%syscall-fail (errno) "cannot open directory ~a" (parent-label)))
+        (unwind-protect
+             (progn
+               (clear-errno)
+               (when (minusp (%c-chdir ".."))
+                 (%syscall-fail (errno) "failed to chdir to ~a" (parent-label)))
+               (multiple-value-bind (parent-id err) (%stat-dev-ino "." t)
+                 (unless parent-id
+                   (%syscall-fail err "failed to stat ~a" (parent-label)))
+                 (multiple-value-bind (name search-err)
+                     (%search-directory dir dot-id
+                                        (/= (car parent-id) (car dot-id)))
+                   (when search-err
+                     (%syscall-fail search-err "reading directory ~a"
+                                    (parent-label)))
+                   (unless name
+                     (error "couldn't find directory entry in ~a with matching ~
+                             i-node" (parent-label)))
+                   (values name parent-id))))
+          (%closedir dir))))))
 
 (defun %walk-to-root ()
-  "Return the name of the current directory, leaving it at \"/\"."
-  ;; SB-POSIX returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((dot-sb (%or-fail ("failed to stat ~a" (quoteaf-arg "."))
-                  (sb-posix:stat ".")))
-        (root (%or-fail ("failed to get attributes of ~a" (quoteaf-arg "/"))
-                (sb-posix:stat "/")))
-        (names nil))
-    (loop for height of-type fixnum from 1
-          until (same-inode-p dot-sb root)
-          do (multiple-value-bind (name parent) (find-dir-entry dot-sb height)
-               (push name names)
-               (setf dot-sb parent)))
-    (if names
-        (format nil "~{/~a~}" names)
-        "/")))
+  "Return the raw byte-string path of the current directory, leaving cwd at \"/\"."
+  (multiple-value-bind (dot-id err) (%stat-dev-ino "." t)
+    (unless dot-id
+      (%syscall-fail err "failed to stat ~a" (quoteaf-arg ".")))
+    (multiple-value-bind (root-id root-err) (%stat-dev-ino "/" t)
+      (unless root-id
+        (%syscall-fail root-err "failed to get attributes of ~a"
+                       (quoteaf-arg "/")))
+      (let ((names nil))
+        (loop for height from 1
+              until (%same-inode-p dot-id root-id)
+              do (multiple-value-bind (name parent)
+                     (find-dir-entry dot-id height)
+                   (push name names)
+                   (setf dot-id parent)))
+        (if names
+            (format nil "~{/~a~}" names)
+            "/")))))
 
 (defun robust-getcwd ()
   "Return the absolute path of \".\" by walking up to \"/\" matching inodes.
 The working directory is the same afterwards. Use only when getcwd(2) fails."
-  (let ((origin (sb-posix:open "." +o-path+)))
-    (unwind-protect (%walk-to-root)
-      (sb-posix:fchdir origin)
-      (sb-posix:close origin))))
+  (clear-errno)
+  (let ((origin (%c-open "." +o-path+ 0)))
+    (when (minusp origin)
+      (%syscall-fail (errno) "cannot open ~a" (quoteaf-arg ".")))
+    (%decode-system-path
+     (unwind-protect (%walk-to-root)
+       (unwind-protect (ignore-errors (%c-fchdir origin))
+         (ignore-errors (%close origin)))))))
 
 
 ;;; Physical
@@ -189,10 +252,17 @@ The working directory is the same afterwards. Use only when getcwd(2) fails."
 (defun physical-getcwd ()
   "Return the physical working directory. Tries getcwd(2) first; on failure
    walks up via ROBUST-GETCWD."
-  (handler-case
-      (sb-posix:getcwd)
-    (error ()
-      (robust-getcwd))))
+  (loop with size = 256
+        for buf = (make-array size :element-type '(unsigned-byte 8))
+        do (sb-sys:with-pinned-objects (buf)
+             (clear-errno)
+             (let ((res (%c-getcwd (sb-sys:vector-sap buf) size)))
+               (unless (%null-sap-p res)
+                 (let ((len (or (position 0 buf) size)))
+                   (return (%decode-system-path (byte-string buf 0 len)))))
+               (unless (= (errno) sb-posix:erange)
+                 (return (robust-getcwd)))))
+           (setf size (* 2 size))))
 
 
 ;;; Combined

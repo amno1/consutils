@@ -751,6 +751,23 @@
                                        (merged (%merge-two-chunks mask c1 c2)))
                                   (parachute:is eql t (equal ref merged)))))))))))))))))))
 
+;;; Code point predicates and the UTF-8 lead byte mask
+
+(parachute:define-test utf8-lead-mask-and-code-point-predicates
+  (let ((mask (guaranteed-visible-utf8-lead-mask)))
+    (parachute:is = #x00005BF00F0F9FFC mask)
+    (parachute:false (logbitp (- #xC1 #xC0) mask))
+    (parachute:true (logbitp (- #xC2 #xC0) mask))
+    (parachute:true (logbitp (- #xE4 #xC0) mask))
+    (parachute:false (logbitp (- #xF0 #xC0) mask)))
+  (parachute:true (unicode-visible-code-p #x4E00))
+  (parachute:true (unicode-visible-code-p #x1F600))
+  (parachute:true (unicode-visible-code-p #x200B))
+  (parachute:false (unicode-visible-code-p #x0378))
+  (parachute:true (unicode-whitespace-code-p #x00A0))
+  (parachute:true (unicode-whitespace-code-p #x3000))
+  (parachute:false (unicode-whitespace-code-p #x200B)))
+
 (let ((result (parachute:test :wordcount.api)))
   (sb-ext:exit :code (if (eq (parachute:status result) :passed) 0 1)))
 

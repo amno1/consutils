@@ -22,16 +22,9 @@
 
 (in-package :printf.api)
 
-(declaim (optimize (speed 3) (safety 1)))
-
 (defun %print-all (fmt args)
   "Print FMT as often as it takes ARGS; return the exit status."
-  (declare (type octets fmt)
-           (type simple-vector args))
-  ;; The positions are sums of fixnums.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((start 0))
-    (declare (type fixnum start))
     (loop
       (let ((used (print-formatted fmt args start)))
         (incf start used)
@@ -39,7 +32,7 @@
           (return))))
     (when (< start (length args))
       (report "warning: ignoring excess arguments, starting with ~a"
-            (quote-arg (the octets (aref args start)))))
+            (quote-arg (aref args start))))
     *exit-status*))
 
 (defun run (format-string arguments)
@@ -47,8 +40,9 @@
 Returns the exit status."
   (declare (type string format-string)
            (type list arguments))
-  (setf (fill-pointer *out*) 0)
-  (let* ((*exit-status* 0)
+  (let* ((*out* (make-array 8192 :element-type '(unsigned-byte 8)
+                                 :adjustable t :fill-pointer 0))
+         (*exit-status* 0)
          (*posixly-correct* (and (sb-ext:posix-getenv "POSIXLY_CORRECT") t))
          (*point* (list nil))
          (*write-failed* nil)
@@ -60,7 +54,7 @@ Returns the exit status."
     (let ((failed (or (flush-output-buffer) *write-failed*)))
       (cond (failed
              (diag-errno (and (not (eq failed t)) failed) "write error")
-             1)
+             +exit-failure+)
             (t status)))))
 
 ;;; driver.cl ends here

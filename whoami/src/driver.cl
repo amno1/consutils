@@ -44,7 +44,8 @@ or without one to standard output in the bytes the system gave."
               (write-line name stream)
               (finish-output stream)
               0)
-             (t (write-names (format nil "~a~%" name)))))
+             (t (write-names (concatenate 'string (the string name)
+                                          (string #\Newline))))))
       (t
        (format error-stream "~a: cannot find name for user ID ~d~@[: ~a~]~%"
                *program-name* uid

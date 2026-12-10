@@ -19,23 +19,13 @@
 (defpackage #:groups.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
    #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:*program-name*
-   #:diag
-   #:diag-errno
-   #:lookup-pwuid
    #:lookup-pwnam
    #:group-name
    #:order-group-ids
    #:user-groups
    #:process-groups
    #:*out-stream*
-   #:*out*
    #:out-byte
    #:out
    #:flush-output-buffer)

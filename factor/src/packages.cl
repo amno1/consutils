@@ -27,18 +27,19 @@
    #:maybe-exit
    #:quote-arg
    #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:factor.api
-   #:cstr
-   #:cstring
+   #:with-help-and-version
    #:with-cstrings
+   #:byte-string
    #:%isatty
    #:%read
-   #:*program-name*
    #:diag
    #:diag-errno
    #:errno
    #:write-string-fd)
+  (:import-from #:factor.api
+   #:*lbuf*
+   #:*lbuf-len*
+   #:+factor-pipe-buf+)
   (:export
    #:parse-positive-integer
    #:prime-p
