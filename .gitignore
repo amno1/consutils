@@ -18,3 +18,9 @@ wc/tests/bench/data/
 
 # Python caches
 __pycache__/
+
+# compiled programs, libraries and fasls never go into git
+basenc/tests/bench/basenc-generic
+*.o
+*.a
+*.core
