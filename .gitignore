@@ -24,3 +24,4 @@ basenc/tests/bench/basenc-generic
 *.o
 *.a
 *.core
+nohup.out
