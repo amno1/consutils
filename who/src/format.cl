@@ -77,34 +77,34 @@
 
 (defun print-user (config entry)
   "Print a USER_PROCESS entry. Mirrors who.c's print_user."
-  ;; stat results come from sb-posix.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((line-raw (utmp-entry-ut-line entry))
-         ;; The short form shows neither the tty's mode nor its idle time.
-         (st (and (or (who-config-include-mesg config)
-                      (and (who-config-include-idle config)
-                           (not (who-config-short-output config))))
-                  (utmp-line-status line-raw)))
-         (mesg (if st
-                   (if (is-tty-writable-p (sb-posix:stat-mode st)) #\+ #\-)
-                   #\?))
-         (last-change (if st (sb-posix:stat-atime st) 0))
-         (boottime *boottime*)
-         (idlestr (if (plusp last-change)
-                      (idle-string last-change boottime)
-                      "  ?"))
-         (pidstr (if (plusp (utmp-entry-ut-pid entry))
-                     (format nil "~d" (utmp-entry-ut-pid entry))
-                     "")))
-    (print-line config
-                (utmp-entry-ut-user entry)
-                mesg
-                line-raw
-                (time-string entry (who-config-time-format config))
-                idlestr
-                pidstr
-                (%host-string config entry)
-                "")))
+  (multiple-value-bind (mode atime)
+      ;; The short form shows neither the tty's mode nor its idle time.
+      (and (or (who-config-include-mesg config)
+               (and (who-config-include-idle config)
+                    (not (who-config-short-output config))))
+           (utmp-line-status (utmp-entry-ut-line entry)))
+    (let* ((line-raw (utmp-entry-ut-line entry))
+           (mesg (if mode
+                     (if (is-tty-writable-p mode) #\+ #\-)
+                     #\?))
+           (last-change (or atime 0))
+           (boottime *boottime*)
+           (idlestr (if (plusp last-change)
+                        (idle-string last-change boottime)
+                        "  ?"))
+           (pidstr (if (plusp (utmp-entry-ut-pid entry))
+                       (format nil "~d" (utmp-entry-ut-pid entry))
+                       "")))
+      (print-line config
+                  (utmp-entry-ut-user entry)
+                  mesg
+                  line-raw
+                  (time-string entry (who-config-time-format config))
+                  idlestr
+                  pidstr
+                  (%host-string config entry)
+                  ""))))
 
 (defun print-boottime (config entry)
   (print-line config "" #\Space "system boot"

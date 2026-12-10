@@ -100,30 +100,31 @@ character capitalized."
           (t fullname))))
 
 (defun print-short-entry (config entry iso-p &optional (stream *standard-output*))
-  (let* ((user (utmp-entry-ut-user entry))
-         (line (utmp-entry-ut-line entry))
-         (st (utmp-line-status line))
-         (mesg (if st
-                   (if (plusp (logand (sb-posix:stat-mode st) #o020)) #\Space
-                       #\*)
-                   #\?))
-         (last-change (if st (sb-posix:stat-atime st) 0))
-         (host (utmp-entry-ut-host entry)))
-    (multiple-value-bind (machine display)
-        (if (and (pinky-config-include-where-p config) (plusp (length host)))
-            (split-host host (pinky-config-do-lookup-p config))
-            (values nil nil))
-      (format stream "~8a~@[ ~19a~] ~c~8a~@[ ~6a~] ~a~@[ ~a~]~@[:~a~]~%"
-              user
-              (when (pinky-config-include-fullname-p config)
-                (%short-fullname user))
-              mesg line
-              (when (pinky-config-include-idle-p config)
-                (if (zerop last-change)
-                    "?????"
-                    (idle-string last-change)))
-              (time-string (utmp-entry-ut-tv-sec entry) iso-p)
-              machine display))))
+  (multiple-value-bind (mode atime)
+      (utmp-line-status (utmp-entry-ut-line entry))
+    (let* ((user (utmp-entry-ut-user entry))
+           (line (utmp-entry-ut-line entry))
+           (mesg (if mode
+                     (if (plusp (logand mode #o020)) #\Space
+                         #\*)
+                     #\?))
+           (last-change (or atime 0))
+           (host (utmp-entry-ut-host entry)))
+      (multiple-value-bind (machine display)
+          (if (and (pinky-config-include-where-p config) (plusp (length host)))
+              (split-host host (pinky-config-do-lookup-p config))
+              (values nil nil))
+        (format stream "~8a~@[ ~19a~] ~c~8a~@[ ~6a~] ~a~@[ ~a~]~@[:~a~]~%"
+                user
+                (when (pinky-config-include-fullname-p config)
+                  (%short-fullname user))
+                mesg line
+                (when (pinky-config-include-idle-p config)
+                  (if (zerop last-change)
+                      "?????"
+                      (idle-string last-change)))
+                (time-string (utmp-entry-ut-tv-sec entry) iso-p)
+                machine display)))))
 
 (defun %dotfile-external-format (stream)
   "Choose the dotfile external format matching STREAM's output encoding."

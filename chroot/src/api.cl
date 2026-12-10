@@ -214,11 +214,12 @@
 
 (defun %executable-file-p (path)
   "Return T if PATH resolves to an executable regular file."
-  ;; sb-posix:stat and sb-posix:access box pathnames/stat objects.
+  ;; sb-posix:access boxes the pathname.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
-      (let ((st (sb-posix:stat path)))
-        (when (sb-posix:s-isreg (sb-posix:stat-mode st))
+      (let ((status (path-status path)))
+        (when (and status
+                   (mode-type-p (file-status-mode status) +s-ifreg+))
           (sb-posix:access path sb-posix:x-ok)
           t))
     (error () nil)))

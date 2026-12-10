@@ -41,6 +41,10 @@
    #:diag-errno
    #:lookup-pwnam
    #:lookup-grnam
+   #:path-status
+   #:file-status-mode
+   #:mode-type-p
+   #:+s-ifreg+
    #:user-entry-uid
    #:user-entry-gid
    #:group-entry-gid

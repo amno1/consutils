@@ -95,10 +95,13 @@ back a string of bytes."
   (loop for input in inputs
         for status = (and (stringp input)
                           (string/= input "-")
-                          (ignore-errors (sb-posix:stat input)))
-        unless (and status (sb-posix:s-isreg (sb-posix:stat-mode status)))
+                          (ignore-errors (consutils.common:path-status input)))
+        unless (and status
+                    (consutils.common:mode-type-p
+                     (consutils.common:file-status-mode status)
+                     consutils.common:+s-ifreg+))
           return nil
-        sum (sb-posix:stat-size status) into total
+        sum (consutils.common:file-status-size status) into total
         finally (return (< 0 total 65536))))
 
 (defun %call-with-spool (stream fn)
