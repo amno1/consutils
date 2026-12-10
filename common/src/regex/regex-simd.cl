@@ -23,7 +23,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *regex-simd-backend* nil

@@ -27,7 +27,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (defconstant +re-dup-max+ #xffff
   "The largest repetition count that interval quantifiers accept.")

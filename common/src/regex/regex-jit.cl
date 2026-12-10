@@ -1,6 +1,6 @@
 ;;; regex-jit.cl --- x86-64 native code emitter & direct-call VOP for sed regexps
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (declaim (optimize (speed 3) (safety 1)))
 

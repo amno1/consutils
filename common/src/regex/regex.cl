@@ -1,4 +1,4 @@
-;;; regex.cl --- the data of the sed regexp engine: opcodes, charsets, compiled patterns
+;;; regex.cl --- the data of the regexp engine: opcodes, charsets, compiled patterns
 
 ;; This program is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@
 
 ;;; Commentary:
 
-;; Backtracking regex bytecode engine adapted for sed (BRE / ERE / POSIX):
+;; Backtracking regex bytecode engine for sed (BRE / ERE / POSIX):
 ;;
 ;;   regex.cl            opcodes, charsets, classes, case-folding, cache
 ;;   regex-parse.cl      BRE/ERE/POSIX syntax parser to AST
@@ -27,7 +27,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 ;;; Opcodes
 

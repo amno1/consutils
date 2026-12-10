@@ -15,7 +15,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (declaim (inline word-offset-target))
 (defun word-offset-target (ops at n)

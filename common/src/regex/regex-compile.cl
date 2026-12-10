@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (declaim (inline insn))
 (defstruct (insn (:conc-name insn-)

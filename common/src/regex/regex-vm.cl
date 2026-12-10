@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (defconstant +vm-stack-size+ 256)
 (defconstant +vm-stack-limit+ (ash 1 24))
@@ -35,7 +35,11 @@
 
 (defmacro re-case (op &body clauses)
   (flet ((number-of (name)
-           (symbol-value (intern (concatenate 'string "+RE-" (string-upcase (string name)) "+")))))
+           (symbol-value
+              ;; Expanded also where a caller inlines the matcher.
+              (find-symbol (concatenate 'string "+RE-"
+                                        (string-upcase (string name)) "+")
+                           :cons-rg))))
     `(case ,op
        ,@(loop for (key . body) in clauses
                collect (cons (if (consp key) (mapcar #'number-of key) (number-of key))

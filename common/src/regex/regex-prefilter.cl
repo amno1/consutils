@@ -27,7 +27,7 @@
 
 ;;; Code:
 
-(in-package :sed.api)
+(in-package :cons-rg)
 
 (defconstant +re-ascii-lut-limit+ 48
   "The largest set of first characters for which an :ascii-lut prefilter is made.")
