@@ -14,7 +14,7 @@ CONSUTILS_DEPS := \
 
 # Standalone programs that have their own per-directory makefile
 MAKE_PROGS := \
-	arch cat chroot date du echo env expr factor false groups hostid id \
+	arch cat chroot date du echo env expr factor false grep groups hostid id \
 	lbracket link logname nice nohup nproc pathchk pinky printenv printf \
 	readlink runcon seq sed sleep stat stdbuf stty tee timeout tty uname wc yes
 
