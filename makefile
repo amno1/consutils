@@ -30,7 +30,7 @@ GNU_SH_PROGS := \
 	link logname nice nohup nproc pathchk pinky printenv printf \
 	readlink runcon seq sleep stat stdbuf tee timeout tty uname
 
-TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat lbracket stty wc who)
+TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat grep lbracket stty wc who)
 
 WC_BENCH_TARGETS := \
 	bench-wc-avx512 bench-wc-scaling bench-wc-chunk-size
@@ -219,6 +219,9 @@ test-lbracket: build-lbracket
 test-cat: build-cat
 	$(MAKE) -C cat test-kernels LISP="$(LISP)"
 	cd cat && sh tests/test-gnu.sh ../bin/cat $(CAT_TEST_MODE)
+
+test-grep: build-grep
+	$(MAKE) -C grep test LISP="$(LISP)"
 
 test-wc: build-wc
 	$(MAKE) -C wc test LISP="$(LISP)"

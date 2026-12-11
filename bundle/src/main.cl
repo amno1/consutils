@@ -44,6 +44,7 @@
    (cons "expr"     #'expr::main)
    (cons "factor"   #'factor::main)
    (cons "false"    #'false::main)
+   (cons "grep"     #'grep::main)
    (cons "groups"   #'groups::main)
    (cons "hostid"   #'hostid::main)
    (cons "id"       #'id::main)

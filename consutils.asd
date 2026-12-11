@@ -26,7 +26,7 @@
     (when root
       (dolist
           (subdir '("common" "arch" "basename" "basenc" "cat" "chroot" "date"
-                    "dirname" "du" "echo" "env" "expr" "factor" "false"
+                    "dirname" "du" "echo" "env" "expr" "factor" "false" "grep"
                     "groups" "hostid" "id" "lbracket" "link" "logname"
                     "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
                     "printf" "pwd" "readlink" "runcon" "seq" "sleep"
@@ -68,6 +68,7 @@
                "expr"
                "factor"
                "false"
+               "grep"
                "groups"
                "hostid"
                "id"
