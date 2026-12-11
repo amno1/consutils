@@ -156,13 +156,13 @@ Returns the number of CPUs in it, or NIL and the errno."
 (defun %parse-quota (line)
   "Return the quota and the period that LINE of cpu.max gives, or NIL."
   (declare (type string line))
-  (flet ((blank-p (c) (char= c #\Space)))
-    (let* ((q-start (position-if-not #'blank-p line))
-           (q-end (and q-start (position-if #'blank-p line :start q-start)))
+  (flet ((blankp (c) (char= c #\Space)))
+    (let* ((q-start (position-if-not #'blankp line))
+           (q-end (and q-start (position-if #'blankp line :start q-start)))
            (p-start (and q-end
-                         (position-if-not #'blank-p line :start q-end)))
+                         (position-if-not #'blankp line :start q-end)))
            (p-end (and p-start
-                       (or (position-if #'blank-p line :start p-start)
+                       (or (position-if #'blankp line :start p-start)
                            (length line)))))
       (when p-end
         (flet ((number-between (start end)

@@ -240,7 +240,7 @@
                     The following directory is part of the cycle:~%  ~a~%"
          (quoteaf-arg path)))
 
-(defun %cycle-p (state st name path level)
+(defun %cyclep (state st name path level)
   "Return true if the directory NAME/PATH is one of its own ancestors, warning
 where following no links should have made that impossible."
   (declare (type walk-state state)
@@ -447,7 +447,7 @@ its parent, ENTRIES and SUBDIRS."
     (when excludes
       (setf path (%child-path state name path))
       (multiple-value-bind (excluded-p new-buf)
-          (%excluded-p excludes path (walk-state-exclude-buf state))
+          (%excludedp excludes path (walk-state-exclude-buf state))
         (setf (walk-state-exclude-buf state) new-buf)
         (when excluded-p
           (return-from %visit nil)))))
@@ -455,7 +455,7 @@ its parent, ENTRIES and SUBDIRS."
                              (%follows-links-p state level))))
     (when (and st
                (not (%other-filesystem-p state st level))
-               (not (%cycle-p state st name path level))
+               (not (%cyclep state st name path level))
                (not (%counted-before-p state st)))
       (if (stat-info-is-dir-p st)
           (%start-directory state st name (%child-path state name path)

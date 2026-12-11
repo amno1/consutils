@@ -32,7 +32,7 @@
    #:+exit-failure+)
   (:export
    #:parse-positive-integer
-   #:prime-p
+   #:primep
    #:factorize
    #:format-factors-line
    #:*stdout-tty*

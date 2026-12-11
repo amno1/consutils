@@ -57,7 +57,7 @@
    #:maybe-exit
    #:+int-max+)
   (:import-from #:consutils.terminal
-   #:isatty-p)
+   #:isattyp)
   (:export
    #:+exit-true+
    #:+exit-false+

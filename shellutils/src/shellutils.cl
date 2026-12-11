@@ -499,10 +499,10 @@ single list argument is also accepted). Returns an integer or string."
   (declare (type string line))
   ;; The positions are of a string of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (flet ((blank-p (c) (member c '(#\Space #\Tab #\Return))))
-    (loop for start = (position-if-not #'blank-p line)
-            then (and end (position-if-not #'blank-p line :start end))
-          for end = (and start (position-if #'blank-p line :start start))
+  (flet ((blankp (c) (member c '(#\Space #\Tab #\Return))))
+    (loop for start = (position-if-not #'blankp line)
+            then (and end (position-if-not #'blankp line :start end))
+          for end = (and start (position-if #'blankp line :start start))
           while start
           collect (subseq line start end))))
 

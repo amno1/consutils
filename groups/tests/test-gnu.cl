@@ -52,9 +52,9 @@
     (check-help-version ours :flags '("--help" "--he" "--version" "--ve"))
 
     ;; User namespaces
-    (if (unshare-p '("-r" "true"))
+    (if (unsharep '("-r" "true"))
         (dolist (wrap '(("unshare" "-r") ("unshare" "-U")))
-          (when (unshare-p (append (rest wrap) '("true")))
+          (when (unsharep (append (rest wrap) '("true")))
             (check-groups nil :wrap wrap :label "namespace current")
             (check-groups '("root") :wrap wrap :label "namespace root")
             (check-groups '("root" "nosuchuser") :wrap wrap :label "namespace multi")))

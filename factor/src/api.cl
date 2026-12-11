@@ -70,7 +70,7 @@
                 parse-positive-integer)
          (ftype (function ((integer 0) list t) (values simple-string))
                 format-factors-line)
-         (ftype (function ((integer 0)) (values boolean)) prime-p)
+         (ftype (function ((integer 0)) (values boolean)) primep)
          (ftype (function ((integer 0)) (values list)) factorize))
 
 (defun parse-positive-integer (input)
@@ -289,17 +289,17 @@ found."
                            qk (mod (* qk qk) n))
                   thereis (zerop v)))))))
 
-(defun prime-p (n)
+(defun primep (n)
   "Return T if N is prime (deterministic for N < 2^81, Baillie-PSW above)."
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (< n 2)
-    (return-from prime-p nil))
+    (return-from primep nil))
   (loop for p across *mr-deterministic-bases*
-        do (when (= n p) (return-from prime-p t))
-           (when (zerop (mod n p)) (return-from prime-p nil)))
+        do (when (= n p) (return-from primep t))
+           (when (zerop (mod n p)) (return-from primep nil)))
   (when (< n #.(* 37 37))
-    (return-from prime-p t))
+    (return-from primep t))
   (multiple-value-bind (d s) (%split-pow2 (1- n))
     (cond
       ((< n #.(ash 1 32))
@@ -411,7 +411,7 @@ found."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((<= n 1) acc)
-    ((prime-p n) (%insert-factor acc n 1))
+    ((primep n) (%insert-factor acc n 1))
     (t
      (let ((d (%pollard-brent n)))
        (multiple-value-bind (q r) (truncate n d)

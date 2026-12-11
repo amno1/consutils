@@ -133,7 +133,7 @@
       (when (zerop (%c-stat path status))
         (cons (st-dev status) (st-ino status))))))
 
-(defun %dir-p (path)
+(defun %dirp (path)
   "Check via lstat(2) whether PATH is a directory.
    Returns (VALUES DIR-P ERRNO)."
   (sb-alien:with-alien ((buf (array (sb-alien:unsigned 64) 32)))
@@ -222,7 +222,7 @@ errno or NIL."
             (and (null (walk-pending walk))
                  (not (walk-trailing-slash-p walk))))
     (return-from %step-existing (%keep walk candidate)))
-  (multiple-value-bind (dir-p err) (%dir-p candidate)
+  (multiple-value-bind (dir-p err) (%dirp candidate)
     (cond
       (err err)
       ((not dir-p) sb-posix:enotdir)

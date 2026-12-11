@@ -519,7 +519,7 @@ Both are bytes ended by a NUL; END is the index of PATH's NUL byte."
                          :null-terminate t)))
           (values vec (1- (length vec)) buf)))))
 
-(defun %excluded-p (patterns path &optional buf)
+(defun %excludedp (patterns path &optional buf)
   "Return (VALUES EXCLUDED-P BUF) when one of PATTERNS matches PATH."
   (declare (type list patterns)
            (type string path)
@@ -534,7 +534,7 @@ Both are bytes ended by a NUL; END is the index of PATH's NUL byte."
 (defun excluded-file-name-p (patterns path)
   "Return T if one of the wildcard PATTERNS matches PATH or a tail of it."
   (with-cstrings (path)
-    (and (%excluded-p
+    (and (%excludedp
           (mapcar (lambda (pattern)
                     (sb-ext:string-to-octets
                      pattern :external-format (name-external-format)

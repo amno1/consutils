@@ -31,7 +31,7 @@
 
     (check-help-version ours :flags '("--help" "--he" "--version" "--ve"))
 
-    (if (unshare-p '("-r" "true"))
+    (if (unsharep '("-r" "true"))
         (let ((wrap '("unshare" "-r")))
           (dolist (c '(("/" "echo" "hello" "world")
                        ("/" "/bin/sh" "-c" "exit 42")

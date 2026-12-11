@@ -76,8 +76,8 @@
   (declare (type (signed-byte 64) result))
   (if (< result 0) (errno) sb-posix:eio))
 
-(declaim (inline %interrupted-p))
-(defun %interrupted-p (result)
+(declaim (inline %interruptedp))
+(defun %interruptedp (result)
   "Return true if the call that gave RESULT was interrupted."
   (declare (type (signed-byte 64) result))
   (and (< result 0) (= (errno) sb-posix:eintr)))
@@ -96,7 +96,7 @@ is NIL if all of them did."
              (cond ((> s 0)
                     (setf moved t)
                     (decf n s))
-                   ((%interrupted-p s))
+                   ((%interruptedp s))
                    (t (return (values moved (%failure-errno s))))))
         finally (return (values moved nil))))
 
@@ -133,7 +133,7 @@ Returns (VALUES STARTED ERRNO) like %SPLICE-ALL."
         do (let ((n (%vmsplice-once target iov (sb-sys:sap+ buf (- size left))
                                     left flags)))
              (cond
-               ((%interrupted-p n))
+               ((%interruptedp n))
                ((<= n 0) (return (values started (%failure-errno n))))
                ((< pipe-r 0)
                 (setf started t)

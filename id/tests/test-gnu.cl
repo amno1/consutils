@@ -45,7 +45,7 @@
     (check-help-version ours :flags '("--help" "--version"))
 
     ;; Different real/effective ids and supplementary groups: a user namespace
-    (if (unshare-p '("-r" "true"))
+    (if (unsharep '("-r" "true"))
         (dolist (wrap '(("unshare" "-r")
                         ("unshare" "-U")
                         ("unshare" "-r" "setpriv" "--groups" "0,1,2")))

@@ -43,7 +43,7 @@
    #:cli-positional-args
    #:resolve-ours
    #:which
-   #:unshare-p
+   #:unsharep
    #:build-env
    #:run-prog
    #:spawn-prog
@@ -307,7 +307,7 @@ excluding FLAGS."
                  (setf start (1+ colon))
                  (return nil)))))
 
-(defun unshare-p (&optional (args '("-r" "true")))
+(defun unsharep (&optional (args '("-r" "true")))
   "Return true if `unshare` exists and succeeds with ARGS."
   (and (which "unshare")
        (let ((p (ignore-errors

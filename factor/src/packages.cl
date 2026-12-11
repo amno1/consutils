@@ -42,7 +42,7 @@
    #:+factor-pipe-buf+)
   (:export
    #:parse-positive-integer
-   #:prime-p
+   #:primep
    #:factorize
    #:format-factors-line
    #:factor-config

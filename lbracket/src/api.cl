@@ -52,7 +52,7 @@
                           (values boolean &optional))
                 %access-ok-p)
          (ftype (function (cstring) (values boolean &optional))
-                %exists-p %same-owner-p %same-group-p
+                %existsp %same-owner-p %same-group-p
                 %modified-since-read-p %nonempty-file-p))
 
 (defun %timespec-cmp (s1 n1 s2 n2)
@@ -85,7 +85,7 @@
                 (= (st-dev first-status) (st-dev second-status)))))
        t))
 
-(defun %exists-p (path)
+(defun %existsp (path)
   (declare (type cstring path))
   (with-file-status (status path)
     t))
@@ -270,14 +270,14 @@ integer."
   (let ((mbit (case c (#\u +s-isuid+) (#\g +s-isgid+) (#\k +s-isvtx+))))
     (when mbit (return-from %eval-unary-flag (%mode-bit-p path mbit))))
   (case c
-    (#\e (%exists-p path))
+    (#\e (%existsp path))
     ((#\L #\h) (%file-type-p path +s-iflnk+ nil))
     (#\N (%modified-since-read-p path))
     (#\O (%same-owner-p path))
     (#\G (%same-group-p path))
     (#\s (%nonempty-file-p path))
     (#\t (let ((fd (%find-int path)))
-           (and (<= 0 fd +int-max+) (isatty-p fd))))
+           (and (<= 0 fd +int-max+) (isattyp fd))))
     (#\n (plusp (length path)))
     (#\z (zerop (length path)))))
 
