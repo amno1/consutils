@@ -887,7 +887,11 @@ ARGUMENTS may end in :STREAM and a stream to write to in place of
                         (let ((printf.api:*out-stream* out))
                           (printf.api:run (as-name format-string)
                                           (mapcar #'as-name strings)))))
-               (text (%decode (consutils.common:string-bytes bytes) format)))
+               ;; a stream of characters has taken wide text already decoded
+               (text (if (some (lambda (char) (> (char-code char) 255)) bytes)
+                         bytes
+                         (%decode (consutils.common:string-bytes bytes)
+                                  format))))
           (when stream
             (write-string text stream))
           text)))))
