@@ -432,7 +432,7 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((null spec) 0)
         ((integerp spec) (logand spec #xffffffffffffffff))
-        ((vectorp spec)
+        ((and (vectorp spec) (not (stringp spec)))
          (let ((mask 0))
            (loop for i from 1 to (min +signum-bound+ (1- (length spec)))
                  when (aref spec i)
@@ -447,7 +447,8 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
   "Set MODE in MODES for every signal specified by mask, vector, or list SPEC."
   ;; Mixed public input representation.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((or (null spec) (integerp spec) (vectorp spec))
+  (cond ((or (null spec) (integerp spec)
+             (and (vectorp spec) (not (stringp spec))))
          (let ((mask (%coerce-sigmask spec)))
            (loop for i from 1 to +signum-bound+
                  when (logbitp (1- i) mask)
