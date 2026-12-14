@@ -25,6 +25,28 @@ $ stdbuf -o0 -e0 echo hi
 hi
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:stdbuf 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Line buffer the output of a command
+(sh:stdbuf '("echo" "hi") :output "L")
+;; prints: hi
+;; => 0
+
+;; No buffering at all
+(sh:stdbuf '("echo" "hi") :output "0" :error "0")
+;; prints: hi
+;; => 0
+```
+
 ## Differences from GNU
 
 None known.
