@@ -11,6 +11,24 @@ page](https://man7.org/linux/man-pages/man1/pathchk.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#pathchk-invocation).
 
+## Examples
+
+```console
+# A name that is fine
+$ pathchk /usr/bin/sort; echo $?
+0
+
+# Check for portable file names
+$ pathchk -p 'bad name'; echo $?
+pathchk: non-portable character ' ' in file name 'bad name'
+1
+
+# A name that starts with a hyphen
+$ pathchk -P -- '-leading'; echo $?
+pathchk: leading '-' in a component of file name '-leading'
+1
+```
+
 ## Differences from GNU
 
 None known.
