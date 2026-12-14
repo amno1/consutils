@@ -12,6 +12,30 @@ page](https://man7.org/linux/man-pages/man1/cat.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#cat-invocation).
 
+## Examples
+
+```console
+# Join files
+$ printf 'one\n' > a.txt; printf 'two\n' > b.txt; cat a.txt b.txt
+one
+two
+
+# Number the lines
+$ printf 'a\nb\n' | cat -n
+     1	a
+     2	b
+
+# Squeeze runs of empty lines
+$ printf 'a\n\n\nb\n' | cat -s
+a
+
+b
+
+# Show tabs and line ends
+$ printf 'a\tb\n' | cat -A
+a^Ib$
+```
+
 ## Differences from GNU
 
 Options that GNU `cat` does not have:
