@@ -11,6 +11,16 @@ page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nproc-invocation).
 
+## Examples
+
+```console
+# The processors available to the program
+$ nproc
+
+# All installed, or all but one
+$ nproc --all; nproc --ignore=1
+```
+
 ## Differences from GNU
 
 - Linux only: gnulib's fallbacks for other systems are not ported.
