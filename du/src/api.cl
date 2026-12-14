@@ -586,8 +586,7 @@ may be abbreviated, or NIL and what is wrong with it."
   "Format (SEC, NSEC) for --time using FORMAT, a format of date."
   ;; The times are boxed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (with-cstrings (format)
-    (%tzset)
-    (%format-local-time format sec nsec)))
+  (%tzset)
+  (%format-local-time format sec nsec))
 
 ;;; api.cl ends here
