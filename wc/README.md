@@ -36,6 +36,38 @@ $ printf 'a b\n' > x; printf 'c\n' > y; wc x y
 2 3 6 total
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:wc 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a file
+(sh:tee '("a.txt") :input (format nil "one two~%three~%") :stream nil)
+
+;; Lines, words and bytes
+(sh:wc '("a.txt"))
+;; => ((2 3 14 "a.txt")), NIL
+
+;; One count at a time
+(sh:wc '("a.txt") :lines t)
+;; => ((2 "a.txt")), NIL
+(sh:wc '("a.txt") :words t)
+;; => ((3 "a.txt")), NIL
+(sh:wc '("a.txt") :bytes t)
+;; => ((14 "a.txt")), NIL
+
+;; Print them as the command does
+(sh:wc '("a.txt") :stream *standard-output*)
+;; prints: 2 3 14 a.txt
+;; => ((2 3 14 "a.txt")), NIL
+```
+
 ---
 
 ## Contents
