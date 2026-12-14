@@ -533,6 +533,7 @@ Returns (VALUES END1 END2 END3 END4 VALID-END NEXT-STATE)."
   (defun %utf8-lead-range (lead)
     "Return the first and last code point encoded with UTF-8 lead byte LEAD.
 The range is empty, first above last, when LEAD is not a valid lead byte."
+    (declare (type (unsigned-byte 8) lead))
     (cond ((<= #xC2 lead #xDF)
            (let ((base (ash (logand lead #x1F) 6)))
              (values base (+ base #x3F))))
@@ -548,9 +549,11 @@ The range is empty, first above last, when LEAD is not a valid lead byte."
   (defun %utf8-lead-visible-p (lead)
     "Return T if every code point under lead byte LEAD is visible, not counting
 C1 controls and whitespace."
+    (declare (type (unsigned-byte 8) lead))
     (multiple-value-bind (lo hi) (%utf8-lead-range lead)
+      (declare (type (integer 0 #x10FFFF) lo hi))
       (and (<= lo hi)
-           (loop for cp from lo to hi
+           (loop for cp of-type (integer 0 #x110000) from lo to hi
                  always (or (<= #x80 cp #x9F)
                             (unicode-whitespace-code-p cp)
                             (unicode-visible-code-p cp))))))
@@ -559,11 +562,13 @@ C1 controls and whitespace."
     "Return a 64-bit mask over the UTF-8 lead bytes #xC0..#xFF.
 Bit (- LEAD #xC0) is set when every code point under LEAD is visible, not
 counting C1 controls and whitespace."
-    (loop with mask = 0
-          for lead from #xC0 to #xFF
-          for bit from 0
+    ;; The 64-bit mask is boxed as the return value.
+    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (loop with mask of-type (unsigned-byte 64) = 0
+          for lead of-type (integer 0 256) from #xC0 to #xFF
+          for bit of-type (integer 0 64) from 0
           when (%utf8-lead-visible-p lead)
-            do (setf mask (logior mask (ash 1 bit)))
+            do (setf mask (logior mask (ash 1 (the (integer 0 63) bit))))
           finally (return mask))))
 
 
