@@ -28,6 +28,37 @@ $ printenv NO_SUCH_VARIABLE; echo $?
 1
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:printenv 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The value of a variable
+(sh:printenv :variables "A" :environment '("A=1" "B=2"))
+;; prints: 1
+;; => "1"
+
+;; Several variables
+(sh:printenv :variables '("A" "B") :environment '("A=1" "B=2"))
+;; prints:
+;;   1
+;;   2
+;; => (("A" . "1") ("B" . "2"))
+
+;; A variable that is not set
+(sh:printenv :variables "C" :environment '("A=1"))
+;; => NIL
+
+;; The real environment
+(sh:printenv :variables "HOME")
+```
+
 ## Differences from GNU
 
 - `locale` and `clocale` quoting use ‘…’ in any UTF-8 locale; marks that GNU
