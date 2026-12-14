@@ -12,6 +12,21 @@ page](https://man7.org/linux/man-pages/man1/du.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#du-invocation).
 
+## Examples
+
+```console
+# Size in bytes of a file
+$ mkdir -p d/sub; head -c 10000 /dev/zero > d/sub/f; du -b d/sub/f
+10000	d/sub/f
+
+# Human readable, by the size of the contents
+$ du -h --apparent-size d/sub/f
+9.8K	d/sub/f
+
+# A total for a whole directory
+$ du -sh d
+```
+
 ## Differences from GNU
 
 None known.
