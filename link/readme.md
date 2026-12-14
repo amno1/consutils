@@ -12,6 +12,14 @@ page](https://man7.org/linux/man-pages/man1/link.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#link-invocation).
 
+## Examples
+
+```console
+# Make a second name for a file
+$ echo hi > a; link a b; cat b
+hi
+```
+
 ## Differences from GNU
 
 None known.
