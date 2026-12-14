@@ -187,6 +187,7 @@ Assaf Gordon"
 
 (defun %invalid-short-option (c)
   "Exit because -C, a character, is no option."
+  (declare (type character c))
   (cond
     ((whitespace-char-p c :ascii)
      (diag "invalid option -- ~a" (quote-arg (string c)))
