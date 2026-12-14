@@ -14,9 +14,9 @@ CONSUTILS_DEPS := \
 
 # Standalone programs that have their own per-directory makefile
 MAKE_PROGS := \
-	arch cat chroot date du echo env expr factor false grep groups hostid id \
+	arch cat chroot date du echo env expr factor false groups hostid id \
 	lbracket link logname nice nohup nproc pathchk pinky printenv printf \
-	readlink runcon seq sed sleep stat stdbuf stty tee timeout tty uname wc yes
+	readlink runcon seq sleep stat stdbuf stty tee timeout tty uname wc yes
 
 # Standalone programs built directly via their .asd file
 ASD_PROGS := \
@@ -30,7 +30,7 @@ GNU_SH_PROGS := \
 	link logname nice nohup nproc pathchk pinky printenv printf \
 	readlink runcon seq sleep stat stdbuf tee timeout tty uname
 
-TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat grep lbracket stty wc who)
+TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat lbracket stty wc who)
 
 WC_BENCH_TARGETS := \
 	bench-wc-avx512 bench-wc-scaling bench-wc-chunk-size
@@ -219,9 +219,6 @@ test-lbracket: build-lbracket
 test-cat: build-cat
 	$(MAKE) -C cat test-kernels LISP="$(LISP)"
 	cd cat && sh tests/test-gnu.sh ../bin/cat $(CAT_TEST_MODE)
-
-test-grep: build-grep
-	$(MAKE) -C grep test LISP="$(LISP)"
 
 test-wc: build-wc
 	$(MAKE) -C wc test LISP="$(LISP)"
