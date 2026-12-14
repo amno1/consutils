@@ -320,9 +320,9 @@ at END in OUT.  Returns first written index."
            (type u8-array out)
            (type limb-index end))
   (let ((pos end)
-        (g group)
+        (g (the (unsigned-byte 62) group))
         (alphabet +base58-alphabet-bytes+))
-    (declare (type limb-index pos) (type limb g)
+    (declare (type limb-index pos) (type (unsigned-byte 62) g)
              (type u8-array alphabet))
     (cond
       (fixed-p
