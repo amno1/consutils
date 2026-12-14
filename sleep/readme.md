@@ -23,6 +23,25 @@ done
 $ sleep 2m 30s
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:sleep 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Wait a tenth of a second
+(sh:sleep 0.1)
+;; => T
+
+;; Several intervals add up, as strings too
+(sh:sleep "2m" "30s")
+```
+
 ## Differences from GNU
 
 None known.
