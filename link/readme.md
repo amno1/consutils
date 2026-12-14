@@ -20,6 +20,31 @@ $ echo hi > a; link a b; cat b
 hi
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:link 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a second name for a file
+(sh:tee '("a.txt") :input "hi" :stream nil)
+;; => T
+(sh:link "a.txt" "b.txt")
+;; => T
+
+;; Both names are the same file
+(sh:stat '("a.txt" "b.txt") :format "%h links, %s bytes: %n" :stream *standard-output*)
+;; prints:
+;;   2 links, 2 bytes: a.txt
+;;   2 links, 2 bytes: b.txt
+;; => T
+```
+
 ## Differences from GNU
 
 None known.
