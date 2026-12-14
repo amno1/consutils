@@ -16,6 +16,26 @@ page](https://man7.org/linux/man-pages/man1/wc.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#wc-invocation).
 
+## Examples
+
+```console
+# Lines, words and bytes
+$ printf 'one two\nthree\n' | wc
+      2       3      14
+
+# One count at a time
+$ printf 'one two\nthree\n' | wc -l; printf 'one two\nthree\n' | wc -w; printf 'one two\nthree\n' | wc -c
+2
+3
+14
+
+# Several files, with a total
+$ printf 'a b\n' > x; printf 'c\n' > y; wc x y
+1 2 4 x
+1 1 2 y
+2 3 6 total
+```
+
 ---
 
 ## Contents
