@@ -11,6 +11,17 @@ page](https://man7.org/linux/man-pages/man1/groups.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#groups-invocation).
 
+## Examples
+
+```console
+# The groups of a user
+$ groups root
+root : root
+
+# The groups of the current user
+$ groups
+```
+
 ## Differences from GNU
 
 None known.
