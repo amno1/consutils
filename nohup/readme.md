@@ -12,6 +12,17 @@ page](https://man7.org/linux/man-pages/man1/nohup.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nohup-invocation).
 
+## Examples
+
+```console
+# Run a command that ignores the hangup signal
+$ nohup echo hello
+hello
+
+# A long job that keeps running after the terminal closes
+$ nohup ./long-job > out.log 2>&1 &
+```
+
 ## Differences from GNU
 
 None known.
