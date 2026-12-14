@@ -27,6 +27,29 @@ $ uname -a
 $ uname -r
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:uname 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The kernel name
+(sh:uname)
+;; => "Linux", ((:SYSNAME . "Linux"))
+
+;; The machine, and the kernel release
+(sh:uname :machine t)
+(sh:uname :kernel-release t)
+
+;; Everything
+(sh:uname :all t)
+```
+
 ## Differences from GNU
 
 None known.
