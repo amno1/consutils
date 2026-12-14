@@ -79,7 +79,7 @@
                 (let ((octets (entry-octets v)))
                   (emit-octets
                    (if style
-                       (string-bytes (quote-string octets style 0 nil
+                       (string-bytes (quote-string octets style
                                                    :escape-space nil))
                        octets))))
               (unless values

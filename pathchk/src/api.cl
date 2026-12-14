@@ -75,7 +75,8 @@ begin with none."
         (let ((tail (system-octets
                      (subseq file bad (min (length file) (+ bad 16))))))
           (diag "non-portable character ~a in file name ~a"
-                (quote-string tail :locale 0 (%character-length tail))
+                (quote-string tail :locale :start 0
+                              :end (%character-length tail))
                 (quoteaf-arg file))
           nil))))
 

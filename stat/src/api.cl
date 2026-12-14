@@ -518,7 +518,7 @@ turned into the form it is printed in, rounding towards minus infinity."
 (declaim (inline format-quoted-name))
 (defun format-quoted-name (name)
   "NAME quoted in the active quoting style."
-  (quote-string (string-bytes name) (%resolve-quoting-style) 0 nil
+  (quote-string (string-bytes name) (%resolve-quoting-style)
                 :escape-space nil))
 
 ;;; Mount point discovery (%m) & SELinux (%C)
