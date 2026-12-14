@@ -102,7 +102,9 @@ Exit status:
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into
  TIMEOUT-CONFIG matching getopt_long(..., \"+fk:ps:v\")."
-  (declare (type list args))
+  (declare (type list args)
+           ;; RETURN-FROM leaves through the option handler's closure.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((config (make-timeout-config))
          (rest-args
            (with-cli-args (args :long *long-options*
