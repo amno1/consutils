@@ -39,6 +39,50 @@ $ printf 'A' | basenc --base2msbf
 01000001
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:basenc 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a file to encode
+(sh:tee '("hello.txt") :input "hello" :stream nil)
+;; => T
+
+;; Encode it in base64 (the default), base32 and base16
+(sh:basenc "hello.txt")
+;; prints: aGVsbG8=
+;; => 0
+(sh:basenc "hello.txt" :base32 t)
+;; prints: NBSWY3DP
+;; => 0
+(sh:basenc "hello.txt" :base16 t)
+;; prints: 68656C6C6F
+;; => 0
+
+;; Decode
+(sh:tee '("b64.txt") :input "aGVsbG8=" :stream nil)
+;; => T
+(sh:basenc "b64.txt" :decode t)
+;; prints: hello
+;; => 0
+
+;; The base64 and base32 functions have the encoding fixed
+(sh:base64 "hello.txt" :wrap 4)
+;; prints:
+;;   aGVs
+;;   bG8=
+;; => 0
+(sh:base32 "hello.txt")
+;; prints: NBSWY3DP
+;; => 0
+```
+
 ## Differences from GNU
 
 None known.
