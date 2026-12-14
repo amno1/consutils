@@ -12,6 +12,30 @@ page](https://man7.org/linux/man-pages/man1/expr.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#expr-invocation).
 
+## Examples
+
+```console
+# Arithmetic
+$ expr 2 + 3; expr 7 \* 6; expr 17 % 5
+5
+42
+2
+
+# Comparison gives 1 or 0
+$ expr 1 \< 2; expr 2 \< 1
+1
+0
+
+# Strings
+$ expr length hello; expr substr hello 2 3
+5
+ell
+
+# Match a regexp from the start, and print what is in the group
+$ expr abc : 'a\(.\)'
+b
+```
+
 ## Differences from GNU
 
 None known.
