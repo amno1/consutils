@@ -12,6 +12,17 @@ manual page](https://man7.org/linux/man-pages/man1/sleep.1.html) installed on
 your system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#sleep-invocation).
 
+## Examples
+
+```console
+# Wait a tenth of a second
+$ sleep 0.1; echo done
+done
+
+# Suffixes add up: two and a half minutes
+$ sleep 2m 30s
+```
+
 ## Differences from GNU
 
 None known.
