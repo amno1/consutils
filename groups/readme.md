@@ -22,6 +22,26 @@ root : root
 $ groups
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:groups 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The groups of a user
+(sh:groups :users "root")
+;; prints: root : root
+;; => ("root")
+
+;; The current user's groups
+(sh:groups)
+```
+
 ## Differences from GNU
 
 None known.
