@@ -12,6 +12,28 @@ page](https://man7.org/linux/man-pages/man1/printf.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#printf-invocation).
 
+## Examples
+
+```console
+# Formats like C
+$ printf '%5.2f|%d|%s\n' 3.14159 42 hi
+ 3.14|42|hi
+
+# Hexadecimal and octal
+$ printf '%x %o\n' 255 8
+ff 10
+
+# The format is reused for more arguments
+$ printf '%s\n' a b c
+a
+b
+c
+
+# Padding
+$ printf '%05d|%-5s|%5s\n' 42 ab cd
+00042|ab   |   cd
+```
+
 ## Differences from GNU
 
 None known.
