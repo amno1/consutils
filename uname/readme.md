@@ -12,6 +12,21 @@ page](https://man7.org/linux/man-pages/man1/uname.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#uname-invocation).
 
+## Examples
+
+```console
+# The kernel name, and the machine
+$ uname -s; uname -m
+Linux
+x86_64
+
+# Everything
+$ uname -a
+
+# The kernel release
+$ uname -r
+```
+
 ## Differences from GNU
 
 None known.
