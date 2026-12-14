@@ -18,6 +18,21 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#hostid-invo
 $ hostid
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:hostid 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The identifier of this host
+(sh:hostid)
+```
+
 ## Differences from GNU
 
 None known.
