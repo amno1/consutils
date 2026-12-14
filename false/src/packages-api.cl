@@ -19,7 +19,6 @@
 (defpackage #:false.api
   (:use #:cl)
   (:import-from #:conslib.common
-   #:cstr
    #:+exit-failure+)
   (:export
    #:+exit-failure+

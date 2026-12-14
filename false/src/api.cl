@@ -29,8 +29,10 @@
 
 (defun classify-args (args)
   "Recognise --help or --version only when it is the sole argument."
+  ;; The argument is a string of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (and args (null (cdr args)))
-      (let ((arg (cstr (first args))))
+      (let ((arg (first args)))
         (cond
           ((string= arg "--help") :help)
           ((string= arg "--version") :version)
