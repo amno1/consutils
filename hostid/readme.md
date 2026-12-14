@@ -11,6 +11,13 @@ page](https://man7.org/linux/man-pages/man1/hostid.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#hostid-invocation).
 
+## Examples
+
+```console
+# The numeric identifier of this host
+$ hostid
+```
+
 ## Differences from GNU
 
 None known.
