@@ -12,6 +12,16 @@ page](https://man7.org/linux/man-pages/man1/chroot.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#chroot-invocation).
 
+## Examples
+
+```console
+# Run a shell with /srv/jail as its root (needs root)
+$ sudo chroot /srv/jail /bin/sh
+
+# Run one command, as another user and group
+$ sudo chroot --userspec=nobody:nogroup /srv/jail /usr/bin/id
+```
+
 ## Differences from GNU
 
 None known.
