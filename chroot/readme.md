@@ -22,6 +22,24 @@ $ sudo chroot /srv/jail /bin/sh
 $ sudo chroot --userspec=nobody:nogroup /srv/jail /usr/bin/id
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:chroot 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Run a shell with /srv/jail as its root (needs root)
+(sh:chroot "/srv/jail" :command '("/bin/sh"))
+
+;; As another user and group
+(sh:chroot "/srv/jail" :command '("/usr/bin/id") :userspec "nobody:nogroup")
+```
+
 ## Differences from GNU
 
 None known.
