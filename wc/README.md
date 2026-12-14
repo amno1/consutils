@@ -10,6 +10,12 @@ AVX-512.
 > performance demonstration, not as a drop-in `wc`. Some less-used options and
 > stdin edge cases are not yet on par with GNU `wc`.
 
+For general information about the `wc` command see the [Wikipedia
+article](https://en.wikipedia.org/wiki/Wc_(Unix)). For usage see [the manual
+page](https://man7.org/linux/man-pages/man1/wc.1.html) installed on your system
+or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#wc-invocation).
+
 ---
 
 ## Contents
