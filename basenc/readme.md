@@ -11,6 +11,34 @@ page](https://man7.org/linux/man-pages/man1/basenc.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#basenc-invocation).
 
+## Examples
+
+```console
+# Encode in base64, base32 and base16
+$ printf 'hello' | basenc --base64; printf 'hello' | basenc --base32; printf 'hello' | basenc --base16
+aGVsbG8=
+NBSWY3DP
+68656C6C6F
+
+# Decode
+$ printf 'aGVsbG8=' | basenc --base64 -d; echo
+hello
+
+# The base64 and base32 programs are the same with the encoding fixed
+$ printf 'hi' | base64; printf 'hi' | base32
+aGk=
+NBUQ====
+
+# Wrap the output at 8 columns
+$ printf 'hello world' | base64 -w 8
+aGVsbG8g
+d29ybGQ=
+
+# One byte as bits
+$ printf 'A' | basenc --base2msbf
+01000001
+```
+
 ## Differences from GNU
 
 None known.
