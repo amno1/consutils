@@ -19,6 +19,21 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#logname-inv
 $ logname
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:logname 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The name the user logged in with
+(sh:logname)
+```
+
 ## Differences from GNU
 
 None known.
