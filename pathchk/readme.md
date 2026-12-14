@@ -29,6 +29,26 @@ pathchk: leading '-' in a component of file name '-leading'
 1
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:pathchk 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; A name that is fine
+(sh:pathchk '("/usr/bin/sort"))
+;; => T, NIL
+
+;; Check for portable names
+(sh:pathchk '("good_name" "bad name") :portability t)
+;; => NIL, ("bad name")
+```
+
 ## Differences from GNU
 
 None known.
