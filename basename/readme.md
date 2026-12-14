@@ -12,6 +12,28 @@ page](https://man7.org/linux/man-pages/man1/basename.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#basename-invocation).
 
+## Examples
+
+```console
+# Remove the directory part
+$ basename /usr/bin/sort
+sort
+
+# Remove a suffix as well
+$ basename include/stdio.h .h
+stdio
+
+# Several names at once
+$ basename -a any/str1 any/str2
+str1
+str2
+
+# Same with -s, which also implies -a
+$ basename -s .tar.gz /tmp/a.tar.gz /tmp/b.tar.gz
+a
+b
+```
+
 ## Differences from GNU
 
 None known.
