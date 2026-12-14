@@ -12,6 +12,29 @@ manual page](https://man7.org/linux/man-pages/man1/date.1.html) installed on
 your system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#date-invocation).
 
+## Examples
+
+```console
+# The Unix epoch
+$ date -u -d @0 '+%F %T'
+1970-01-01 00:00:00
+
+# A time stamp in seconds
+$ date -u -d @1700000000 '+%Y-%m-%d %H:%M:%S'
+2023-11-14 22:13:20
+
+# Seconds since the epoch
+$ date -u -d '2026-12-14 15:30' +%s
+1797262200
+
+# Day of the week
+$ date -u -d 2026-12-25 +%A
+Friday
+
+# The current date, formatted
+$ date +%F
+```
+
 ## Differences from GNU
 
 None known. The parser for date strings is our own, so unusual strings are the
