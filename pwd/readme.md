@@ -23,6 +23,24 @@ $ cd /usr && pwd
 $ cd /usr/lib && pwd -P
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:pwd 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The current directory
+(sh:pwd)
+
+;; With symbolic links resolved
+(sh:pwd :physical t)
+```
+
 ## Differences from GNU
 
 None known.
