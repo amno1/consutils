@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/arch
 
-../bin/arch: arch.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/arch: arch.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/arch
 	$(LISP) $(LISPFLAGS) \

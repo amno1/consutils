@@ -9,7 +9,7 @@
        (root (truename (merge-pathnames
                         (make-pathname :directory '(:relative :up :up))
                         dir)))
-       (common-dir (merge-pathnames "common/" root))
+       (common-dir (merge-pathnames "../conslib/" root))
        (base-dir (merge-pathnames "basename/" root)))
   (pushnew common-dir asdf:*central-registry* :test #'equal)
   (pushnew base-dir asdf:*central-registry* :test #'equal)

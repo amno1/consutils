@@ -9,7 +9,7 @@ PROGRAM := ../bin/cat
 
 all: $(PROGRAM)
 
-$(PROGRAM): cat.asd $(wildcard src/*.cl src/kernels/*.cl ../common/*.asd ../common/src/*.cl)
+$(PROGRAM): cat.asd $(wildcard src/*.cl src/kernels/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
 	$(LISP) $(LISPFLAGS) \

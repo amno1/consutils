@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/runcon
 
-../bin/runcon: runcon.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/runcon: runcon.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/runcon
 	$(LISP) $(LISPFLAGS) \

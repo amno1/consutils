@@ -7,7 +7,7 @@
 (let* ((here (make-pathname :directory (pathname-directory *load-truename*)
                             :name nil :type nil))
        (root (truename (merge-pathnames "../../" here))))
-  (pushnew (merge-pathnames "common/" root) asdf:*central-registry*
+  (pushnew (merge-pathnames "../conslib/" root) asdf:*central-registry*
            :test #'equal)
   (pushnew (merge-pathnames "who/" root) asdf:*central-registry* :test #'equal))
 

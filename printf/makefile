@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/printf
 
-../bin/printf: printf.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/printf: printf.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/printf
 	$(LISP) $(LISPFLAGS) \

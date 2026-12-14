@@ -10,7 +10,7 @@ SHELLUTILS_TESTS := shellutils/tests/test-shellutils.cl
 CONSUTILS_DEPS := \
 	consutils.asd \
 	shellutils.asd \
-	$(wildcard bundle/src/*.cl shellutils/src/*.cl common/src/*.cl */*.asd */src/*.cl */src/*/*.cl)
+	$(wildcard bundle/src/*.cl shellutils/src/*.cl ../conslib/src/*.cl */*.asd */src/*.cl */src/*/*.cl)
 
 # Standalone programs that have their own per-directory makefile
 MAKE_PROGS := \

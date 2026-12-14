@@ -23,7 +23,7 @@ TEST-DATA-REPEAT := 280
 
 all: $(PROGRAM)
 
-$(PROGRAM): wordcount.asd $(wildcard src/*.cl src/*/*.cl ../common/*.asd ../common/src/*.cl)
+$(PROGRAM): wordcount.asd $(wildcard src/*.cl src/*/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
 	$(LISP) $(LISPFLAGS) \

@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/printenv
 
-../bin/printenv: printenv.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/printenv: printenv.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/printenv
 	$(LISP) $(LISPFLAGS) \

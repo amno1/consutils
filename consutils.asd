@@ -25,7 +25,7 @@
                                 :name nil :type nil))))
     (when root
       (dolist
-          (subdir '("common" "arch" "basename" "basenc" "cat" "chroot" "date"
+          (subdir '("arch" "basename" "basenc" "cat" "chroot" "date"
                     "dirname" "du" "echo" "env" "expr" "factor" "false"
                     "groups" "hostid" "id" "lbracket" "link" "logname"
                     "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
@@ -37,6 +37,9 @@
                     (make-pathname :directory (list :relative subdir))
                     root)))
           (pushnew dir asdf:*central-registry* :test #'equal)))
+      (let ((conslib (probe-file (merge-pathnames "../conslib/" root))))
+        (when conslib
+          (pushnew conslib asdf:*central-registry* :test #'equal)))
       (asdf:load-asd (merge-pathnames "wc/wordcount.asd" root)))))
 
 (in-package :consutils.system)

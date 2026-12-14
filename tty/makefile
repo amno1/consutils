@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/tty
 
-../bin/tty: tty.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/tty: tty.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/tty
 	$(LISP) $(LISPFLAGS) \

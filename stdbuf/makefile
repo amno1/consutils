@@ -7,7 +7,7 @@ CFLAGS ?= -O2 -Wall -Wextra
 
 all: ../bin/stdbuf ../bin/libstdbuf.so
 
-../bin/stdbuf: stdbuf.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/stdbuf: stdbuf.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/stdbuf
 	$(LISP) $(LISPFLAGS) \

@@ -5,7 +5,7 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/factor
 
-../bin/factor: factor.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/factor: factor.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/factor
 	$(LISP) $(LISPFLAGS) \

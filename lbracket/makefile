@@ -11,7 +11,7 @@ all: ../bin/[ ../bin/test
 ../bin/test: ../bin/lbracket
 	ln -sfn lbracket ../bin/test
 
-../bin/lbracket: lbracket.asd $(wildcard src/*.cl ../common/*.asd ../common/src/*.cl)
+../bin/lbracket: lbracket.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/lbracket
 	$(LISP) $(LISPFLAGS) \
