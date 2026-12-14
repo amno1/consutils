@@ -12,6 +12,17 @@ page](https://man7.org/linux/man-pages/man1/pwd.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#pwd-invocation).
 
+## Examples
+
+```console
+# The current directory
+$ cd /usr && pwd
+/usr
+
+# Physical, with every symbolic link resolved
+$ cd /usr/lib && pwd -P
+```
+
 ## Differences from GNU
 
 None known.
