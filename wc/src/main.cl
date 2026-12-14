@@ -207,7 +207,7 @@ input, or NIL if there is none."
          (text (with-output-to-string (*standard-output*)
                  (setf status (%run-wc config))))
          (written (write-names text)))
-    (max status written (%close-standard-input config))))
+    (the fixnum (max status written (%close-standard-input config)))))
 
 (define-main ("wc" :handle-interrupt nil
                    :extra-handlers ((user-abort () (terpri) 130)))
