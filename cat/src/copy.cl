@@ -52,8 +52,6 @@
    pipe and input can accept.")
 (defconstant +pipe-size+ (* 1024 1024)
   "Target pipe capacity (matches Linux's default pipe-max-size).")
-(defconstant +default-pipe-size+ 65536
-  "Conservative fallback chunk size when F_GETPIPE_SZ is unavailable.")
 (defconstant +copy-range-max+ (ash 1 30)
   "Bytes per copy_file_range/sendfile call; a large one lets the file
    system do the work in one piece (cat.c passes nearly SSIZE_MAX).")
@@ -67,34 +65,6 @@
     (in-fd sb-alien:int)
     (offset sb-sys:system-area-pointer)
     (count sb-alien:unsigned-long)))
-
-(defun %pipe-size (fd)
-  "Current capacity of pipe FD in bytes, or NIL if unavailable."
-  (declare (type fixnum fd))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  #+linux
-  (handler-case
-      (let ((n (sb-posix:fcntl fd +f-getpipe-sz+)))
-        (and (> n 0) n))
-    (sb-posix:syscall-error () nil))
-  #-linux
-  nil)
-
-(defun %grow-pipe (fd target)
-  "Try to enlarge pipe FD up to TARGET bytes without shrinking it.
-   Returns the resulting capacity (or +DEFAULT-PIPE-SIZE+ if unknown)."
-  (declare (type fixnum fd target))
-  (let ((cur (%pipe-size fd)))
-    (when (null cur)
-      (set-pipe-size fd target)
-      (return-from %grow-pipe +default-pipe-size+))
-    (loop for want of-type fixnum = target then (ash want -1)
-          while (> want cur)
-          ;; The answer is the capacity the pipe has after the attempt.
-          do (let ((now (set-pipe-size fd want)))
-               (when (> now cur)
-                 (return now)))
-          finally (return cur))))
 
 ;;; What the inputs of one run share: a pipe of our own, kept from one input
 ;;; to the next as cat.c does, and a buffer.  Neither is made before it is
@@ -217,7 +187,7 @@
           (multiple-value-bind (rd wr) (sb-posix:pipe)
             (setf (shared-rd p) rd
                   (shared-wr p) wr
-                  (shared-chunk p) (%grow-pipe wr +pipe-size+))
+                  (shared-chunk p) (grow-pipe wr +pipe-size+))
             t)
         (sb-posix:syscall-error () nil))))
 

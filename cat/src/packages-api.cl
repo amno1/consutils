@@ -40,13 +40,13 @@
   (:import-from #:consutils.pool
    #:ncpus)
   (:import-from #:consutils.io
-   #:+f-getpipe-sz+
    #:%write
    #:%splice
    #:%aligned-alloc
    #:%free
    #:full-write
    #:set-pipe-size
+   #:grow-pipe
    #:null-sap)
   (:local-nicknames #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
                     (#:avx2 #:sb-simd-avx2)

@@ -199,7 +199,7 @@ input afterwards, if FILES name it."
   ;; most that much.  Grow it without shrinking an already larger pipe.
   (when (and (null (output-fmt output))
              (sb-posix:s-isfifo (output-mode output)))
-    (%grow-pipe (output-fd output) +pipe-size+)))
+    (grow-pipe (output-fd output) +pipe-size+)))
 
 (defun %run-into (config out-fd st close-stdin)
   "Concatenate the files of CONFIG to OUT-FD, whose status is ST."
