@@ -18,6 +18,24 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#runcon-invo
 $ runcon -t user_t id -Z
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:runcon 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Print the current SELinux context
+(sh:runcon)
+
+;; Run a command in another context
+(sh:runcon :type "user_t" :command '("id" "-Z"))
+```
+
 ## Differences from GNU
 
 None known.
