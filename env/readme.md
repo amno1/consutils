@@ -36,6 +36,33 @@ $ env -C /usr pwd
 /usr
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:env 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Run a program with an extra variable
+(sh:env :set '("FOO=1") :command '("sh" "-c" "echo $FOO"))
+;; prints: 1
+;; => 0
+
+;; Remove a variable
+(sh:env :unset '("HOME") :command '("sh" "-c" "echo \"[$HOME]\""))
+;; prints: []
+;; => 0
+
+;; Run in another directory
+(sh:env :chdir "/usr" :command '("pwd"))
+;; prints: /usr
+;; => 0
+```
+
 ## Differences from GNU
 
 None known.
