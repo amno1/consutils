@@ -20,6 +20,26 @@ $ touch f; unlink f; [ -e f ] || echo gone
 gone
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:unlink 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Remove a file
+(sh:tee '("f") :input "x" :stream nil)
+;; => T
+(sh:unlink "f")
+;; => T
+(probe-file "f")
+;; => NIL
+```
+
 ## Differences from GNU
 
 None known.
