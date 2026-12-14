@@ -448,7 +448,10 @@ Returns T on success, NIL on invalid format."
 
 (defun %set-cooked (mode)
   "Put MODE into the cooked state."
-  (declare (type termios-buf mode))
+  (declare (type termios-buf mode)
+           ;; VMIN and VTIME differ from VEOF and VEOL on Linux, so the two
+           ;; branches that serve systems where they share an index are dead.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%change (tm-iflag mode) 0
            (logior +brkint+ +ignpar+ +istrip+ +icrnl+ +ixon+))
   (%change (tm-oflag mode) 0 +opost+)
