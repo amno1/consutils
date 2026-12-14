@@ -12,6 +12,18 @@ article](https://en.wikipedia.org/wiki/True_and_false_(commands)). For usage see
 on your system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#false-invocation).
 
+## Examples
+
+```console
+# It only fails
+$ false; echo $?
+1
+
+# Use it in a condition
+$ false || echo failed
+failed
+```
+
 ## Differences from GNU
 
 None known.
