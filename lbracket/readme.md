@@ -32,6 +32,36 @@ $ env test abc = abc; echo $?
 0
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:test 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Test a file
+(sh:test "-f" "/etc/passwd")
+;; => T
+
+;; Compare numbers
+(sh:test "3" "-lt" "5")
+;; => T
+
+;; Strings, and a directory
+(sh:test "abc" "=" "abd")
+;; => NIL
+(sh:test "-d" "/tmp")
+;; => T
+
+;; Combine with -a and -o, and negate
+(sh:test "!" "-e" "/no/such/file")
+;; => T
+```
+
 ## Differences from GNU
 
 None known.
