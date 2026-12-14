@@ -12,6 +12,26 @@ page](https://man7.org/linux/man-pages/man1/test.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#test-invocation).
 
+## Examples
+
+```console
+# Test a file (run through env so that the program, not the shell builtin, runs)
+$ env [ -f /etc/passwd ]; echo $?
+0
+
+# Compare numbers; the closing bracket is required for [
+$ env [ 3 -lt 5 ]; echo $?
+0
+
+# The same as test
+$ env test -d /tmp; echo $?
+0
+
+# Strings
+$ env test abc = abc; echo $?
+0
+```
+
 ## Differences from GNU
 
 None known.
