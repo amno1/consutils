@@ -10,6 +10,22 @@ page](https://man7.org/linux/man-pages/man1/stty.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stty-invocation).
 
+## Examples
+
+```console
+# The size of the terminal
+$ stty size
+
+# All settings, in a form to read
+$ stty -a
+
+# Turn echo off for a password, then on again
+$ stty -echo; read -r secret; stty echo
+
+# Save the settings and restore them
+$ saved=$(stty -g); stty raw; stty "$saved"
+```
+
 ## Differences from GNU
 
 None known.
