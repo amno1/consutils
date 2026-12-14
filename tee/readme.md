@@ -11,6 +11,26 @@ page](https://man7.org/linux/man-pages/man1/tee.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#tee-invocation).
 
+## Examples
+
+```console
+# Write a copy to a file
+$ echo hi | tee out.txt; cat out.txt
+hi
+hi
+
+# Append
+$ echo more | tee -a out.txt; cat out.txt
+more
+hi
+more
+
+# Several files
+$ echo x | tee a b > /dev/null; cat a b
+x
+x
+```
+
 ## Differences from GNU
 
 - An option GNU `tee` does not have: `--method=auto|splice|read-write` chooses the
