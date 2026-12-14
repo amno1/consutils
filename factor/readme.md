@@ -12,6 +12,27 @@ page](https://man7.org/linux/man-pages/man1/factor.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#factor-invocation).
 
+## Examples
+
+```console
+# Prime factors
+$ factor 360
+360: 2 2 2 3 3 5
+
+# Several numbers, also from standard input
+$ echo 17 100 | factor
+17: 17
+100: 2 2 5 5
+
+# With exponents
+$ factor -h 360
+360: 2^3 3^2 5
+
+# A big number
+$ factor 18446744073709551615
+18446744073709551615: 3 5 17 257 641 65537 6700417
+```
+
 ## Differences from GNU
 
 None known.
