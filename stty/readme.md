@@ -26,6 +26,25 @@ $ stty -echo; read -r secret; stty echo
 $ saved=$(stty -g); stty raw; stty "$saved"
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:stty 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; All settings
+(sh:stty :all t)
+
+;; Turn echo off, then on again
+(sh:stty :settings '("-echo"))
+(sh:stty :settings '("echo"))
+```
+
 ## Differences from GNU
 
 None known.
