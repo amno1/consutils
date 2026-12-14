@@ -73,6 +73,7 @@
     (sb-sys:sap-ref-32 sap offset)))
 
 (defun (setf %mode-word) (v m offset)
+  (declare (type (integer #.(- (expt 2 63)) #.(1- (expt 2 64))) v))
   (let ((u (ldb (byte 32 0) v)))
     (%with-termios-sap (sap m)
       (setf (sb-sys:sap-ref-32 sap offset) u))
