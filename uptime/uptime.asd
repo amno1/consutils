@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("consutils-common" "consutils-utmp")
+  :depends-on ("conslib-common" "conslib-utmp")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -33,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:uptime/api "consutils-common" "consutils-utmp")
+  :depends-on (:uptime/api "conslib-common" "conslib-utmp")
   :build-operation program-op
   :build-pathname "../bin/uptime"
   :entry-point "uptime::main"

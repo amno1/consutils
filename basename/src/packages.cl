@@ -19,7 +19,7 @@
 (defpackage #:basename.cli
   (:nicknames #:basename)
   (:use #:cl #:basename.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:+lc-all+
    #:%setlocale

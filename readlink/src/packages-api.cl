@@ -18,7 +18,7 @@
 
 (defpackage #:readlink.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:split-string
    #:errno
    #:clear-errno

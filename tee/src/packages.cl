@@ -19,7 +19,7 @@
 (defpackage #:tee.cli
   (:nicknames #:tee)
   (:use #:cl #:tee.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:argmatch-message
    #:program-usage-failure
    #:*help-header*

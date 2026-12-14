@@ -19,7 +19,7 @@
 (defpackage #:readlink.cli
   (:nicknames #:readlink)
   (:use #:cl #:readlink.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:out-name
    #:listing-quoting-style

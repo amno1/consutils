@@ -19,7 +19,7 @@
 (defpackage #:runcon.cli
   (:nicknames #:runcon)
   (:use #:cl #:runcon.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:with-cli-args

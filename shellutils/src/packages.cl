@@ -19,7 +19,7 @@
 (defpackage #:shellutils
   (:use #:cl)
   (:shadow #:sleep)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:strerror)
   (:export
    #:arch

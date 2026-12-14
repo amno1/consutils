@@ -21,7 +21,7 @@
   (:import-from #:character-classes
    #:decimal-digit-char-p
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstring
    #:errno
    #:cstr

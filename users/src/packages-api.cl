@@ -18,11 +18,11 @@
 
 (defpackage #:users.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*program-name*
    #:quotef-arg
    #:strerror)
-  (:import-from #:consutils.utmp
+  (:import-from #:conslib.utmp
    #:utmp-entry
    #:+user-process+
    #:+utmp-file+

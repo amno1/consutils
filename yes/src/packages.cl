@@ -19,7 +19,7 @@
 (defpackage #:yes.cli
   (:nicknames #:yes)
   (:use #:cl #:yes.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:*program-name*

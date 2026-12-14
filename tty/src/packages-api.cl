@@ -18,7 +18,7 @@
 
 (defpackage #:tty.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:%isatty)
   (:export
    #:terminalp

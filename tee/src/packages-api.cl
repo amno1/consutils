@@ -18,7 +18,7 @@
 
 (defpackage #:tee.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fd-mode
    #:mode-type-p
    #:+s-ifblk+
@@ -32,7 +32,7 @@
    #:argmatch
    #:%tee
    #:%poll)
-  (:import-from #:consutils.io
+  (:import-from #:conslib.io
    #:%write
    #:%splice
    #:alloc-pages

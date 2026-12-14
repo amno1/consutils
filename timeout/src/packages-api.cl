@@ -18,7 +18,7 @@
 
 (defpackage #:timeout.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:+clock-realtime+
    #:signal-number
    #:sig-to-str
@@ -58,7 +58,7 @@
    #:%timer-delete
    #:%prctl2
    #:%setrlimit)
-  (:import-from #:consutils.duration
+  (:import-from #:conslib.duration
    #:parse-duration
    #:dtotimespec)
   (:export

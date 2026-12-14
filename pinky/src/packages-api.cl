@@ -20,7 +20,7 @@
   (:use #:cl)
   (:import-from #:character-classes
    #:lowercase-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstr
    #:with-cstrings
    #:quotef-arg
@@ -34,7 +34,7 @@
    #:format-local-time
    #:+unix-to-universal+
    #:+exit-failure+)
-  (:import-from #:consutils.utmp
+  (:import-from #:conslib.utmp
    #:utmp-entry
    #:utmp-entry-ut-type
    #:utmp-entry-ut-pid

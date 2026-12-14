@@ -23,7 +23,7 @@
   (:import-from #:character-classes
    #:decimal-digit-char-p
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:diag

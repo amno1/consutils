@@ -19,7 +19,7 @@
 (defpackage #:printf.cli
   (:nicknames #:printf)
   (:use #:cl #:printf.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:cstr
    #:define-main

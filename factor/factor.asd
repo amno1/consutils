@@ -31,7 +31,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("character-classes" "consutils-common")
+  :depends-on ("character-classes" "conslib-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -43,7 +43,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:factor/api "sb-posix" "consutils-common")
+  :depends-on (:factor/api "sb-posix" "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/factor"
   :entry-point "factor::main"

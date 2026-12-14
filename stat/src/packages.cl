@@ -19,7 +19,7 @@
 (defpackage #:stat.cli
   (:nicknames #:stat)
   (:use #:cl #:stat.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:argmatch-message
    #:*help-header*
    #:define-main
@@ -30,7 +30,7 @@
    #:print-version-info
    #:argmatch
    #:with-help-and-version)
-  (:import-from #:consutils.selinux
+  (:import-from #:conslib.selinux
    #:selinux-enabled-p)
   (:import-from #:stat.api
    #:with-cstrings

@@ -20,7 +20,7 @@
   (:use #:cl)
   (:import-from #:character-classes
    #:word-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstring
    #:errno
    #:with-cstrings

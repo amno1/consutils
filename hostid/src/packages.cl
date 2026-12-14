@@ -19,7 +19,7 @@
 (defpackage #:hostid.cli
   (:nicknames #:hostid)
   (:use #:cl #:hostid.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:define-main

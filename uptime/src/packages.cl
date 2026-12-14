@@ -19,14 +19,14 @@
 (defpackage #:uptime.cli
   (:nicknames #:uptime)
   (:use #:cl #:uptime.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*
    #:parse-standard-args
    #:print-version-info
    #:with-help-and-version)
-  (:import-from #:consutils.utmp
+  (:import-from #:conslib.utmp
    #:run-with-utmp-operand)
   (:export
    #:utmp-entry

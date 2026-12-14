@@ -18,7 +18,7 @@
 
 (defpackage #:runcon.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:errno
    #:sap-byte-string
    #:clear-errno
@@ -37,13 +37,13 @@
    #:+exit-cannot-invoke+
    #:+exit-enoent+
    #:exec-command)
-  (:import-from #:consutils.selinux
+  (:import-from #:conslib.selinux
    #:+enotsup+
    #:selinux-function
    #:selinux-enabled-p
    #:free-context
    #:file-context)
-  (:import-from #:consutils.io
+  (:import-from #:conslib.io
    #:null-sap)
   (:export
    #:selinux-enabled-p

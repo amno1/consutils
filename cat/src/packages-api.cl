@@ -21,7 +21,7 @@
 
 (defpackage #:cat.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fd-status
    #:file-status-dev
    #:file-status-ino
@@ -37,9 +37,9 @@
    #:quote-name
    #:%read
    #:diag)
-  (:import-from #:consutils.pool
+  (:import-from #:conslib.pool
    #:ncpus)
-  (:import-from #:consutils.io
+  (:import-from #:conslib.io
    #:%write
    #:%splice
    #:%aligned-alloc

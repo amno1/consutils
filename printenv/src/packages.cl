@@ -19,7 +19,7 @@
 (defpackage #:printenv.cli
   (:nicknames #:printenv)
   (:use #:cl #:printenv.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:*program-name*

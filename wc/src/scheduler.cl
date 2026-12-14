@@ -128,13 +128,13 @@ subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
 
 (defun shutdown-worker-pool ()
   "Shut down all worker threads and free allocated foreign memory."
-  (consutils.pool:shutdown-pool))
+  (conslib.pool:shutdown-pool))
 
 (defun ensure-worker-pool (nthreads chunk-size)
   "Ensure the shared worker pool has at least (1- NTHREADS) workers and
 CHUNK-SIZE buffers."
   (declare (type fixnum nthreads chunk-size))
-  (consutils.pool:prewarm (max 0 (1- nthreads))
+  (conslib.pool:prewarm (max 0 (1- nthreads))
                           :buffer-size (max 64 chunk-size)
                           :pad-before 64
                           :pad-after 64))
@@ -228,7 +228,7 @@ CHUNK-SIZE buffers."
              (type (simple-array fixnum (*))
                    lines-vec words-vec chars-vec end-vec any-vec first-vec))
     (multiple-value-bind (actual worker-err)
-        (consutils.pool:run-parallel
+        (conslib.pool:run-parallel
          nthreads
          (lambda (tid actual-n buf-sap)
            (declare (type (integer 0 4095) tid)

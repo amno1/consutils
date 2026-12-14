@@ -90,7 +90,7 @@
 
 (defun base-name (name)
   "Return the last component of NAME with trailing slashes stripped.
-Mirrors gnulib's base_name via CONSUTILS.COMMON:PROGRAM-BASENAME.
+Mirrors gnulib's base_name via CONSLIB.COMMON:PROGRAM-BASENAME.
 
   (base-name \"a/b/c\")  => \"c\"
   (base-name \"a/b/\")   => \"b\"

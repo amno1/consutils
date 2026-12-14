@@ -19,7 +19,7 @@
 (defpackage #:dirname.cli
   (:nicknames #:dirname)
   (:use #:cl #:dirname.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:program-usage-failure

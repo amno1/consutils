@@ -22,7 +22,7 @@
    #:decimal-digit-char-p
    #:hex-digit-char-p
    #:octal-digit-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:+at-fdcwd+
    #:+at-symlink-nofollow+
    #:+s-ifmt+
@@ -78,11 +78,11 @@
    #:octets
    #:default-quoting-style
    #:+exit-failure+)
-  (:import-from #:consutils.selinux
+  (:import-from #:conslib.selinux
    #:selinux-enabled-p
    #:file-context
    #:fd-context)
-  (:import-from #:consutils.util
+  (:import-from #:conslib.util
    #:out-flush
    #:out-push-byte
    #:out-push-string)

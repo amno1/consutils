@@ -20,7 +20,7 @@
 ;;; Commentary:
 
 ;;; DIRNAME, the whole operation without any I/O; the work is done by DIR-NAME
-;;; of consutils.common.  OUTPUT-DIRNAME and DIRNAME-BATCH write what it gives.
+;;; of conslib.common.  OUTPUT-DIRNAME and DIRNAME-BATCH write what it gives.
 
 ;;; Code:
 

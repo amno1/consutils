@@ -28,7 +28,7 @@
 (defpackage #:cat.cli
   (:nicknames #:cat)
   (:use #:cl #:cat.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:quote-arg
    #:*help-header*
    #:define-main

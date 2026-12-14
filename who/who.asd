@@ -32,7 +32,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "character-classes" "consutils-common" "consutils-utmp")
+  :depends-on ("sb-posix" "character-classes" "conslib-common" "conslib-utmp")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -45,7 +45,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:who/api "consutils-common")
+  :depends-on (:who/api "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/who"
   :entry-point "who::main"

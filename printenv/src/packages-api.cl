@@ -18,7 +18,7 @@
 
 (defpackage #:printenv.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*quoting-styles*
    #:match-quoting-style
    #:quote-string

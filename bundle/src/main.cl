@@ -89,10 +89,10 @@
 (defun main ()
   "Multicall dispatcher for consutils."
   (sb-ext:disable-debugger)
-  (consutils.common:use-byte-error-output)
+  (conslib.common:use-byte-error-output)
   (let* ((argv sb-ext:*posix-argv*)
          (argv0 (the string (or (first argv) "consutils")))
-         (bname (consutils.common:program-basename argv0))
+         (bname (conslib.common:program-basename argv0))
          (direct (assoc bname (the list *applets*) :test #'string=)))
     (when direct
       (funcall (the function (cdr direct)))

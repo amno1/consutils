@@ -18,7 +18,7 @@
 
 (defpackage #:swar
   (:use #:cl)
-  (:import-from #:consutils.common #:fpopcount #:ftzcnt)
+  (:import-from #:conslib.common #:fpopcount #:ftzcnt)
   (:export #:fpopcount
            #:ftzcnt
            #:null-byte-count
@@ -35,7 +35,7 @@
 
 (defpackage #:wordcount.api
   (:use #:cl #+avx2 #:sb-simd-avx2)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fpopcount
    #:ftzcnt
    #:%setlocale

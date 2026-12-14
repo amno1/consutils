@@ -18,7 +18,7 @@
 
 (defpackage #:hostid.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:%gethostid)
   (:export
    #:host-id

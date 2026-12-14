@@ -19,7 +19,7 @@
 (defpackage #:true.cli
   (:nicknames #:true)
   (:use #:cl #:true.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:print-version-info
    #:define-main

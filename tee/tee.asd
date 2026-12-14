@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "consutils-pool" "consutils-common" "consutils-io")
+  :depends-on ("sb-posix" "conslib-pool" "conslib-common" "conslib-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -34,7 +34,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:tee/api "sb-posix" "consutils-common")
+  :depends-on (:tee/api "sb-posix" "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/tee"
   :entry-point "tee::main"

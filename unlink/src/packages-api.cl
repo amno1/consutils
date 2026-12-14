@@ -18,7 +18,7 @@
 
 (defpackage #:unlink.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:shell-quote
    #:strerror
    #:*program-name*)

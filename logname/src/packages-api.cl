@@ -18,7 +18,7 @@
 
 (defpackage #:logname.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:%getlogin-r
    #:+erange+
    #:system-string)

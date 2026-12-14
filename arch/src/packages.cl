@@ -19,7 +19,7 @@
 (defpackage #:arch.cli
   (:nicknames #:arch)
   (:use #:cl #:arch.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:usage-fail

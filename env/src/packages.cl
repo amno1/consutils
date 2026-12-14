@@ -21,7 +21,7 @@
   (:use #:cl #:env.api)
   (:import-from #:character-classes
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:split-string
    #:usage-fail
    #:program-usage-failure

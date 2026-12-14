@@ -18,7 +18,7 @@
 
 (defpackage #:whoami.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:errno
    #:%geteuid
    #:clear-errno)

@@ -87,7 +87,7 @@ Returns (values fd chosen-path err1 err2 in-home-path)."
   "Ignore SIGHUP and execvp COMMAND with ARGV-LIST. Only returns on failure
 (errno)."
   (%signal sb-posix:sighup (sb-sys:int-sap 1))  ; SIG_IGN
-  (consutils.common:exec-command argv-list))
+  (conslib.common:exec-command argv-list))
 
 (defun spawn-nohup (command &key home-dir environment (reset-signals t)
                                  (wait nil) quiet)

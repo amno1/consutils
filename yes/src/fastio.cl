@@ -48,7 +48,7 @@
     (nr-segs sb-alien:unsigned-long)
     (flags sb-alien:unsigned-int)))
 
-;; The splice, buffer and pipe sizing helpers come from consutils.io, shared
+;; The splice, buffer and pipe sizing helpers come from conslib.io, shared
 ;; with cat and tee.  vmsplice is used by yes alone.
 
 (declaim (inline pipe-splice-size))

@@ -19,7 +19,7 @@
 (defpackage #:chroot.cli
   (:nicknames #:chroot)
   (:use #:cl #:chroot.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:with-cli-args

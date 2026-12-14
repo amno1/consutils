@@ -19,7 +19,7 @@
 (defpackage #:stty.cli
   (:nicknames #:stty)
   (:use #:cl #:stty.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstr
    #:cstring
    #:%close
@@ -34,7 +34,7 @@
    #:match-long-option-arg
    #:maybe-exit
    #:print-version-info)
-  (:import-from #:consutils.util
+  (:import-from #:conslib.util
    #:out-push-string
    #:quotef)
   (:export

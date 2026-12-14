@@ -26,7 +26,7 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(consutils.common:read-names-as-bytes)
+(conslib.common:read-names-as-bytes)
 
 (defun %dispatch (config mode)
   "Do what CONFIG asks for and return the exit status."
@@ -41,16 +41,16 @@
   "Run the applet MODE (:base64, :base32 or :basenc) and exit the process."
   (sb-ext:disable-debugger)
   (%setlocale +lc-all+ "")
-  (consutils.common:close-substitute-descriptor)
-  (consutils.common:restore-sigpipe)
-  (consutils.common:initialize-program-name default-name)
+  (conslib.common:close-substitute-descriptor)
+  (conslib.common:restore-sigpipe)
+  (conslib.common:initialize-program-name default-name)
   (handler-case
       (let* ((config (parse-cli-args (rest sb-ext:*posix-argv*) mode))
              (status (%dispatch config mode)))
         (finish-output)
         (sb-ext:exit :code status :abort t))
     (error (e)
-      (consutils.common:diag "~a" (consutils.common:error-text e))
+      (conslib.common:diag "~a" (conslib.common:error-text e))
       (sb-ext:exit :code 1 :abort t))))
 
 ;;; main.cl ends here

@@ -19,7 +19,7 @@
 (defpackage #:uname.cli
   (:nicknames #:uname)
   (:use #:cl #:uname.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*

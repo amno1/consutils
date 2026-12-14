@@ -18,7 +18,7 @@
 
 (defpackage #:dirname.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:needs-shell-quote-p
    #:shell-quote
    #:dir-name

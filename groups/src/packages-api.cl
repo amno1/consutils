@@ -18,7 +18,7 @@
 
 (defpackage #:groups.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:errno
    #:lookup-pwnam
    #:user-entry-uid

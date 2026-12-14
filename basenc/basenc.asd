@@ -40,8 +40,8 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "sb-simd" "consutils-common"
-               "consutils-io")
+  :depends-on ("sb-posix" "sb-simd" "conslib-common"
+               "conslib-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -75,7 +75,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:basenc/api "consutils-common")
+  :depends-on (:basenc/api "conslib-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")

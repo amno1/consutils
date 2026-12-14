@@ -21,7 +21,7 @@
   (:use #:cl #:nice.api)
   (:import-from #:character-classes
    #:decimal-digit-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:with-cli-args

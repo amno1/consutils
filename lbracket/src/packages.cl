@@ -19,7 +19,7 @@
 (defpackage #:lbracket.cli
   (:nicknames #:lbracket)
   (:use #:cl #:lbracket.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstr
    #:cstring
    #:*program-name*

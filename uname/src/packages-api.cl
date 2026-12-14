@@ -18,7 +18,7 @@
 
 (defpackage #:uname.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:utsname-strings
    #:strerror)
   (:export

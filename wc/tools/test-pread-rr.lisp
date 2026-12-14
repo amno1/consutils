@@ -31,7 +31,7 @@
 
 (defun wc-pread-mt (path &key (nthreads 8) (buf-size (* 256 1024)))
   (let* ((fd (sb-posix:open path sb-posix:o-rdonly))
-         (size (consutils.common:file-status-size (consutils.common:fd-status fd)))
+         (size (conslib.common:file-status-size (conslib.common:fd-status fd)))
          (blocks (ceiling size buf-size))
          (results (make-array nthreads :initial-element nil)))
     ;; posix_fadvise

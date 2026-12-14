@@ -19,7 +19,7 @@
 (defpackage #:pathchk.cli
   (:nicknames #:pathchk)
   (:use #:cl #:pathchk.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:with-cli-args

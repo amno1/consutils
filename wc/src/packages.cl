@@ -38,7 +38,7 @@
 
 (defpackage #:wordcount.cli
   (:use #:cl #:with-user-abort #:wordcount.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fd-status
    #:path-status
    #:mode-type-p

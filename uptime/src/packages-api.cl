@@ -18,13 +18,13 @@
 
 (defpackage #:uptime.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:strerror
    #:*program-name*
    #:+unix-to-universal+
    #:format-local-time
    #:%getloadavg)
-  (:import-from #:consutils.utmp
+  (:import-from #:conslib.utmp
    #:utmp-entry
    #:utmp-entry-ut-type
    #:utmp-entry-ut-tv-sec

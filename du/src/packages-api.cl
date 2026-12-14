@@ -23,7 +23,7 @@
    #:decimal-digit-char-p
    #:hex-digit-char-p
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:out-name
    #:listing-quoting-style
    #:+at-fdcwd+

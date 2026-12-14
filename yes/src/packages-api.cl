@@ -18,7 +18,7 @@
 
 (defpackage #:yes.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fd-mode
    #:mode-type-p
    #:+s-ififo+
@@ -26,7 +26,7 @@
    #:errno
    #:cstr
    #:with-cstrings)
-  (:import-from #:consutils.io
+  (:import-from #:conslib.io
    #:+page-size+
    #:+splice-f-move+
    #:+splice-f-gift+

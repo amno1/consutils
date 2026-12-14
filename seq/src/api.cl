@@ -457,7 +457,7 @@ the vector holding the sum."
      (if (minusp val) +neg-zero-dbl+ 0.0d0))
     (t (coerce val 'double-float))))
 
-;;; Output buffer, the one of consutils.common
+;;; Output buffer, the one of conslib.common
 
 ;; Decimals past this many are zeros: no operand has more of them.
 (defconstant +exact-decimals+ 16500)

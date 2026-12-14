@@ -34,7 +34,7 @@
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (every (lambda (s) (every (lambda (c) (< (char-code c) 256)) s))
              strings)
-      (consutils.common:name-external-format)
+      (conslib.common:name-external-format)
       :utf-8))
 
 (defun %encode (string format)
@@ -57,7 +57,7 @@ back a string of bytes."
   ;; Public Lisp API: the string is of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((format (%text-format string)))
-    (%decode (consutils.common:string-bytes
+    (%decode (conslib.common:string-bytes
               (funcall formatter (%encode string format)))
              format)))
 
@@ -81,7 +81,7 @@ back a string of bytes."
                  :external-format
                  (if bytes-p
                      :default
-                     (list (consutils.common:name-external-format)
+                     (list (conslib.common:name-external-format)
                            :replacement (code-char #xfffd)))))
          (buffer (make-array 4096 :element-type type)))
     (loop for n = (read-sequence buffer in)
@@ -95,13 +95,13 @@ back a string of bytes."
   (loop for input in inputs
         for status = (and (stringp input)
                           (string/= input "-")
-                          (ignore-errors (consutils.common:path-status input)))
+                          (ignore-errors (conslib.common:path-status input)))
         unless (and status
-                    (consutils.common:mode-type-p
-                     (consutils.common:file-status-mode status)
-                     consutils.common:+s-ifreg+))
+                    (conslib.common:mode-type-p
+                     (conslib.common:file-status-mode status)
+                     conslib.common:+s-ifreg+))
           return nil
-        sum (consutils.common:file-status-size status) into total
+        sum (conslib.common:file-status-size status) into total
         finally (return (< 0 total 65536))))
 
 (defun %call-with-spool (stream fn)

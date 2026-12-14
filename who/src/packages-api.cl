@@ -20,14 +20,14 @@
   (:use #:cl)
   (:import-from #:character-classes
    #:printing-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstr
    #:with-cstrings
    #:+unix-to-universal+
    #:%ttyname
    #:hard-locale-time-p
    #:format-local-time)
-  (:import-from #:consutils.utmp
+  (:import-from #:conslib.utmp
    #:utmp-entry
    #:utmp-entry-ut-type
    #:utmp-entry-ut-pid

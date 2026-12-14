@@ -22,7 +22,7 @@
 ;; same reason as in wordcount: their exports clash with the AVX2 ones.
 (defpackage #:basenc.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*program-name*
    #:string-bytes
    #:error-text
@@ -32,7 +32,7 @@
    #:quotef-arg
    #:diag-errno
    #:%read)
-  (:import-from #:consutils.io
+  (:import-from #:conslib.io
    #:%write
    #:%aligned-alloc
    #:%free)

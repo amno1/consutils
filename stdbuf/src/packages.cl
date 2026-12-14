@@ -19,7 +19,7 @@
 (defpackage #:stdbuf.cli
   (:nicknames #:stdbuf)
   (:use #:cl #:stdbuf.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*

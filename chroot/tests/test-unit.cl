@@ -11,7 +11,7 @@
   (pushnew chroot-dir asdf:*central-registry* :test #'equal)
   (let ((asd (merge-pathnames "chroot.asd" chroot-dir)))
     (asdf:load-asd asd))
-  (let ((common-asd (merge-pathnames "../../conslib/consutils-common.asd" chroot-dir))
+  (let ((common-asd (merge-pathnames "../../conslib/conslib-common.asd" chroot-dir))
         (cc-asd (merge-pathnames "../../character-classes/character-classes.asd" chroot-dir)))
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd)))
@@ -97,7 +97,7 @@
            (chroot.api:parse-additional-groups ",,")))
 
 ;;; 4. No stale errno in diagnostics
-(let ((consutils.common:*program-name* "chroot"))
+(let ((conslib.common:*program-name* "chroot"))
   (multiple-value-bind (errtext vals)
       (capture-fd2
        (lambda ()
@@ -119,7 +119,7 @@
 "))))
 
 ;;; 5. user-groups returns (VALUES GIDS NIL) cleanly
-(multiple-value-bind (gids err) (consutils.common:user-groups "root" 0)
+(multiple-value-bind (gids err) (conslib.common:user-groups "root" 0)
   (check-cond "user-groups root returns list" (and (listp gids) (member 0 gids)))
   (check-eq "user-groups root nil err" nil err))
 
@@ -200,7 +200,7 @@
 ;;; 8. spawn-chroot signaled child, wait=nil, and enoent
 (with-temp-dir (dir "spawn-chroot-")
   (let ((wrapper (path-join dir "fake-chroot.sh"))
-        (consutils.common:*program-name* "chroot"))
+        (conslib.common:*program-name* "chroot"))
     (write-bytes-file wrapper
                       (latin1->bytes (format nil "#!/bin/sh~%shift 2~%exec \"$@\"~%")))
     (sb-posix:chmod wrapper #o755)
@@ -227,7 +227,7 @@
            (chroot.api:spawn-chroot "/" :program-path "/nonexistent_chroot_prog_xyz"
                                         :wait t)))
       (check-eq "spawn-chroot enoent return"
-                (list nil consutils.common:+exit-enoent+ sb-posix:enoent)
+                (list nil conslib.common:+exit-enoent+ sb-posix:enoent)
                 vals)
       (check-cond "spawn-chroot enoent diag"
                   (starts-with-p errtext "chroot: cannot run '/nonexistent_chroot_prog_xyz': ")))))

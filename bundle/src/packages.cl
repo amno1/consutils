@@ -18,7 +18,7 @@
 
 (defpackage #:consutils
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstr
    #:cstring)
   (:export #:main #:*applets*))

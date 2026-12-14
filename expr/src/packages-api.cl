@@ -20,7 +20,7 @@
   (:use #:cl)
   (:import-from #:character-classes
    #:decimal-digit-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:%strcoll
    #:system-octets
    #:system-string

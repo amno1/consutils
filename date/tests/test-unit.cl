@@ -10,7 +10,7 @@
        (date-dir (truename (merge-pathnames "../" test-dir))))
   (pushnew date-dir asdf:*central-registry* :test #'equal)
   (let ((asd (merge-pathnames "date.asd" date-dir))
-        (common-asd (merge-pathnames "../../conslib/consutils-common.asd" date-dir))
+        (common-asd (merge-pathnames "../../conslib/conslib-common.asd" date-dir))
         (cc-asd (merge-pathnames "../../character-classes/character-classes.asd" date-dir)))
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd))
@@ -197,7 +197,7 @@
         (when wfd (ignore-errors (sb-posix:close wfd)))
         (ignore-errors (sb-posix:close rfd))))))
 
-(let ((consutils.common:*program-name* "date"))
+(let ((conslib.common:*program-name* "date"))
   (multiple-value-bind (err vals)
       (capture-fd2
        (lambda ()

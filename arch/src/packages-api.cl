@@ -18,7 +18,7 @@
 
 (defpackage #:arch.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:cstring
    #:errno
    #:cstr

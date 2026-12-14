@@ -19,7 +19,7 @@
 (defpackage #:sleep.cli
   (:nicknames #:sleep)
   (:use #:cl #:sleep.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:define-main

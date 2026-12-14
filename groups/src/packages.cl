@@ -19,7 +19,7 @@
 (defpackage #:groups.cli
   (:nicknames #:groups)
   (:use #:cl #:groups.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:define-main

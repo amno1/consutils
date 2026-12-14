@@ -19,7 +19,7 @@
 (defpackage #:id.cli
   (:nicknames #:id)
   (:use #:cl #:id.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:define-main
@@ -37,7 +37,7 @@
    #:user-entry-gid
    #:*out*
    #:print-version-info)
-  (:import-from #:consutils.selinux
+  (:import-from #:conslib.selinux
    #:selinux-enabled-p
    #:selinux-function
    #:free-context)

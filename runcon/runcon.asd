@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("consutils-common" "consutils-io" "consutils-selinux")
+  :depends-on ("conslib-common" "conslib-io" "conslib-selinux")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -33,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:runcon/api "sb-posix" "consutils-common")
+  :depends-on (:runcon/api "sb-posix" "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/runcon"
   :entry-point "runcon::main"

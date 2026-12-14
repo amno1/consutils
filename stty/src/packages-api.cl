@@ -22,7 +22,7 @@
    #:decimal-digit-char-p
    #:hex-digit-char-p
    #:whitespace-char-p)
-  (:import-from #:consutils.util
+  (:import-from #:conslib.util
    #:+einval+
    #:+eoverflow+
    #:out-flush
@@ -30,11 +30,11 @@
    #:out-push-string
    #:quotef
    #:integer-arg)
-  (:import-from #:consutils.terminal
+  (:import-from #:conslib.terminal
    #:change-window-size
    #:get-window-size
    #:screen-columns)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:write-try-help
    #:u32
    #:cstring

@@ -25,7 +25,7 @@
    #:uppercase-char-p
    #:whitespace-char-p
    #:word-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:out-quoted
    #:c-escape-byte
    #:strerror

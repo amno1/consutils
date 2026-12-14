@@ -19,7 +19,7 @@
 (defpackage #:timeout.cli
   (:nicknames #:timeout)
   (:use #:cl #:timeout.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*

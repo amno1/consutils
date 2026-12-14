@@ -21,7 +21,7 @@
   (:import-from #:character-classes
    #:hex-digit-char-p
    #:octal-digit-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:c-escape-byte)
   (:export
    #:interpret-escapes))

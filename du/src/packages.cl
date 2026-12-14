@@ -21,7 +21,7 @@
   (:use #:cl #:du.api)
   (:import-from #:character-classes
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:argmatch-message
    #:*help-header*
    #:cstr

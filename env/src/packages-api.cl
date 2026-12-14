@@ -24,7 +24,7 @@
    #:hex-digit-char-p
    #:whitespace-char-p
    #:word-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:read-all-fd
    #:signal-number
    #:sig-to-str

@@ -19,7 +19,7 @@
 (defpackage #:echo.cli
   (:nicknames #:echo)
   (:use #:cl #:echo.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:*out*

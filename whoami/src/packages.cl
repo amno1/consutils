@@ -19,7 +19,7 @@
 (defpackage #:whoami.cli
   (:nicknames #:whoami)
   (:use #:cl #:whoami.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*

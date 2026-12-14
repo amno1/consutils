@@ -18,7 +18,7 @@
 
 (defpackage #:basename.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:needs-shell-quote-p
    #:shell-quote
    #:quote-string

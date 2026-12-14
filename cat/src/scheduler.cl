@@ -419,7 +419,7 @@ was aborted."
     (when (fmt-number fmt)
       (setf (svref (pjob-bases job) 0) counter-value))
     (multiple-value-bind (actual worker-err)
-        (consutils.pool:run-parallel
+        (conslib.pool:run-parallel
          nthreads
          (lambda (tid actual-n buf-sap)
            (declare (type fixnum tid actual-n)

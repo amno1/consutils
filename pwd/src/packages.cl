@@ -19,7 +19,7 @@
 (defpackage #:pwd.cli
   (:nicknames #:pwd)
   (:use #:cl #:pwd.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:print-version-info

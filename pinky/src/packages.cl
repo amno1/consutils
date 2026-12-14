@@ -19,7 +19,7 @@
 (defpackage #:pinky.cli
   (:nicknames #:pinky)
   (:use #:cl #:pinky.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:define-main
    #:*invocation-name*

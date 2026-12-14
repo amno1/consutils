@@ -285,12 +285,12 @@ alone never needs it."
          (active (loop for i from 1 to nfiles
                        count (output-live-p job i))))
     (when (and (null (splicer-lease s)) (> active 0))
-      (setf (splicer-lease s) (consutils.pool:checkout-workers
+      (setf (splicer-lease s) (conslib.pool:checkout-workers
                                active :buffer-size +buffer-size+
                                       :pad-before 0 :pad-after 0)
             (splicer-assigned s) (make-array (1+ nfiles) :initial-element nil)
             (splicer-results s) (make-array (1+ nfiles) :initial-element nil))
-      (loop with cap = (consutils.pool:lease-worker-count (splicer-lease s))
+      (loop with cap = (conslib.pool:lease-worker-count (splicer-lease s))
             with wi = 0
             for i from 1 to nfiles
             while (< wi cap)
@@ -325,7 +325,7 @@ alone never needs it."
         (results (splicer-results s))
         (rd (output-pipe-r (splicer-job s) i)))
     (setf (svref results i) nil)
-    (consutils.pool:dispatch-worker
+    (conslib.pool:dispatch-worker
      (splicer-lease s) wi
      (lambda (buf-sap)
        (setf (svref results i)
@@ -360,7 +360,7 @@ alone never needs it."
   ;; Byte counts and descriptors are passed boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (and (splicer-lease s) (splicer-in-flight s))
-    (consutils.pool:wait-lease (splicer-lease s))
+    (conslib.pool:wait-lease (splicer-lease s))
     (setf (splicer-in-flight s) nil))
   (loop with job = (splicer-job s)
         for i from 1 to (job-nfiles job)
@@ -400,10 +400,10 @@ alone never needs it."
 (defun close-splicer (s)
   "Release the workers and descriptors held by splicer S."
   (when (and (splicer-lease s) (splicer-in-flight s))
-    (ignore-errors (consutils.pool:wait-lease (splicer-lease s)))
+    (ignore-errors (conslib.pool:wait-lease (splicer-lease s)))
     (setf (splicer-in-flight s) nil))
   (when (splicer-lease s)
-    (consutils.pool:release-workers (splicer-lease s)))
+    (conslib.pool:release-workers (splicer-lease s)))
   (dolist (fd (splicer-created s))
     (ignore-errors (sb-posix:close fd)))
   (let ((devnull (job-devnull (splicer-job s))))

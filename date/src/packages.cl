@@ -19,7 +19,7 @@
 (defpackage #:date.cli
   (:nicknames #:date)
   (:use #:cl #:date.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:fd-mode
    #:mode-type-p
    #:+s-ifdir+

@@ -33,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:true/api "consutils-common")
+  :depends-on (:true/api "conslib-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")

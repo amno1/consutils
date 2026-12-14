@@ -177,7 +177,7 @@ comma-separated supplementary groups, and SKIP-CHDIR skips `chdir(\"/\")'
 when NEWROOT is `/'. Returns the child exit status."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((consutils.common:*program-name* "chroot"))
+  (let ((conslib.common:*program-name* "chroot"))
     (multiple-value-bind (status code)
         (chroot.api:spawn-chroot newroot
                                  :command (%ensure-list command)
@@ -466,7 +466,7 @@ child exit status (when COMMAND is provided)."
          (multiple-value-bind (dfl-mask ign-mask blk-mask)
              (env.api:env-signals->masks default-signal ignore-signal
                                          block-signal)
-           (let ((consutils.common:*program-name* "env"))
+           (let ((conslib.common:*program-name* "env"))
              (multiple-value-bind (status code)
                  (env.api:spawn-env command
                                     :environment environment
@@ -482,7 +482,7 @@ child exit status (when COMMAND is provided)."
 (defun expr (&rest tokens)
   "Evaluate an expression given as TOKENS (atoms are coerced to strings; a
 single list argument is also accepted). Returns an integer or string."
-  (let* ((consutils.common:*program-name* "expr")
+  (let* ((conslib.common:*program-name* "expr")
          (expr.api:*exit-on-error* nil)
          (strs (mapcar #'princ-to-string (%operands tokens)))
          (val (expr.api:evaluate-expr strs)))
@@ -615,7 +615,7 @@ and effective first."
                    (id.api:process-groups egid))))
     (when (eq extra :error)
       (error "id: failed to get groups"))
-    (consutils.common:order-group-ids rgid egid extra)))
+    (conslib.common:order-group-ids rgid egid extra)))
 
 (defun %id-group-or-number (gid)
   "Return the name of the group GID, or GID as a string if it has none."
@@ -758,7 +758,7 @@ a child process with niceness adjusted by ADJUSTMENT (default 10)."
                              (princ-to-string adjustment))
                             (error "nice: invalid adjustment ~s"
                                    adjustment))))))
-      (let ((consutils.common:*program-name* "nice"))
+      (let ((conslib.common:*program-name* "nice"))
         (multiple-value-bind (status code)
             (nice.api:spawn-nice cmd-list :adjustment adj :wait t)
           (or status code))))))
@@ -770,7 +770,7 @@ child exit status."
   (let ((cmd-list (%ensure-list command)))
     (unless cmd-list
       (error "nohup: missing operand"))
-    (let ((consutils.common:*program-name* "nohup"))
+    (let ((conslib.common:*program-name* "nohup"))
       (multiple-value-bind (status code)
           (nohup.api:spawn-nohup cmd-list :home-dir home-dir :wait t)
         (or status code)))))
@@ -791,7 +791,7 @@ minus IGNORE (clamped to at least 1)."
 (defun pathchk (names &key portability extra-portability)
   "Validate filename(s) NAMES for validity and optional POSIX (-p) and
 leading-hyphen/empty (-P) portability. Returns (VALUES OK-P INVALID-NAMES)."
-  (let ((consutils.common:*program-name* "pathchk")
+  (let ((conslib.common:*program-name* "pathchk")
         (bad nil))
     (dolist (name (%ensure-list names))
       (unless
@@ -880,7 +880,7 @@ ARGUMENTS may end in :STREAM and a stream to write to in place of
            (format (apply #'%text-format format-string strings)))
       (flet ((as-name (string)
                ;; Where names are bytes, give wider text to printf as UTF-8.
-               (if (eq format (consutils.common:name-external-format))
+               (if (eq format (conslib.common:name-external-format))
                    string
                    (%decode (%encode string format) :latin-1))))
         (let* ((bytes (with-output-to-string (out)
@@ -890,7 +890,7 @@ ARGUMENTS may end in :STREAM and a stream to write to in place of
                ;; a stream of characters has taken wide text already decoded
                (text (if (some (lambda (char) (> (char-code char) 255)) bytes)
                          bytes
-                         (%decode (consutils.common:string-bytes bytes)
+                         (%decode (conslib.common:string-bytes bytes)
                                   format))))
           (when stream
             (write-string text stream))
@@ -956,7 +956,7 @@ child process."
     (let ((cmd-list (%ensure-list command)))
       (unless cmd-list
         (error "runcon: no command specified"))
-      (let ((consutils.common:*program-name* "runcon"))
+      (let ((conslib.common:*program-name* "runcon"))
         (multiple-value-bind (status code)
             (runcon.api:spawn-runcon cmd-list
                                      :role role
@@ -1127,7 +1127,7 @@ child exit status."
       (error "stdbuf: you must specify a buffering mode option"))
     (unless lib-path
       (error "stdbuf: failed to find libstdbuf.so"))
-    (let ((consutils.common:*program-name* "stdbuf"))
+    (let ((conslib.common:*program-name* "stdbuf"))
       (multiple-value-bind (status code)
           (stdbuf.api:spawn-stdbuf cmd-list
                                    :input (first modes)
@@ -1271,7 +1271,7 @@ and the end of what to use of it, and NIL when there are no more."
       (unless octets
         (return))
       (when fd
-        (let ((errno (consutils.common:write-all fd octets 0 end)))
+        (let ((errno (conslib.common:write-all fd octets 0 end)))
           (when errno
             (setf fd nil)
             (funcall fail (strerror errno)))))
@@ -1365,7 +1365,7 @@ Returns the child or timeout exit status."
       (error "timeout: invalid kill-after ~s" kill-after))
     (unless cmd-list
       (error "timeout: missing command"))
-    (let ((consutils.common:*program-name* "timeout"))
+    (let ((conslib.common:*program-name* "timeout"))
       (values
        (timeout.api:spawn-timeout dur cmd-list
                                   :kill-after ka

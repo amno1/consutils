@@ -84,7 +84,7 @@
     (usable-size-p nil :type boolean)))
 
 ;; Offsets 16/20 (st_nlink), 64 (st_blocks), and 104/112 (st_ctime) target
-;; Linux LP64 struct stat; remaining fields reuse consutils.common.
+;; Linux LP64 struct stat; remaining fields reuse conslib.common.
 (defun %stat-info-from (sap &optional st)
   "Fill ST (allocating a STAT-INFO when NIL) from struct stat at SAP."
   (declare (type sb-sys:system-area-pointer sap)

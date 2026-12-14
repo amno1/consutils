@@ -31,7 +31,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "character-classes" "consutils-common")
+  :depends-on ("sb-posix" "character-classes" "conslib-common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -43,7 +43,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:nice/api "sb-posix" "character-classes" "consutils-common")
+  :depends-on (:nice/api "sb-posix" "character-classes" "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/nice"
   :entry-point "nice::main"

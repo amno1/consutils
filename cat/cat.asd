@@ -39,8 +39,8 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "sb-simd" "consutils-pool" "consutils-common"
-                          "consutils-io")
+  :depends-on ("sb-posix" "sb-simd" "conslib-pool" "conslib-common"
+                          "conslib-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -59,7 +59,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:cat/api "consutils-common")
+  :depends-on (:cat/api "conslib-common")
   :build-operation program-op
   :build-pathname "../bin/cat"
   :entry-point "cat::main"

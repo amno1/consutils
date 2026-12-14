@@ -18,10 +18,10 @@
 
 (defpackage #:sleep.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:errno
    #:clear-errno)
-  (:import-from #:consutils.duration
+  (:import-from #:conslib.duration
    #:parse-duration
    #:dtimespec-bound
    #:dtotimespec

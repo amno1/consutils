@@ -18,7 +18,7 @@
 
 (defpackage #:pwd.api
   (:use #:cl)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:with-cstrings
    #:clear-errno
    #:errno

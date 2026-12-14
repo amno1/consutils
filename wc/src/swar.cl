@@ -73,7 +73,7 @@
             (transitions (logand shifted (lognot ,c) #x8080808080808080)))
        (declare (type (unsigned-byte 64) ,c shifted transitions)
                 (type (unsigned-byte 8) ,p))
-       (sb-c::%primitive consutils.common::fpopcount-boxed transitions))))
+       (sb-c::%primitive conslib.common::fpopcount-boxed transitions))))
 
 (defmacro new-line-count (chunk)
   (let ((c (gensym "CHUNK")))
@@ -83,7 +83,7 @@
                       (- (logior x #x8080808080808080) #x0101010101010101)))
             (r (logandc2 #x8080808080808080 (logior sub x))))
        (declare (type (unsigned-byte 64) ,c x sub r))
-       (sb-c::%primitive consutils.common::fpopcount-boxed r))))
+       (sb-c::%primitive conslib.common::fpopcount-boxed r))))
 
 (defmacro null-byte-count (chunk)
   (let ((c (gensym "CHUNK")))
@@ -92,7 +92,7 @@
                       (- (logior ,c #x8080808080808080) #x0101010101010101)))
             (r (logandc2 #x8080808080808080 (logior sub ,c))))
        (declare (type (unsigned-byte 64) ,c sub r))
-       (sb-c::%primitive consutils.common::fpopcount-boxed r))))
+       (sb-c::%primitive conslib.common::fpopcount-boxed r))))
 
 (defmacro utf8-count-fast (chunk)
   (let ((c (gensym "CHUNK")))
@@ -100,7 +100,7 @@
             (shifted (ldb (byte 64 0) (ash ,c 1)))
             (cont-mask (logand ,c (lognot shifted) #x8080808080808080))
             (cont-count (sb-c::%primitive
-                         consutils.common::fpopcount-unboxed cont-mask)))
+                         conslib.common::fpopcount-unboxed cont-mask)))
        (declare (type (unsigned-byte 64) ,c shifted cont-mask)
                 (type fixnum cont-count))
        (the fixnum (- 8 cont-count)))))
@@ -265,7 +265,7 @@
                                (ash (ash ok4-3rd -63) 9))))
                  (declare (type (unsigned-byte 64) valid-end)
                           (type (unsigned-byte 10) next-state))
-                 (values (sb-c::%primitive consutils.common::fpopcount-boxed
+                 (values (sb-c::%primitive conslib.common::fpopcount-boxed
                                            valid-end)
                          next-state))))))))
 

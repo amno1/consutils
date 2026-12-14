@@ -22,7 +22,7 @@
    #:alphabetic-char-p
    #:decimal-digit-char-p
    #:whitespace-char-p)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:+sizeof-timespec+
    #:+clock-realtime+
    #:%clock-gettime

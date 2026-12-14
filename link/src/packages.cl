@@ -19,7 +19,7 @@
 (defpackage #:link.cli
   (:nicknames #:link)
   (:use #:cl #:link.api)
-  (:import-from #:consutils.common
+  (:import-from #:conslib.common
    #:*help-header*
    #:*invocation-name*
    #:+exit-failure+
