@@ -12,6 +12,13 @@ page](https://man7.org/linux/man-pages/man1/whoami.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#whoami-invocation).
 
+## Examples
+
+```console
+# The name of the effective user
+$ whoami
+```
+
 ## Differences from GNU
 
 None known.
