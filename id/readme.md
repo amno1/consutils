@@ -11,6 +11,26 @@ page](https://man7.org/linux/man-pages/man1/id.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#id-invocation).
 
+## Examples
+
+```console
+# Everything about a user
+$ id root
+uid=0(root) gid=0(root) groups=0(root)
+
+# Just the user number, or the name
+$ id -u root; id -un 0
+0
+root
+
+# Group names
+$ id -Gn root
+root
+
+# For the current user
+$ id
+```
+
 ## Differences from GNU
 
 - The SELinux/SMACK context is not implemented: `-Z` prints GNU's refusal and
