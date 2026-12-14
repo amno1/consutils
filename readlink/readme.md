@@ -27,6 +27,33 @@ $ readlink -m /a/b/../c
 /a/c
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:readlink 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a symbolic link
+(sb-posix:symlink "/usr/bin/env" "mylink")
+
+;; Where it points
+(sh:readlink "mylink")
+;; => "/usr/bin/env"
+
+;; The full path, following every link
+(sh:readlink "mylink" :canonicalize t)
+;; => "/usr/bin/env"
+
+;; Normalise a path that need not exist
+(sh:readlink "/a/b/../c" :canonicalize-missing t)
+;; => "/a/c"
+```
+
 ## Differences from GNU
 
 None known.
