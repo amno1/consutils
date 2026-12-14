@@ -29,6 +29,37 @@ one	two
 three
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:echo 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Print the arguments
+(sh:echo '("hello" "world"))
+;; prints: hello world
+;; => "hello world\n"
+
+;; Without the newline
+(sh:echo '("hello") :no-newline t)
+;; prints: hello
+;; => "hello"
+
+;; Interpret backslash escapes
+(sh:echo '("one\\ttwo") :escapes t)
+;; prints: one	two
+;; => "one	two\n"
+
+;; Only return the text
+(sh:echo '("quiet") :stream nil)
+;; => "quiet\n"
+```
+
 ## Differences from GNU
 
 None known.
