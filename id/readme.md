@@ -6,6 +6,11 @@ address, `--version` names this port, and messages are in English and quote with
 `'…'` in every locale; some
 show non-ASCII text as escapes such as `'\303\251'`.
 
+For usage of the `id` command see [the manual
+page](https://man7.org/linux/man-pages/man1/id.1.html) installed on your system
+or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#id-invocation).
+
 ## Differences from GNU
 
 - The SELinux/SMACK context is not implemented: `-Z` prints GNU's refusal and
