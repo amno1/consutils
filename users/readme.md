@@ -11,6 +11,13 @@ page](https://man7.org/linux/man-pages/man1/users.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#users-invocation).
 
+## Examples
+
+```console
+# The users who are logged in
+$ users
+```
+
 ## Differences from GNU
 
 None known.
