@@ -21,6 +21,25 @@ $ nproc
 $ nproc --all; nproc --ignore=1
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:nproc 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The processors available
+(sh:nproc)
+
+;; All installed, or all but one
+(sh:nproc :all t)
+(sh:nproc :ignore 1)
+```
+
 ## Differences from GNU
 
 - Linux only: gnulib's fallbacks for other systems are not ported.
