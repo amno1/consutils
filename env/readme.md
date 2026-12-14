@@ -12,6 +12,30 @@ page](https://man7.org/linux/man-pages/man1/env.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#env-invocation).
 
+## Examples
+
+```console
+# Run a program with an extra variable
+$ FOO=1 env sh -c 'echo $FOO'
+1
+
+# Set a variable for one command
+$ env A=1 B=2 sh -c 'echo $A $B'
+1 2
+
+# Remove a variable
+$ A=1 env -u A sh -c 'echo "[$A]"'
+[]
+
+# Start with an empty environment
+$ env -i A=1 sh -c 'echo $A'
+1
+
+# Run in another directory
+$ env -C /usr pwd
+/usr
+```
+
 ## Differences from GNU
 
 None known.
