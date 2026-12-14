@@ -35,6 +35,41 @@ Friday
 $ date +%F
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:date 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The Unix epoch
+(sh:date :date "@0" :utc t :format "%F %T")
+;; prints: 1970-01-01 00:00:00
+;; => "1970-01-01 00:00:00"
+
+;; A time stamp
+(sh:date :date "@1700000000" :utc t :format "%Y-%m-%d %H:%M:%S")
+;; prints: 2023-11-14 22:13:20
+;; => "2023-11-14 22:13:20"
+
+;; Day of the week
+(sh:date :date "2026-12-25" :utc t :format "%A")
+;; prints: Friday
+;; => "Friday"
+
+;; In ISO 8601 form
+(sh:date :date "2026-12-25 10:00" :utc t :iso-8601 "seconds")
+;; prints: 2026-12-25T10:00:00+00:00
+;; => "2026-12-25T10:00:00+00:00"
+
+;; The current date
+(sh:date :format "%F")
+```
+
 ## Differences from GNU
 
 None known. The parser for date strings is our own, so unusual strings are the
