@@ -12,6 +12,23 @@ page](https://man7.org/linux/man-pages/man1/dirname.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#dirname-invocation).
 
+## Examples
+
+```console
+# Remove the last component
+$ dirname /usr/bin/sort
+/usr/bin
+
+# A name without a directory
+$ dirname stdio.h
+.
+
+# Several names at once
+$ dirname a/b c/d/e
+a
+c/d
+```
+
 ## Differences from GNU
 
 None known.
