@@ -59,7 +59,7 @@ Print the file name of the terminal connected to standard input.
          (operands
            (with-cli-args (args :long *long-options*
                                 :short "s"
-                                :equiv (lambda (a b) (eql (third a) (third b)))
+                                :equiv (lambda (a b) (eq (third a) (third b)))
                                 :prefix *invocation-name*
                                 :exit-code +exit-usage+
                                 :key key)
