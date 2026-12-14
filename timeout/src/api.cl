@@ -292,6 +292,7 @@ TIMERID-BUF then holds."
   "SBCL puts handlers of its own in place when it starts.  Ignore again those
 signals that were inherited as ignored, which GNU timeout leaves alone."
   (dolist (sig *term-sigs*)
+    (declare (type fixnum sig))
     (when (and (/= sig sb-posix:sigalrm)
                (not (member sig *sbcl-sigs*))
                (ignored-at-start-p sig))
@@ -367,7 +368,9 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
 (defun %arm-timer (m duration warn-p)
   "Have SIGALRM sent to the monitor after DURATION seconds."
   (declare (type monitor m)
-           (type double-float duration))
+           (type double-float duration)
+           ;; The timer id is a raw pointer, boxed in the list.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (%set-timeout duration (monitor-timerid m) (monitor-itimerspec m)
                       warn-p)
     (let ((timerid (monitor-timerid m)))
@@ -567,9 +570,12 @@ signals that were inherited as ignored, which GNU timeout leaves alone."
 
 (defun %send-pid-signal (pid pidfd sig)
   "Send SIG to PID via PIDFD when available, falling back to kill(2)."
-  (declare (type fixnum pid pidfd sig))
+  (declare (type fixnum pid pidfd sig)
+           ;; The null SAP is boxed at the full call.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (unless (and (>= pidfd 0)
-               (zerop (%pidfd-send-signal pidfd sig (sb-sys:int-sap 0) 0)))
+               (zerop (the fixnum
+                           (%pidfd-send-signal pidfd sig (sb-sys:int-sap 0) 0))))
     (handler-case (sb-posix:kill pid sig)
       (sb-posix:syscall-error ()))))
 
