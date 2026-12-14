@@ -11,6 +11,13 @@ page](https://man7.org/linux/man-pages/man1/runcon.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#runcon-invocation).
 
+## Examples
+
+```console
+# Run a command in a SELinux context
+$ runcon -t user_t id -Z
+```
+
 ## Differences from GNU
 
 None known.
