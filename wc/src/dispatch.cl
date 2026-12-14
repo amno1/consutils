@@ -43,6 +43,9 @@
                     ((find :avx2 *features*)   `(,avx2-fn ,@args))
                     (t                         `(,base-name ,@args)))))))
 
+(declaim (ftype (function * (values fixnum fixnum fixnum bit bit bit
+                                    (unsigned-byte 24) &optional))
+                dispatch-kernel))
 (defun dispatch-kernel (implementation dispatch-mask char-mode sap size
                         init-in-word
                         &optional (init-utf8-state 0)
