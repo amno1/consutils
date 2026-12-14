@@ -324,7 +324,7 @@ or 0."
   (declare (type simple-string target))
   ;; String literals may be base-string or (simple-array character (*)).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (when (and *tokens* (string= (cstr (first *tokens*)) target))
+  (when (and *tokens* (string= (first *tokens*) target))
     (setf *prev-token* (pop *tokens*))
     t))
 

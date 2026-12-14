@@ -89,9 +89,11 @@ or 0, 2 if EXPRESSION is syntactically invalid, and 3 if an error occurred.
 
 Exits 2 on missing operand."
   (declare (type list args))
+  ;; The arguments are strings of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   ;; GNU parse_long_options only recognizes --help / --version when argc == 2.
   (when (and args (null (rest args)))
-    (let ((arg (cstr (first args))))
+    (let ((arg (first args)))
       (when (and (> (length arg) 2) (string= "--" arg :end2 2))
         (let* ((opt (subseq arg 2))
                (len (length opt)))
@@ -101,7 +103,7 @@ Exits 2 on missing operand."
             ((and (<= len 7) (string= opt "version" :end2 len))
              (return-from parse-cli-args
                (make-expr-config :action :version))))))))
-  (when (and args (string= (cstr (first args)) "--"))
+  (when (and args (string= (first args) "--"))
     (setf args (rest args)))
   (when (null args)
     (usage-fail *program-name* *invocation-name* +exit-invalid+

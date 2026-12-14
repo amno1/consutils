@@ -36,7 +36,6 @@
    #:usage-fail
    #:with-help-and-version)
   (:import-from #:expr.api
-   #:cstr
    #:+exit-failure+
    #:+exit-false+
    #:+exit-invalid+)
