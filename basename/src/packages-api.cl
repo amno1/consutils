@@ -19,9 +19,6 @@
 (defpackage #:basename.api
   (:use #:cl)
   (:import-from #:consutils.common
-   #:cstring
-   #:cstr
-   #:with-cstrings
    #:needs-shell-quote-p
    #:shell-quote
    #:quote-string

@@ -30,15 +30,17 @@
 
 (defun %format-basename (slice quote)
   "Apply QUOTE (NIL, T for shell-quote, or a quote-string keyword) to SLICE."
-  (declare (type cstring slice))
+  (declare (type string slice))
   (cond ((or (null quote) (eq quote :literal)) slice)
         ((keywordp quote) (quote-string (system-octets slice) quote))
         (t (shell-quote slice))))
 
 (defun %write-basename-entry (string start end zero quote stream)
-  "Write STRING[START,END) to STREAM, optionally quoted per QUOTE, plus terminator."
-  (declare (type cstring string)
+  "Write STRING[START,END) to STREAM, quoted per QUOTE, then the terminator."
+  (declare (type string string)
            (type fixnum start end))
+  ;; String and stream types are dynamic.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (or (null quote) (eq quote :literal))
       (write-string string stream :start start :end end)
       (let ((slice (if (and (zerop start) (= end (length string)))
@@ -49,28 +51,30 @@
 
 (defun emit-basename (name suffix zero quote stream)
   "Write the basename of NAME and its terminator to STREAM. Writes directly
-from simple-string NAME's range without slice allocation when QUOTE is NIL."
+from NAME's range without slice allocation when QUOTE is NIL."
   (declare (type string name)
            (type (or null string) suffix))
-  (with-cstrings (name)
-    (let ((suffix (and suffix (cstr suffix))))
-      (declare (type (or null cstring) suffix))
-      (multiple-value-bind (start end) (basename-range name suffix)
-        (%write-basename-entry name start end zero quote stream)))))
+  (multiple-value-bind (start end) (basename-range name suffix)
+    (%write-basename-entry name start end zero quote stream)))
 
 (defun output-basename (name &key suffix zero quote (stream *standard-output*))
   "Write the basename of NAME to STREAM with a terminator (NUL if ZERO,
 otherwise newline). QUOTE may be NIL, T (shell-quote), or a quoting style
 keyword. Returns the unquoted basename string."
+  (declare (type string name)
+           (type (or null string) suffix))
+  ;; Strings may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((result (basename name :suffix suffix)))
-    (declare (type cstring result))
+    (declare (type string result))
     (%write-basename-entry result 0 (length result) zero quote stream)
     result))
 
 (defun basename-batch (names &key suffix zero quote (stream *standard-output*))
   "Process each name in NAMES, writing its basename to STREAM.
 SUFFIX (when non-nil) is removed from each name if present. ZERO selects NUL
-terminators instead of newlines. QUOTE may be NIL, T, or a quoting style keyword."
+terminators instead of newlines. QUOTE may be NIL, T, or a quoting style
+keyword."
   (dolist (name names)
     (emit-basename name suffix zero quote stream)))
 

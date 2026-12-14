@@ -44,23 +44,28 @@
 (defun suffix-end (string start end suffix)
   "The end of STRING[START,END) once SUFFIX is removed from it, or END when
    SUFFIX is empty, does not match, or would leave nothing."
-  (declare (type cstring string suffix)
+  (declare (type string string suffix)
            (type fixnum start end))
-  (let ((pos (- end (length suffix))))
-    (if (and (plusp (length suffix))
+  ;; Strings may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((slen (length suffix))
+         (pos (- end slen)))
+    (if (and (plusp slen)
              (> pos start)
              (string= string suffix :start1 pos :end1 end))
         pos
         end)))
 
 (declaim
- (ftype (function (cstring (or null cstring)) (values fixnum fixnum &optional))
+ (ftype (function (string (or null string)) (values fixnum fixnum &optional))
         basename-range))
 (defun basename-range (name suffix)
   "The START and END of the basename of NAME with SUFFIX (a string or NIL)
    removed, as BASENAME defines it."
-  (declare (type cstring name)
-           (type (or null cstring) suffix))
+  (declare (type string name)
+           (type (or null string) suffix))
+  ;; Strings may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (start end) (base-name-range name)
     (declare (type fixnum start end))
     (if (and suffix
@@ -70,19 +75,18 @@
 
 (defun strip-trailing-slashes (path)
   "Remove trailing slashes from PATH, preserving the root directory.
-Returns a simple string (non-simple inputs may return a fresh simple copy
-even when unchanged).
 
   (strip-trailing-slashes \"a/b//\")  => \"a/b\"
   (strip-trailing-slashes \"/\")     => \"/\"
   (strip-trailing-slashes \"///\")   => \"/\""
   (declare (type string path))
-  (with-cstrings (path)
-    (let* ((len (length path))
-           (end (strip-slashes-end path 0 len)))
-      (if (= end len)
-          path
-          (subseq path 0 end)))))
+  ;; PATH may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((len (length path))
+         (end (strip-slashes-end path 0 len)))
+    (if (= end len)
+        path
+        (subseq path 0 end))))
 
 (defun base-name (name)
   "Return the last component of NAME with trailing slashes stripped.
@@ -97,35 +101,34 @@ Mirrors gnulib's base_name via CONSUTILS.COMMON:PROGRAM-BASENAME.
 
 (defun strip-suffix (name suffix)
   "Remove SUFFIX from the end of NAME if present, unless NAME consists
-entirely of SUFFIX (in which case a simple-string copy of NAME is returned
-unchanged). Empty suffixes never strip."
+entirely of SUFFIX (in which case NAME is returned). Empty suffixes never
+strip."
   (declare (type string name suffix))
-  (with-cstrings (name suffix)
-    (let ((end (suffix-end name 0 (length name) suffix)))
-      (if (= end (length name))
-          name
-          (subseq name 0 end)))))
+  ;; Strings may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((len (length name))
+         (end (suffix-end name 0 len suffix)))
+    (if (= end len)
+        name
+        (subseq name 0 end))))
 
 ;;; Main API
 (defun basename (name &key suffix)
   "Return the basename of NAME, optionally stripping SUFFIX.
 
    Pure library function — does not append a terminator, does not quote,
-   does not touch any stream. Returns a simple string (non-simple inputs may
-   return a coerced simple copy even when unchanged). Mirrors GNU basename's
-   core logic:
+   does not touch any stream. Mirrors GNU basename's core logic:
 
    - Directory components and trailing slashes are stripped.
    - SUFFIX is removed when present and NAME's basename is a relative
      path, unless the basename consists entirely of SUFFIX."
   (declare (type string name)
            (type (or null string) suffix))
-  (with-cstrings (name)
-    (let ((suffix (and suffix (cstr suffix))))
-      (declare (type (or null cstring) suffix))
-      (multiple-value-bind (start end) (basename-range name suffix)
-        (if (and (zerop start) (= end (length name)))
-            name
-            (subseq name start end))))))
+  ;; Strings may be simple or non-simple.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (start end) (basename-range name suffix)
+    (if (and (zerop start) (= end (length name)))
+        name
+        (subseq name start end))))
 
 ;;; api.cl ends here
