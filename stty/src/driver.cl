@@ -31,11 +31,14 @@
   (maybe-exit +exit-failure+))
 
 (defun %reopen-stdin (device-name)
-  (let ((fd (handler-case
-                (sb-posix:open device-name
-                               (logior sb-posix:o-rdonly sb-posix:o-nonblock))
-              (sb-posix:syscall-error (e)
-                (%fail-device (sb-posix:syscall-errno e) "~a" device-name)))))
+  (let ((fd (the fixnum
+                 (handler-case
+                     (sb-posix:open device-name
+                                    (logior sb-posix:o-rdonly
+                                            sb-posix:o-nonblock))
+                   (sb-posix:syscall-error (e)
+                     (%fail-device (sb-posix:syscall-errno e)
+                                   "~a" device-name))))))
     (when (/= fd 0)
       (clear-errno)
       (let ((d (%dup2 fd 0))
