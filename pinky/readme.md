@@ -11,6 +11,16 @@ page](https://man7.org/linux/man-pages/man1/pinky.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#pinky-invocation).
 
+## Examples
+
+```console
+# A short list of who is logged in
+$ pinky
+
+# Information about one user, in the long format
+$ pinky -l root
+```
+
 ## Differences from GNU
 
 None known.
