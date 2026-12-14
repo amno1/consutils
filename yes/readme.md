@@ -11,6 +11,28 @@ page](https://man7.org/linux/man-pages/man1/yes.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#yes-invocation).
 
+## Examples
+
+```console
+# Repeat y
+$ yes | head -n 3
+y
+y
+y
+
+# Repeat a line
+$ yes hello world | head -n 2
+hello world
+hello world
+
+# Answer a prompt
+$ yes | rm -i oldfile
+
+# Count a gigabyte of them
+$ yes | head -c 1000000000 | wc -c
+1000000000
+```
+
 ## Differences from GNU
 
 - On Ctrl+C, GNU `yes` is killed by SIGINT, while this one exits with status 130.
