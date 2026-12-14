@@ -34,6 +34,40 @@ $ printf '%05d|%-5s|%5s\n' 42 ab cd
 00042|ab   |   cd
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:printf 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Formats like C
+(sh:printf "%5.2f|%d|%s\\n" 3.14159 42 "hi")
+;; prints:  3.14|42|hi
+;; => " 3.14|42|hi\n"
+
+;; Hexadecimal and octal
+(sh:printf "%x %o\\n" 255 8)
+;; prints: ff 10
+;; => "ff 10\n"
+
+;; The format is reused
+(sh:printf "%s\\n" "a" "b" "c")
+;; prints:
+;;   a
+;;   b
+;;   c
+;; => "a\nb\nc\n"
+
+;; Only the string, nothing is written
+(sh:printf "%05d" 42 :stream nil)
+;; => "00042"
+```
+
 ## Differences from GNU
 
 None known.
