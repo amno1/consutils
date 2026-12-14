@@ -12,6 +12,16 @@ page](https://man7.org/linux/man-pages/man1/nice.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nice-invocation).
 
+## Examples
+
+```console
+# Run a command with a higher niceness (a lower priority)
+$ nice -n 5 nice
+
+# Without a command the current niceness is printed
+$ nice
+```
+
 ## Differences from GNU
 
 None known.
