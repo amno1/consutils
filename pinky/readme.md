@@ -21,6 +21,24 @@ $ pinky
 $ pinky -l root
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:pinky 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; A short list of who is logged in
+(sh:pinky)
+
+;; One user, in the long format
+(sh:pinky :users '("root") :long t)
+```
+
 ## Differences from GNU
 
 None known.
