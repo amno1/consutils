@@ -11,6 +11,22 @@ page](https://man7.org/linux/man-pages/man1/readlink.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#readlink-invocation).
 
+## Examples
+
+```console
+# Where a symbolic link points
+$ ln -s /usr/bin/env mylink; readlink mylink
+/usr/bin/env
+
+# The full path, following every link
+$ readlink -f mylink
+/usr/bin/env
+
+# Normalise a path that need not exist
+$ readlink -m /a/b/../c
+/a/c
+```
+
 ## Differences from GNU
 
 None known.
