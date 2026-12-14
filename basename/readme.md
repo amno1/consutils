@@ -34,6 +34,37 @@ a
 b
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:basename 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Remove the directory part
+(sh:basename "/usr/bin/sort")
+;; => "sort"
+
+;; Remove a suffix as well
+(sh:basename "include/stdio.h" :suffix ".h")
+;; => "stdio"
+
+;; A list of names gives a list
+(sh:basename '("any/str1" "any/str2"))
+;; => ("str1" "str2")
+
+;; Write the names to a stream, one for each line
+(sh:basename '("a/b.c" "d/e.c") :suffix ".c" :stream *standard-output*)
+;; prints:
+;;   b
+;;   e
+;; => ("b" "e")
+```
+
 ## Differences from GNU
 
 None known.
