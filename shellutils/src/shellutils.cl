@@ -108,7 +108,7 @@ to ZERO (NUL terminator) and QUOTE (shell quoting)."
                         (error-stream *error-output*))
   "Encode or decode INFILE (path or \"-\") according to GNU basenc options,
 writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
-  (%call-with-output-fd
+  (call-with-output-fd
    stream
    (lambda (fd)
      (basenc.api:basenc (or infile "-")
@@ -126,7 +126,7 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                            (stream *standard-output*)
                         (error-stream *error-output*))
   "Base64 encode or decode INFILE (path or \"-\") to STREAM. Returns 0 or 1."
-  (%call-with-output-fd
+  (call-with-output-fd
    stream
    (lambda (fd)
      (basenc.api:base64 (or infile "-")
@@ -138,7 +138,7 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                            (stream *standard-output*)
                         (error-stream *error-output*))
   "Base32 encode or decode INFILE (path or \"-\") to STREAM. Returns 0 or 1."
-  (%call-with-output-fd
+  (call-with-output-fd
    stream
    (lambda (fd)
      (basenc.api:base32 (or infile "-")
@@ -153,7 +153,7 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                        (stream *standard-output*))
   "Concatenate FILES to STREAM according to GNU cat options, using cat's
 zero-copy/streaming/parallel SIMD path. Returns exit status (0 or 1)."
-  (%call-with-output-fd
+  (call-with-output-fd
    stream
    (lambda (fd)
      (cat.api:cat (%ensure-list files)
@@ -1305,7 +1305,7 @@ T when everything was written."
              (setf ok nil)
              (when (member mode '(:exit :exit-nopipe))
                (error "tee: ~a" problem))))
-      (%call-with-output-fd
+      (call-with-output-fd
        stream
        (lambda (fd)
          (unwind-protect
@@ -1554,7 +1554,7 @@ ends only when it fails, and returns the errno."
   (let ((line (yes.api:build-yes-pattern
                (or (mapcar #'princ-to-string (%ensure-list operands))
                    '("y"))))
-        (target (%resolve-stream stream)))
+        (target (resolve-stream stream)))
     (if (and (null count)
              (or (null target)
                  (and (typep target 'sb-sys:fd-stream)

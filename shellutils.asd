@@ -54,6 +54,7 @@
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on ("sb-posix"
+               "conslib-io"
                "conslib-terminal"
                "arch/api"
                "basename/api"

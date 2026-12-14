@@ -21,6 +21,9 @@
   (:shadow #:sleep)
   (:import-from #:conslib.common
    #:strerror)
+  (:import-from #:conslib.io
+   #:call-with-output-fd
+   #:resolve-stream)
   (:export
    #:arch
    #:base32
