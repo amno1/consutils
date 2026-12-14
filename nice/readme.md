@@ -22,6 +22,24 @@ $ nice -n 5 nice
 $ nice
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:nice 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The current niceness
+(sh:nice)
+
+;; Run a command with a higher niceness
+(sh:nice :command '("nice") :adjustment 5)
+```
+
 ## Differences from GNU
 
 None known.
