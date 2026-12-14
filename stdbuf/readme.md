@@ -11,6 +11,20 @@ page](https://man7.org/linux/man-pages/man1/stdbuf.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stdbuf-invocation).
 
+## Examples
+
+```console
+# Make the output of a command line buffered
+$ seq 3 | stdbuf -oL cat
+1
+2
+3
+
+# No buffering at all, for the output and the error
+$ stdbuf -o0 -e0 echo hi
+hi
+```
+
 ## Differences from GNU
 
 None known.
