@@ -31,6 +31,39 @@ root
 $ id
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:id 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Everything about a user
+(sh:id :target "root")
+;; prints: uid=0(root) gid=0(root) groups=0(root)
+;; => (:UID 0 :USER "root" :GID 0 :GROUP "root" :EUID 0 :EGID 0 :GROUPS ((0 . "root")))
+
+;; Just the user number, or the name
+(sh:id :target "root" :user t)
+;; prints: 0
+;; => 0
+(sh:id :target "root" :user t :name t)
+;; prints: root
+;; => "root"
+
+;; Group names
+(sh:id :target "root" :groups t :name t)
+;; prints: root
+;; => ("root")
+
+;; The current user
+(sh:id)
+```
+
 ## Differences from GNU
 
 - The SELinux/SMACK context is not implemented: `-Z` prints GNU's refusal and
