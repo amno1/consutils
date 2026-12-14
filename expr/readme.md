@@ -36,6 +36,38 @@ $ expr abc : 'a\(.\)'
 b
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:expr 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Arithmetic
+(sh:expr 2 "+" 3)
+;; => 5
+(sh:expr 7 "*" 6)
+;; => 42
+
+;; Comparison gives 1 or 0
+(sh:expr 1 "<" 2)
+;; => 1
+
+;; Strings
+(sh:expr "length" "hello")
+;; => 5
+(sh:expr "substr" "hello" 2 3)
+;; => "ell"
+
+;; Match a regexp from the start
+(sh:expr "abc" ":" "a\\(.\\)")
+;; => "b"
+```
+
 ## Differences from GNU
 
 None known.
