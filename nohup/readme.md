@@ -23,6 +23,23 @@ hello
 $ nohup ./long-job > out.log 2>&1 &
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:nohup 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Run a command that ignores the hangup signal
+(sh:nohup '("echo" "hello"))
+;; prints: hello
+;; => 0
+```
+
 ## Differences from GNU
 
 None known.
