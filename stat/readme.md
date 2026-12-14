@@ -31,6 +31,34 @@ $ chmod 640 f; stat -c %a f; stat -c %A f
 $ stat -f -c %T .
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:stat 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a file
+(sh:tee '("f") :input "hello" :stream nil)
+
+;; Size and type
+(sh:stat "f" :format "%s %F")
+;; prints: 5 regular file
+;; => T
+
+;; The name too
+(sh:stat "f" :format "%n: %s bytes")
+;; prints: f: 5 bytes
+;; => T
+
+;; The file system type
+(sh:stat "." :file-system t :format "%T")
+```
+
 ## Differences from GNU
 
 - Fractional epoch timestamps (`%W`, `%X`, `%Y`, `%Z`) before 1970 round toward
