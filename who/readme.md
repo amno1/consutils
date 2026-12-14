@@ -12,6 +12,19 @@ page](https://man7.org/linux/man-pages/man1/who.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#who-invocation).
 
+## Examples
+
+```console
+# Who is logged in
+$ who
+
+# With a heading, or only a count
+$ who -H; who -q
+
+# The time of the last boot
+$ who -b
+```
+
 ## Differences from GNU
 
 - `--lookup` is best effort and may show the host as recorded.
