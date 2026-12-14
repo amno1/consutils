@@ -12,6 +12,23 @@ manual page](https://man7.org/linux/man-pages/man1/echo.1.html) installed on
 your system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#echo-invocation).
 
+## Examples
+
+```console
+# Print the arguments
+$ echo hello world
+hello world
+
+# No newline at the end
+$ echo -n hello; echo ' world'
+hello world
+
+# Interpret backslash escapes
+$ echo -e 'one\ttwo\nthree'
+one	two
+three
+```
+
 ## Differences from GNU
 
 None known.
