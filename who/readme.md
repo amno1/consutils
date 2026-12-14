@@ -25,6 +25,25 @@ $ who -H; who -q
 $ who -b
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:who 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Who is logged in
+(sh:who)
+
+;; With a heading, or only a count
+(sh:who :heading t)
+(sh:who :count t)
+```
+
 ## Differences from GNU
 
 - `--lookup` is best effort and may show the host as recorded.
