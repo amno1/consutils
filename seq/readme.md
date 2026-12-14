@@ -55,6 +55,56 @@ $ seq -s, 5; seq -w 8 10
 10
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:seq 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Count to 3
+(sh:seq 3)
+;; prints:
+;;   1
+;;   2
+;;   3
+;; => T
+
+;; From 2 to 5
+(sh:seq '(2 5))
+;; prints:
+;;   2
+;;   3
+;;   4
+;;   5
+;; => T
+
+;; With a step
+(sh:seq 20 :first 0 :increment 5)
+;; prints:
+;;   0
+;;   5
+;;   10
+;;   15
+;;   20
+;; => T
+
+;; A separator, and equal width
+(sh:seq 5 :separator ",")
+;; prints: 1,2,3,4,5
+;; => T
+(sh:seq '(8 10) :equal-width t)
+;; prints:
+;;   08
+;;   09
+;;   10
+;; => T
+```
+
 ## Differences from GNU
 
 - Adding opposite infinities (`seq -- -inf inf 1` or `seq inf -inf 1`) stops
