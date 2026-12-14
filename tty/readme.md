@@ -12,6 +12,22 @@ page](https://man7.org/linux/man-pages/man1/tty.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#tty-invocation).
 
+## Examples
+
+```console
+# The terminal on standard input
+$ tty
+
+# Not a terminal
+$ tty < /dev/null; echo $?
+not a tty
+1
+
+# Be quiet and only set the status
+$ tty -s < /dev/null; echo $?
+1
+```
+
 ## Differences from GNU
 
 None known.
