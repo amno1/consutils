@@ -33,6 +33,42 @@ $ factor 18446744073709551615
 18446744073709551615: 3 5 17 257 641 65537 6700417
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:factor 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Prime factors
+(sh:factor 360)
+;; prints: 360: 2 2 2 3 3 5
+;; => (2 2 2 3 3 5)
+
+;; With exponents
+(sh:factor 360 :exponents t)
+;; prints: 360: 2^3 3^2 5
+;; => ((2 . 3) (3 . 2) (5 . 1))
+
+;; Several numbers
+(sh:factor '(17 100))
+;; prints:
+;;   17: 17
+;;   100: 2 2 5 5
+;; => ((17) (2 2 5 5))
+
+;; Print them as the command does
+(sh:factor '(17 100) :stream *standard-output*)
+;; prints:
+;;   17: 17
+;;   100: 2 2 5 5
+;; => ((17) (2 2 5 5))
+```
+
 ## Differences from GNU
 
 None known.
