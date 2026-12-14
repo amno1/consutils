@@ -29,6 +29,30 @@ a
 c/d
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:dirname 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Remove the last component
+(sh:dirname "/usr/bin/sort")
+;; => "/usr/bin"
+
+;; A name without a directory
+(sh:dirname "stdio.h")
+;; => "."
+
+;; A list of names gives a list
+(sh:dirname '("a/b" "c/d/e"))
+;; => ("a" "c/d")
+```
+
 ## Differences from GNU
 
 None known.
