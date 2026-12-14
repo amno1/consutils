@@ -12,6 +12,14 @@ page](https://man7.org/linux/man-pages/man1/unlink.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#unlink-invocation).
 
+## Examples
+
+```console
+# Remove a file
+$ touch f; unlink f; [ -e f ] || echo gone
+gone
+```
+
 ## Differences from GNU
 
 None known.
