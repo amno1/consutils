@@ -36,6 +36,41 @@ $ printf 'a\tb\n' | cat -A
 a^Ib$
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:cat 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make two files
+(sh:tee '("a.txt") :input (format nil "one~%") :stream nil)
+(sh:tee '("b.txt") :input (format nil "two~%") :stream nil)
+
+;; Join them
+(sh:cat '("a.txt" "b.txt"))
+;; prints:
+;;   one
+;;   two
+;; => 0
+
+;; Number the lines
+(sh:cat '("a.txt" "b.txt") :number t)
+;; prints:
+;;        1	one
+;;        2	two
+;; => 0
+
+;; Show line ends
+(sh:cat '("a.txt") :show-ends t)
+;; prints: one$
+;; => 0
+```
+
 ## Differences from GNU
 
 Options that GNU `cat` does not have:
