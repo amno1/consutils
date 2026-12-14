@@ -17,7 +17,8 @@ hard to implement for win32 or MacOS, but I haven't done it yet.
 
 Currently all of `shellutils` (44 commands across 43 directories, plus a
 programmatic `:shellutils` ASDF system) are provided alongside heavily optimized
-`basenc`, `cat`, `sed`, `grep` and `wc`. The rest is planned over time. For each
+`basenc`, `cat` and `wc`. The rest is planned over time. `grep` and `sed`
+are not coreutils; they have repositories of their own next to this one. For each
 utility, GNU behavior is replicated as closely as possible; the known
 differences are listed in the `readme.md` of each utility. The CLI programs are
 meant to serve as drop-in replacements; anything else that differs is a bug.
@@ -100,11 +101,11 @@ AVX-512 or you use stock SBCL.
 ### Performance
 
 In general performance is OK, in some places even better than GNU coreutils,
-notably wc, cat, sed and basenc if you have simd, both AVX2 and AVX-512 are
+notably wc, cat and basenc if you have simd, both AVX2 and AVX-512 are
 currently faster than GNU implementations. Wordcount does less than wc though
 (no Unicode white-spaces), but cat and basenc implement 100% of GNU parity. If
 you use these as functions from your repl or programmatically in the code, I
-believe this is the fastest wc, sed, base32/64 and cat in the world currently
+believe this is the fastest wc, base32/64 and cat in the world currently
 (until someone LLMs is it in Rust or C++).
 
 When it comes to standalone utilities, SBCL startup time is ~7 ms on my machine
