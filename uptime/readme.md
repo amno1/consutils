@@ -22,6 +22,21 @@ $ uptime
 $ uptime -p; uptime -s
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:uptime 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; How long the system has been up
+(sh:uptime)
+```
+
 ## Differences from GNU
 
 None known, but GNU `uptime` was not available to compare with: the `uptime`
