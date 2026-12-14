@@ -83,7 +83,9 @@ subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
            (type (member :generic :avx2 :avx512) implementation)
            (type sb-sys:system-area-pointer buf-sap)
            (type boolean utf8-words-p posixly-correct)
-           (optimize (speed 3) (safety 1)))
+           (optimize (speed 3) (safety 1))
+           ;; The SAP is boxed at the full call to DISPATCH-KERNEL.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (setf (sb-sys:sap-ref-8 buf-sap -3) 0
         (sb-sys:sap-ref-8 buf-sap -2) 0
         (sb-sys:sap-ref-8 buf-sap -1) 0)
@@ -145,7 +147,9 @@ CHUNK-SIZE buffers."
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation)
-           (type boolean utf8-words-p posixly-correct))
+           (type boolean utf8-words-p posixly-correct)
+           ;; The SAP is boxed at the full call to DISPATCH-KERNEL.
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((actual-buf-size (max 64 buf-size))
          (alloc-size (round-up-64 (+ actual-buf-size 64)))
          (raw (sb-posix:aligned-alloc 64 alloc-size))
@@ -196,7 +200,9 @@ CHUNK-SIZE buffers."
                       &optional (buf-size +default-chunk-size+)
                                 (utf8-words-p nil)
                                 (posixly-correct nil))
-  (declare (type fixnum fd start-offset size nthreads buf-size)
+  ;; SIZE is under a petabyte, so that a thread's share does not overflow.
+  (declare (type fixnum fd start-offset nthreads buf-size)
+           (type (unsigned-byte 50) size)
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation)
@@ -225,7 +231,8 @@ CHUNK-SIZE buffers."
         (consutils.pool:run-parallel
          nthreads
          (lambda (tid actual-n buf-sap)
-           (declare (type fixnum tid actual-n)
+           (declare (type (integer 0 4095) tid)
+                    (type fixnum actual-n)
                     (type sb-sys:system-area-pointer buf-sap))
            (let* ((raw-start (+ start-offset (truncate (* tid size) actual-n)))
                   (raw-stop  (+ start-offset
