@@ -11,6 +11,23 @@ page](https://man7.org/linux/man-pages/man1/printenv.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#printenv-invocation).
 
+## Examples
+
+```console
+# The value of one variable
+$ FOO=bar printenv FOO
+bar
+
+# Several variables
+$ FOO=1 BAR=2 printenv FOO BAR
+1
+2
+
+# A variable that is not set gives status 1
+$ printenv NO_SUCH_VARIABLE; echo $?
+1
+```
+
 ## Differences from GNU
 
 - `locale` and `clocale` quoting use ‘…’ in any UTF-8 locale; marks that GNU
