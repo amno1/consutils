@@ -27,6 +27,31 @@ $ du -h --apparent-size d/sub/f
 $ du -sh d
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:du 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Make a file
+(sh:tee '("a.txt") :input (make-string 10000 :initial-element #\x) :stream nil)
+
+;; Its size in bytes
+(sh:du :files '("a.txt") :apparent-size t :bytes t)
+;; prints: 10000	a.txt
+;; => 0
+
+;; Human readable
+(sh:du :files '("a.txt") :apparent-size t :human-readable t)
+;; prints: 9.8K	a.txt
+;; => 0
+```
+
 ## Differences from GNU
 
 None known.
