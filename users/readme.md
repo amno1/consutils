@@ -18,6 +18,21 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#users-invoc
 $ users
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:users 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The users who are logged in
+(sh:users)
+```
+
 ## Differences from GNU
 
 None known.
