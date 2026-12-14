@@ -11,6 +11,18 @@ page](https://man7.org/linux/man-pages/man1/arch.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#arch-invocation).
 
+## Examples
+
+```console
+# Print the machine hardware name
+$ arch
+x86_64
+
+# It is the same as uname -m
+$ [ "$(arch)" = "$(uname -m)" ] && echo same
+same
+```
+
 ## Differences from GNU
 
 None known.
