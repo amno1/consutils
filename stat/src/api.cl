@@ -220,7 +220,7 @@ Returns (values info errno)."
   ;; The error number is boxed with the info.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (filename)
-    (let ((stdin-p (string= filename "-")))
+    (let ((stdin-p (equal filename "-")))
       ;; struct statx, which the kernel fills in whole.
       (sb-alien:with-alien ((buf (array (sb-alien:unsigned 64) 32)))
         (let ((sap (sb-alien:alien-sap buf)))
@@ -678,7 +678,7 @@ INO is the inode number of the working directory."
 
 (defun %out-mount-point (filename info follow-links-p spec)
   "Output the %m directive; return true on failure."
-  (let ((name (if (string= filename "-")
+  (let ((name (if (equal filename "-")
                   (progn
                     (%diag-errno sb-posix:enoent "failed to canonicalize ~a"
                                  (quoteaf-arg filename))
@@ -942,7 +942,7 @@ INT-LEN   is the number of bytes the whole seconds took."
 (defun %print-context-spec (prefix filename follow-links-p)
   "Output the %C directive; return true on failure."
   (multiple-value-bind (context err)
-      (if (string= filename "-")
+      (if (equal filename "-")
           (fd-context 0)
           (file-context filename follow-links-p))
     (unless context
