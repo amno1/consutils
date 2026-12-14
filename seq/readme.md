@@ -12,6 +12,49 @@ page](https://man7.org/linux/man-pages/man1/seq.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#seq-invocation).
 
+## Examples
+
+```console
+# Count to 3
+$ seq 3
+1
+2
+3
+
+# From 2 to 5
+$ seq 2 5
+2
+3
+4
+5
+
+# With a step, and downwards
+$ seq 0 5 20; seq 5 -2 1
+0
+5
+10
+15
+20
+5
+3
+1
+
+# Fractions
+$ seq 1 0.5 3
+1.0
+1.5
+2.0
+2.5
+3.0
+
+# A separator, and equal width
+$ seq -s, 5; seq -w 8 10
+1,2,3,4,5
+08
+09
+10
+```
+
 ## Differences from GNU
 
 - Adding opposite infinities (`seq -- -inf inf 1` or `seq inf -inf 1`) stops
