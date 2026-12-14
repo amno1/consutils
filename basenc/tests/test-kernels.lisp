@@ -10,7 +10,7 @@
 (asdf:load-asd
  (merge-pathnames "../basenc.asd"
                   (or *load-truename* *default-pathname-defaults*)))
-(asdf:load-system :basenc-common)
+(asdf:load-system :basenc/common)
 
 (in-package :basenc.api)
 

@@ -14,7 +14,7 @@ None known.
 
 A Common Lisp port of GNU Coreutils `basenc`, `base64`, and `base32`.
 
-`basenc.c` is three binaries sharing one implementation. Unlike simpler utilities, it provides a dispatch table for nine supported encodings and separate handling for padding vs no-padding modes. This port is structured as one shared system (`:basenc-common`) plus three thin binary systems (`:base64`, `:base32`, and `:basenc`).
+`basenc.c` is three binaries sharing one implementation. Unlike simpler utilities, it provides a dispatch table for nine supported encodings and separate handling for padding vs no-padding modes. This port is structured as one shared system (`:basenc/common`) plus three thin binary systems (`:base64`, `:base32`, and `:basenc`).
 
 ## Building
 

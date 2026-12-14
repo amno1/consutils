@@ -70,7 +70,7 @@
                              (src "api")
                              (src "driver")))))
 
-(defsystem :basenc-common
+(defsystem :basenc/common
   :description "Shared basenc/base64/base32 CLI and API"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
@@ -83,36 +83,12 @@
                              (src "cli-options")
                              (src "main")))))
 
-(defsystem :base64
-  :description "Base64 encode/decode program"
-  :author "Arthur Miller <arthur.miller@live.com>"
-  :licence "GPLv3.0"
-  :version "0.1.0"
-  :depends-on (:basenc-common)
-  :build-operation program-op
-  :build-pathname "../bin/base64"
-  :entry-point "base64::main"
-  :components ((:module "src"
-                :components ((src "main-base64")))))
-
-(defsystem :base32
-  :description "Base32 encode/decode program"
-  :author "Arthur Miller <arthur.miller@live.com>"
-  :licence "GPLv3.0"
-  :version "0.1.0"
-  :depends-on (:basenc-common)
-  :build-operation program-op
-  :build-pathname "../bin/base32"
-  :entry-point "base32::main"
-  :components ((:module "src"
-                :components ((src "main-base32")))))
-
 (defsystem :basenc
   :description "Basenc encode/decode program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:basenc-common)
+  :depends-on (:basenc/common)
   :build-operation program-op
   :build-pathname "../bin/basenc"
   :entry-point "basenc::main"

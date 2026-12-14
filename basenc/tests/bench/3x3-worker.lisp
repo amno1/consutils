@@ -62,7 +62,7 @@
                                 (sb-ext:exit :code 1 :abort t))))
           (let ((*error-output* (make-broadcast-stream))
                 (*standard-output* (make-broadcast-stream)))
-            (asdf:load-system "basenc-common")))))
+            (asdf:load-system "basenc/common")))))
     (progn
       (sb-alien:load-shared-object
        (or (sb-ext:posix-getenv "LIBSIMDUTF") "libsimdutf.so"))

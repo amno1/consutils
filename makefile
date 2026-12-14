@@ -296,14 +296,14 @@ basenc/tests/bench/basenc-generic: basenc/basenc.asd basenc/src/*.cl basenc/src/
 		--eval '(require :asdf)' \
 		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
 		--eval '(asdf:compile-system :basenc/api :force t)' \
-		--eval '(asdf:compile-system :basenc-common :force t)' \
+		--eval '(asdf:compile-system :basenc/common :force t)' \
 		--eval '(asdf:make "basenc")' >/dev/null
 	@mv bin/basenc basenc/tests/bench/basenc-generic
 	@cd basenc && $(LISP) $(LISPFLAGS) \
 		--eval '(require :asdf)' \
 		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
 		--eval '(asdf:compile-system :basenc/api :force t)' \
-		--eval '(asdf:compile-system :basenc-common :force t)' >/dev/null
+		--eval '(asdf:compile-system :basenc/common :force t)' >/dev/null
 	@$(MAKE) build-basenc >/dev/null
 
 bench-basenc-cli: build-basenc basenc/tests/bench/basenc-generic
