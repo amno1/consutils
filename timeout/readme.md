@@ -26,6 +26,30 @@ $ timeout 5 sh -c 'exit 3'; echo $?
 $ timeout -k 2 10 ./job
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:timeout 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Stop a command that runs too long: the status is 124
+(sh:timeout 1 '("sleep" "5"))
+;; => 124
+
+;; Keep the command's own status
+(sh:timeout 5 '("sh" "-c" "exit 3"))
+;; => 3
+
+;; Keep the status of the signal
+(sh:timeout 1 '("sleep" "5") :preserve-status t)
+;; => 143
+```
+
 ## Differences from GNU
 
 None known.
