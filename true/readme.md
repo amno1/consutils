@@ -24,6 +24,22 @@ $ true && echo ok
 ok
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:true 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; It only succeeds
+(sh:true)
+;; => T
+```
+
 ## Differences from GNU
 
 None known.
