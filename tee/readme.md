@@ -31,6 +31,32 @@ x
 x
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:tee 'function)` lists
+them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; Write a copy to a file
+(sh:tee '("out.txt") :input (format nil "hi~%"))
+;; prints: hi
+;; => T
+
+;; Append
+(sh:tee '("out.txt") :input (format nil "more~%") :append t)
+;; prints: more
+;; => T
+
+;; Several files, and no output to the stream
+(sh:tee '("a" "b") :input "x" :stream nil)
+;; => T
+```
+
 ## Differences from GNU
 
 - An option GNU `tee` does not have: `--method=auto|splice|read-write` chooses the
