@@ -23,6 +23,25 @@ $ [ "$(arch)" = "$(uname -m)" ] && echo same
 same
 ```
 
+## Use from the REPL
+
+The `shellutils` system has one Lisp function for each program. Its keywords
+follow the options of the command, and `(documentation 'sh:arch 'function)`
+lists them.
+
+```lisp
+(asdf:load-system :shellutils)
+
+(sb-ext:add-package-local-nickname :sh :shellutils)
+
+;; The machine hardware name
+(sh:arch)
+;; => "x86_64"
+
+;; Print it as well
+(sh:arch :stream *standard-output*)
+```
+
 ## Differences from GNU
 
 None known.
