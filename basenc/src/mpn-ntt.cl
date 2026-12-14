@@ -165,8 +165,11 @@
 
     (defun %ntt-ensure-stage (cache stage)
       "Ensure stage STAGE (half = 2^STAGE) twiddle arrays exist in CACHE."
+      ;; This runs once per stage.  The 64-bit limbs are boxed at the full
+      ;; calls to the modular helpers.
       (declare (type ntt-prime-cache cache)
-               (type (integer 1 25) stage))
+               (type (integer 1 25) stage)
+               (sb-ext:muffle-conditions sb-ext:compiler-note))
       (let ((fwd (ntt-prime-cache-fwd-w cache)))
         (when (svref fwd stage)
           (return-from %ntt-ensure-stage))
