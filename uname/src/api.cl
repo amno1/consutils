@@ -127,6 +127,8 @@ other uname(2) fields are left empty.
    uname.c's `if (toprint == UINT_MAX && element == unknown)' test, which
    is why only -a / -A trigger the omission: no combination of individual
    -s -n -r -v -m -p -i -o options can produce UINT_MAX."
+  ;; The field values are strings of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let (result)
     (dolist (field +all-fields+)
       (when (member field fields :test #'eq)
