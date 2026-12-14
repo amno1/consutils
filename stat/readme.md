@@ -11,6 +11,26 @@ page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stat-invocation).
 
+## Examples
+
+```console
+# Size and type
+$ printf hello > f; stat -c '%s %F' f
+5 regular file
+
+# With the name
+$ stat -c '%n: %s bytes' f
+f: 5 bytes
+
+# The permission bits, of a file just given a mode
+$ chmod 640 f; stat -c %a f; stat -c %A f
+640
+-rw-r-----
+
+# A directory, by file system
+$ stat -f -c %T .
+```
+
 ## Differences from GNU
 
 - Fractional epoch timestamps (`%W`, `%X`, `%Y`, `%Z`) before 1970 round toward
