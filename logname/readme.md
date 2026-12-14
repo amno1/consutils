@@ -12,6 +12,13 @@ page](https://man7.org/linux/man-pages/man1/logname.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#logname-invocation).
 
+## Examples
+
+```console
+# The name the user logged in with
+$ logname
+```
+
 ## Differences from GNU
 
 None known.
