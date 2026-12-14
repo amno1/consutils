@@ -250,7 +250,7 @@ Return NIL or (values errno kv)."
        (diag "line buffering is meaningless for stdin")
        (return-from %normalize-stdbuf-mode (values nil nil)))
      (values :L t))
-    ((integerp value)
+    ((typep value 'fixnum)
      (if (>= value 0)
          (values value t)
          (progn
@@ -278,7 +278,8 @@ Return NIL or (values errno kv)."
           when mode
             do (let ((val (if (eq mode :L) "L" (format nil "~d" mode))))
                  (setf env (envp-set env var val))))
-    (let* ((old (envp-get env "LD_PRELOAD"))
+    (let* ((old (the (or null (simple-array (unsigned-byte 8) (*)))
+                     (envp-get env "LD_PRELOAD")))
            (lib-oct (string-bytes libstdbuf-path))
            (new-val (if (and old (plusp (length old)))
                         (let ((buf (make-array (+ (length old) 1 (length lib-oct))
@@ -344,7 +345,11 @@ When WAIT is T, waits for the child and returns (VALUES STATUS 0 NIL) or
                          (values nil +exit-canceled+ serr))))
                   (wait
                    (multiple-value-bind (status sig werr) (wait-process pid)
-                     (let ((exit (or status (and sig (+ 128 sig)))))
+                     (declare (type (or null fixnum (eql :already-reaped))
+                                    sig))
+                     (let ((exit (or status
+                                     (and (typep sig 'fixnum)
+                                          (the fixnum (+ 128 sig))))))
                        (if (and exit (null werr))
                            (values exit 0 nil)
                            (progn
