@@ -12,6 +12,16 @@ page](https://man7.org/linux/man-pages/man1/uptime.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#uptime-invocation).
 
+## Examples
+
+```console
+# How long the system has been up
+$ uptime
+
+# In words, or the time it started
+$ uptime -p; uptime -s
+```
+
 ## Differences from GNU
 
 None known, but GNU `uptime` was not available to compare with: the `uptime`
