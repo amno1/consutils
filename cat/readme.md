@@ -191,11 +191,11 @@ wall time in ms, GNU / ours, and how many times faster ours is:
 The kernels against each other, one thread, to /dev/null (speed-up over GNU in
 parentheses):
 
-| mode | GNU | generic | avx2 | avx512 |
-|:---|---:|---:|---:|---:|
-| -n | 569 ms | 440 ms (1.29x) | 254 ms (2.24x) | 240 ms (2.37x) |
-| -A | 436 ms | 540 ms (0.81x) | 236 ms (1.85x) | 208 ms (2.10x) |
-| -v | 426 ms | 446 ms (0.96x) | 119 ms (3.59x) | 99 ms (4.29x) |
+| mode |    GNU |        generic |           avx2 |         avx512 |
+|:-----|-------:|---------------:|---------------:|---------------:|
+| -n   | 569 ms | 440 ms (1.29x) | 254 ms (2.24x) | 240 ms (2.37x) |
+| -A   | 436 ms | 540 ms (0.81x) | 236 ms (1.85x) | 208 ms (2.10x) |
+| -v   | 426 ms | 446 ms (0.96x) | 119 ms (3.59x) |  99 ms (4.29x) |
 
 Things to know:
 
@@ -204,12 +204,15 @@ Things to know:
   small-file` takes 8 ms against 0.4 ms. About 8 ms of every run is the SBCL
   runtime mapping its 70 MB core. Pipes of 512 KiB measured the same as 1 MiB
   within the noise.
-- Formatting to a pipe or a file is bounded by the write side; the threads mostly pay off when the
-  output is cheap to consume.
-- AVX2 gets most of what AVX-512 does (32 bytes per step, the unsigned compare done with `max`, masks
-  through `movemask`); the 512-bit kernel is 5 to 20% ahead.
-- Threads: one thread with AVX-512 `-n` takes 240 ms; two to four threads about 160 ms; eight or more get
-  slower (memory bandwidth and hand-over), hence the default of at most 4.
-- `logcount` is a full call in SBCL, so the line-counting kernels use a one-instruction `POPCNT` VOP
-  (`kernels/popcount.cl`). It made no measurable difference to the totals: the counting pass is a
-  small part of the work. The formatting kernels don't use it.
+- Formatting to a pipe or a file is bounded by the write side; the threads
+  mostly pay off when the output is cheap to consume.
+- AVX2 gets most of what AVX-512 does (32 bytes per step, the unsigned compare
+  done with `max`, masks through `movemask`); the 512-bit kernel is 5 to 20%
+  ahead.
+- Threads: one thread with AVX-512 `-n` takes 240 ms; two to four threads about
+  160 ms; eight or more get slower (memory bandwidth and hand-over), hence the
+  default of at most 4.
+- `logcount` is a full call in SBCL, so the line-counting kernels use a
+  one-instruction `POPCNT` VOP (`kernels/popcount.cl`). It made no measurable
+  difference to the totals: the counting pass is a small part of the work. The
+  formatting kernels don't use it.
