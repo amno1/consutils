@@ -31,7 +31,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "character-classes" "conslib-common")
+  :depends-on ("sb-posix" "character-classes" "conslib-common" "conslib-time")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -45,7 +45,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:du/api "sb-posix" "character-classes" "conslib-common")
+  :depends-on (:du/api "sb-posix" "character-classes" "conslib-common" "conslib-cli")
   :build-operation program-op
   :build-pathname "../bin/du"
   :entry-point "du::main"

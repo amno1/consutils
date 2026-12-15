@@ -53,7 +53,7 @@
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on ("sb-posix"
-               "conslib-common"
+               "conslib-common" "conslib-cli"
                "conslib-util"
                "conslib-terminal"
                "arch"

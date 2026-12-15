@@ -42,7 +42,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:id/api "sb-posix" "conslib-common" "conslib-selinux")
+  :depends-on (:id/api "sb-posix" "conslib-common" "conslib-cli" "conslib-selinux")
   :build-operation program-op
   :build-pathname "../bin/id"
   :entry-point "id::main"

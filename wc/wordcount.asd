@@ -72,7 +72,7 @@
   :entry-point "wordcount::main"
   :depends-on (:wordcount/api
                "with-user-abort"
-               "conslib-common")
+               "conslib-common" "conslib-cli")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")

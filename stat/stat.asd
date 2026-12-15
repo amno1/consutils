@@ -45,7 +45,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:stat/api "conslib-common" "conslib-selinux")
+  :depends-on (:stat/api "conslib-common" "conslib-cli" "conslib-selinux")
   :build-operation program-op
   :build-pathname "../bin/stat"
   :entry-point "stat::main"
