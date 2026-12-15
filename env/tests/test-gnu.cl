@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare the env program (argv[1]) with GNU env.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.env-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.env-gnu)
 

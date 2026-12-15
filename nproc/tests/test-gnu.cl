@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare nproc (argv[1]) with GNU /usr/bin/nproc.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.nproc-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.nproc-gnu)
 

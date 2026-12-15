@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Test runcon (argv[1]), comparing against GNU runcon when installed.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.runcon-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.runcon-gnu)
 

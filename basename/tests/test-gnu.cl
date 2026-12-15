@@ -2,7 +2,7 @@
 ;;; verify basename.api edge cases.
 
 (require :asdf)
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (let* ((dir (make-pathname :directory (pathname-directory *load-truename*)
                            :name nil :type nil))
@@ -16,7 +16,7 @@
   (asdf:load-system "basename/api"))
 
 (defpackage #:consutils.tests.basename-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.basename-gnu)
 

@@ -4,7 +4,7 @@
   (require :asdf)
   (require :sb-posix))
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (let* ((test-dir (make-pathname :directory (pathname-directory *load-truename*)))
        (date-dir (truename (merge-pathnames "../" test-dir))))
@@ -18,7 +18,7 @@
   (asdf:load-system "date"))
 
 (defpackage #:consutils.tests.date-unit
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.date-unit)
 

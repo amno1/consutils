@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare nohup (argv[1]) with GNU /usr/bin/nohup.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.nohup-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.nohup-gnu)
 

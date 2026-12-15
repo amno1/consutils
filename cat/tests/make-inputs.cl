@@ -1,10 +1,10 @@
 ;;; make-inputs.cl — Generate input files for cat/tests/test-gnu.sh.
 ;;; Usage: run-sbcl.sh --noinform --no-userinit --non-interactive --load make-inputs.cl -- OUT-DIR
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.cat-inputs
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.cat-inputs)
 

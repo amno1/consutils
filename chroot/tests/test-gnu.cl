@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare chroot (argv[1]) with GNU /usr/bin/chroot.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.chroot-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.chroot-gnu)
 

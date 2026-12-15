@@ -3,10 +3,10 @@
 ;;;   run-sbcl.sh --noinform --no-userinit --non-interactive --load bench-hyperfine-report.cl -- table JSON-PATH TITLE
 ;;;   run-sbcl.sh --noinform --no-userinit --non-interactive --load bench-hyperfine-report.cl -- kernels JSON-PATH
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.bench.hyperfine-report
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.bench.hyperfine-report)
 

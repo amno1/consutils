@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare pathchk (argv[1]) with GNU /usr/bin/pathchk.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.pathchk-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.pathchk-gnu)
 

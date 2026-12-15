@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare stdbuf (argv[1]) with GNU /usr/bin/stdbuf.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.stdbuf-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.stdbuf-gnu)
 

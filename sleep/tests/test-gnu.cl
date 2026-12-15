@@ -1,9 +1,9 @@
 ;;; test-gnu.cl — Compare sleep (argv[1]) with GNU /usr/bin/sleep.
 
-(load (merge-pathnames "../../tests/common/gnu-test.cl" *load-truename*))
+(load (merge-pathnames "../../../conslib/tests/gnu-test.cl" *load-truename*))
 
 (defpackage #:consutils.tests.sleep-gnu
-  (:use #:cl #:consutils.gnu-test))
+  (:use #:cl #:conslib.gnu-test))
 
 (in-package #:consutils.tests.sleep-gnu)
 
