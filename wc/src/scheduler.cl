@@ -65,14 +65,13 @@ subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
         (declare (type fixnum want n))
         (if (<= n 0)
             pos
-            (let ((advance 0))
-              (declare (type fixnum advance))
-              (loop while (< advance n)
-                    for b of-type (unsigned-byte 8) =
-                      (sb-sys:sap-ref-8 buf-sap advance)
-                    while (= (logand b #xC0) #x80)
-                    do (incf advance))
-              (the fixnum (+ pos advance)))))))
+            (loop with advance of-type fixnum = 0
+                  while (< advance n)
+                  for b of-type (unsigned-byte 8) =
+                    (sb-sys:sap-ref-8 buf-sap advance)
+                  while (= (logand b #xC0) #x80)
+                  do (incf advance)
+                  finally (return (the fixnum (+ pos advance))))))))
 
 (defun %worker-do-range (fd start stop actual-buf-size dispatch-mask
                          char-mode implementation buf-sap

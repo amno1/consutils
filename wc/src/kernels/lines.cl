@@ -119,11 +119,10 @@
           (chunk 320 la1)
           (chunk 384 la2)
           (chunk 448 la3)))
-      (let ((lines (+ la0 la1 la2 la3)))
-        (declare (type (unsigned-byte 64) lines))
-        (loop for j of-type fixnum from loop-end below size
-              when (= (sb-sys:sap-ref-8 sap j) 10) do (incf lines))
-        (values (the fixnum lines) nil nil))))
+      (loop with lines of-type (unsigned-byte 64) = (+ la0 la1 la2 la3)
+            for j of-type fixnum from loop-end below size
+            when (= (sb-sys:sap-ref-8 sap j) 10) do (incf lines)
+            finally (return (values (the fixnum lines) nil nil)))))
 
   (defun count-lines-avx512 (sap size)
     (count-lines-512 sap size))

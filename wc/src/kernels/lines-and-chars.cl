@@ -170,14 +170,13 @@
         (chunk 320 la1 ca1)
         (chunk 384 la2 ca2)
         (chunk 448 la3 ca3)))
-    (let ((lines (+ la0 la1 la2 la3))
-          (chars (+ ca0 ca1 ca2 ca3)))
-      (declare (type (unsigned-byte 64) lines chars))
-      (loop for j of-type fixnum from loop-end below size
-            for byte = (sb-sys:sap-ref-8 sap j)
-            do (when (= byte 10) (incf lines))
-               (when (/= (logand byte #xC0) #x80) (incf chars)))
-      (values (the fixnum lines) nil (the fixnum chars)))))
+    (loop with lines of-type (unsigned-byte 64) = (+ la0 la1 la2 la3)
+          with chars of-type (unsigned-byte 64) = (+ ca0 ca1 ca2 ca3)
+          for j of-type fixnum from loop-end below size
+          for byte = (sb-sys:sap-ref-8 sap j)
+          do (when (= byte 10) (incf lines))
+             (when (/= (logand byte #xC0) #x80) (incf chars))
+          finally (return (values (the fixnum lines) nil (the fixnum chars))))))
 
 #+avx512
 (defun count-lines-and-chars-utf8-strict-avx512
@@ -226,15 +225,14 @@
         (chunk 320 la1)
         (chunk 384 la2)
         (chunk 448 la3)))
-    (let ((lines (+ la0 la1 la2 la3)))
-      (declare (type (unsigned-byte 64) lines))
-      (loop for j of-type fixnum from loop-end below size
-            for byte = (sb-sys:sap-ref-8 sap j)
-            do (when (= byte 10) (incf lines))
-               (multiple-value-bind (end-len next-state)
-                   (utf8-step-byte byte utf8-state)
-                 (when (> end-len 0) (incf chars))
-                 (setf utf8-state next-state)))
-      (values (the fixnum lines) nil (the fixnum chars) utf8-state))))
+    (loop with lines of-type (unsigned-byte 64) = (+ la0 la1 la2 la3)
+          for j of-type fixnum from loop-end below size
+          for byte = (sb-sys:sap-ref-8 sap j)
+          do (when (= byte 10) (incf lines))
+             (multiple-value-bind (end-len next-state)
+                 (utf8-step-byte byte utf8-state)
+               (when (> end-len 0) (incf chars))
+               (setf utf8-state next-state))
+          finally (return (values (the fixnum lines) nil (the fixnum chars) utf8-state)))))
 
 ;;; kernels/lines-and-chars.cl ends here

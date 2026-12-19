@@ -154,12 +154,11 @@
         (chunk 320 ca1)
         (chunk 384 ca2)
         (chunk 448 ca3)))
-    (let ((chars (+ ca0 ca1 ca2 ca3)))
-      (declare (type (unsigned-byte 64) chars))
-      (loop for j of-type fixnum from loop-end below size
-            when (/= (logand (sb-sys:sap-ref-8 sap j) #xC0) #x80)
-            do (incf chars))
-      (values nil nil (the fixnum chars)))))
+    (loop with chars of-type (unsigned-byte 64) = (+ ca0 ca1 ca2 ca3)
+          for j of-type fixnum from loop-end below size
+          when (/= (logand (sb-sys:sap-ref-8 sap j) #xC0) #x80)
+          do (incf chars)
+          finally (return (values nil nil (the fixnum chars))))))
 
 #+avx512
 (defun count-chars-utf8-strict-avx512 (sap size &optional (init-utf8-state 0))

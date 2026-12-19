@@ -980,25 +980,23 @@ counting C1 controls and whitespace."
            (type (unsigned-byte 32) needs-32 end2-32 end3-32)
            (type boolean posixly-correct)
            (optimize (speed 3) (safety 1)))
-  (let ((sap (sb-sys:int-sap sap-addr))
-        (m needs-32)
-        (clear 0))
-    (declare (type sb-sys:system-area-pointer sap)
-             (type (unsigned-byte 32) m clear))
-    (loop until (zerop m)
-          for lsb of-type (unsigned-byte 32) = (the (unsigned-byte 32)
-                                                    (logand m (- m)))
-          for bit of-type (integer 0 32) = (ftzcnt m)
-          for pos of-type fixnum = (+ base-pos bit)
-          for cp of-type (mod 1114112) =
-            (cond
-              ((not (zerop (logand lsb end2-32))) (decode-utf8-cp sap pos 2))
-              ((not (zerop (logand lsb end3-32))) (decode-utf8-cp sap pos 3))
-              (t (decode-utf8-cp sap pos 4)))
-          do (unless (unicode-word-visible-code-p cp posixly-correct)
-               (setf clear (logior clear lsb)))
-             (setf m (logxor m lsb)))
-    clear))
+  (loop with sap of-type sb-sys:system-area-pointer = (sb-sys:int-sap sap-addr)
+        with m of-type (unsigned-byte 32) = needs-32
+        with clear of-type (unsigned-byte 32) = 0
+        until (zerop m)
+        for lsb of-type (unsigned-byte 32) = (the (unsigned-byte 32)
+                                                  (logand m (- m)))
+        for bit of-type (integer 0 32) = (ftzcnt m)
+        for pos of-type fixnum = (+ base-pos bit)
+        for cp of-type (mod 1114112) =
+          (cond
+            ((not (zerop (logand lsb end2-32))) (decode-utf8-cp sap pos 2))
+            ((not (zerop (logand lsb end3-32))) (decode-utf8-cp sap pos 3))
+            (t (decode-utf8-cp sap pos 4)))
+        do (unless (unicode-word-visible-code-p cp posixly-correct)
+             (setf clear (logior clear lsb)))
+           (setf m (logxor m lsb))
+        finally (return clear)))
 
 (defmacro tier2-filter-vis-32! (sap i needs-check vis end2 end3 posixly-p)
   `(setf ,vis
