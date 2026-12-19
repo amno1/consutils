@@ -324,27 +324,27 @@ Returns normalized limb length."
         ;; Raw pointers passed to SIMD vector loads/stores.
         (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
           (sb-sys:with-pinned-objects (input out)
-            (let ((in-sap (sb-sys:vector-sap input))
-                  (out-sap (sb-sys:vector-sap out)))
-              (loop while (>= (- pos start) 64)
-                    do (decf pos 64)
-                       (setf (avx512bw:u8.64-sap-ref out-sap (* 8 lpos))
-                             (avx512vbmi:u8.64-permute
-                              rev (avx512bw:u8.64-sap-ref in-sap pos)))
-                       (incf lpos 8)))))))
+            (loop with in-sap = (sb-sys:vector-sap input)
+                  with out-sap = (sb-sys:vector-sap out)
+                  while (>= (- pos start) 64)
+                  do (decf pos 64)
+                     (setf (avx512bw:u8.64-sap-ref out-sap (* 8 lpos))
+                           (avx512vbmi:u8.64-permute
+                            rev (avx512bw:u8.64-sap-ref in-sap pos)))
+                     (incf lpos 8))))))
     ;; Unaligned pointers for reading remaining big-endian chunks.
     (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
       (sb-sys:with-pinned-objects (input)
-        (let ((in-sap (sb-sys:vector-sap input)))
-          (loop while (>= (- pos start) 8)
-                do (decf pos 8)
-                   (let ((w 0))
-                     (declare (type limb w))
-                     (dotimes (k 8)
-                       (setf w (logior (ash w 8)
-                                       (sb-sys:sap-ref-8 in-sap (+ pos k)))))
-                     (setf (aref out lpos) w)
-                     (incf lpos))))))
+        (loop with in-sap = (sb-sys:vector-sap input)
+              while (>= (- pos start) 8)
+              do (decf pos 8)
+                 (let ((w 0))
+                   (declare (type limb w))
+                   (dotimes (k 8)
+                     (setf w (logior (ash w 8)
+                                     (sb-sys:sap-ref-8 in-sap (+ pos k)))))
+                   (setf (aref out lpos) w)
+                   (incf lpos)))))
     (when (> pos start)
       (let ((w 0))
         (declare (type limb w))
@@ -369,14 +369,14 @@ Returns normalized limb length."
         ;; Raw pointers passed to SIMD vector loads/stores.
         (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
           (sb-sys:with-pinned-objects (xp out)
-            (let ((xp-sap (sb-sys:vector-sap xp))
-                  (out-sap (sb-sys:vector-sap out)))
-              (loop while (and (<= (+ lpos 8) xn) (>= (- wpos start) 64))
-                    do (decf wpos 64)
-                       (setf (avx512bw:u8.64-sap-ref out-sap wpos)
-                             (avx512vbmi:u8.64-permute
-                              rev (avx512bw:u8.64-sap-ref xp-sap (* 8 lpos))))
-                       (incf lpos 8)))))))
+            (loop with xp-sap = (sb-sys:vector-sap xp)
+                  with out-sap = (sb-sys:vector-sap out)
+                  while (and (<= (+ lpos 8) xn) (>= (- wpos start) 64))
+                  do (decf wpos 64)
+                     (setf (avx512bw:u8.64-sap-ref out-sap wpos)
+                           (avx512vbmi:u8.64-permute
+                            rev (avx512bw:u8.64-sap-ref xp-sap (* 8 lpos))))
+                     (incf lpos 8))))))
     (loop while (and (< lpos xn) (> wpos start))
           do (let ((limb (aref xp lpos))
                    (take (min 8 (- wpos start))))
@@ -512,36 +512,34 @@ overflow."
       (fill arena 0 :start (+ voff 24 v52-len) :end (+ voff 32 v52-len))
       (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
         (sb-sys:with-pinned-objects (arena)
-          (let* ((base-sap (sb-sys:vector-sap arena))
-                 (u-sap (sb-sys:sap+ base-sap (* 8 uoff)))
-                 (v-sap (sb-sys:sap+ base-sap (* 8 voff)))
-                 (lo-sap (sb-sys:sap+ base-sap (* 8 lo-off)))
-                 (hi-sap (sb-sys:sap+ base-sap (* 8 hi-off)))
-                 (zero (avx512bw:u64.8 0))
-                 (u-last (1- u52-len)))
-            (declare (type avx512bw:u64.8 zero)
-                     (type fixnum u-last))
-            (loop for p0 of-type fixnum from 0 to prod52 by 16
-                  do (let ((alo0 zero) (ahi0 zero)
-                           (alo1 zero) (ahi1 zero)
-                           (i-lo (max 0 (+ (- p0 v52-len) 1)))
-                           (i-hi (min u-last (+ p0 15))))
-                       (declare (type avx512bw:u64.8 alo0 ahi0 alo1 ahi1)
-                                (type fixnum i-lo i-hi))
-                       (loop for i of-type fixnum from i-lo to i-hi
-                             for vidx0 of-type fixnum = (+ 16 p0 (- i))
-                             do (let ((va (avx512bw:u64.8
-                                           (sb-sys:sap-ref-64 u-sap (the fixnum (* 8 i)))))
-                                      (vb0 (avx512bw:u64.8-sap-ref v-sap vidx0))
-                                      (vb1 (avx512bw:u64.8-sap-ref v-sap (+ vidx0 8))))
-                                  (setf alo0 (avx512ifma:u64.8-madd52lo alo0 va vb0)
-                                        ahi0 (avx512ifma:u64.8-madd52hi ahi0 va vb0)
-                                        alo1 (avx512ifma:u64.8-madd52lo alo1 va vb1)
-                                        ahi1 (avx512ifma:u64.8-madd52hi ahi1 va vb1))))
-                       (setf (avx512bw:u64.8-sap-ref lo-sap p0) alo0
-                             (avx512bw:u64.8-sap-ref hi-sap p0) ahi0
-                             (avx512bw:u64.8-sap-ref lo-sap (+ p0 8)) alo1
-                             (avx512bw:u64.8-sap-ref hi-sap (+ p0 8)) ahi1))))))
+          (loop with base-sap = (sb-sys:vector-sap arena)
+                with u-sap = (sb-sys:sap+ base-sap (* 8 uoff))
+                with v-sap = (sb-sys:sap+ base-sap (* 8 voff))
+                with lo-sap = (sb-sys:sap+ base-sap (* 8 lo-off))
+                with hi-sap = (sb-sys:sap+ base-sap (* 8 hi-off))
+                with zero of-type avx512bw:u64.8 = (avx512bw:u64.8 0)
+                with u-last of-type fixnum = (1- u52-len)
+                for p0 of-type fixnum from 0 to prod52 by 16
+                do (let ((alo0 zero) (ahi0 zero)
+                         (alo1 zero) (ahi1 zero)
+                         (i-lo (max 0 (+ (- p0 v52-len) 1)))
+                         (i-hi (min u-last (+ p0 15))))
+                     (declare (type avx512bw:u64.8 alo0 ahi0 alo1 ahi1)
+                              (type fixnum i-lo i-hi))
+                     (loop for i of-type fixnum from i-lo to i-hi
+                           for vidx0 of-type fixnum = (+ 16 p0 (- i))
+                           do (let ((va (avx512bw:u64.8
+                                         (sb-sys:sap-ref-64 u-sap (the fixnum (* 8 i)))))
+                                    (vb0 (avx512bw:u64.8-sap-ref v-sap vidx0))
+                                    (vb1 (avx512bw:u64.8-sap-ref v-sap (+ vidx0 8))))
+                                (setf alo0 (avx512ifma:u64.8-madd52lo alo0 va vb0)
+                                      ahi0 (avx512ifma:u64.8-madd52hi ahi0 va vb0)
+                                      alo1 (avx512ifma:u64.8-madd52lo alo1 va vb1)
+                                      ahi1 (avx512ifma:u64.8-madd52hi ahi1 va vb1))))
+                     (setf (avx512bw:u64.8-sap-ref lo-sap p0) alo0
+                           (avx512bw:u64.8-sap-ref hi-sap p0) ahi0
+                           (avx512bw:u64.8-sap-ref lo-sap (+ p0 8)) alo1
+                           (avx512bw:u64.8-sap-ref hi-sap (+ p0 8)) ahi1)))))
       (%from-radix52 arena lo-off arena hi-off (1+ prod52)
                      rp roff (+ an bn)))))
 
@@ -973,22 +971,21 @@ requiring AN >= BN >= 0."
             (next-soff (+ soff (* 2 bn) 4)))
        (declare (type limb-index chunk tpoff next-soff))
        (mpn-mul-balanced rp roff ap aoff chunk bp boff bn scratch next-soff)
-       (let ((pos chunk))
-         (declare (type limb-index pos))
-         (loop while (< pos an)
-               do (let ((take (min chunk (- an pos))))
-                    (declare (type limb-index take))
-                    ;; Recurse via mpn-mul when take < chunk so unbalanced tails
-                    ;; never fall back below Toom-22 into IFMA/schoolbook.
-                    (mpn-mul scratch tpoff bp boff bn
-                             ap (+ aoff pos) take
-                             scratch next-soff)
-                    (let ((c (mpn-add-n rp (+ roff pos)
-                                        rp (+ roff pos)
-                                        scratch tpoff bn)))
-                      (mpn-add-1 rp (+ roff pos bn)
-                                 scratch (+ tpoff bn) take c))
-                    (incf pos take)))))))
+       (loop with pos of-type limb-index = chunk
+             while (< pos an)
+             do (let ((take (min chunk (- an pos))))
+                  (declare (type limb-index take))
+                  ;; Recurse via mpn-mul when take < chunk so unbalanced tails
+                  ;; never fall back below Toom-22 into IFMA/schoolbook.
+                  (mpn-mul scratch tpoff bp boff bn
+                           ap (+ aoff pos) take
+                           scratch next-soff)
+                  (let ((c (mpn-add-n rp (+ roff pos)
+                                      rp (+ roff pos)
+                                      scratch tpoff bn)))
+                    (mpn-add-1 rp (+ roff pos bn)
+                               scratch (+ tpoff bn) take c))
+                  (incf pos take))))))
   nil)
 
 
@@ -1006,11 +1003,11 @@ requiring AN >= BN >= 0."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (v rem1) (mpn-invert-limb d1)
     (declare (type limb v rem1))
-    (let ((rem (+ (ash rem1 64) +limb-mask+))
-          (vd0 (+ (* v d0) (ash d0 64))))
-      (loop while (> vd0 rem)
-            do (decf v)
-               (incf rem (+ (ash d1 64) d0))))
+    (loop with rem = (+ (ash rem1 64) +limb-mask+)
+          with vd0 = (+ (* v d0) (ash d0 64))
+          while (> vd0 rem)
+          do (decf v)
+             (incf rem (+ (ash d1 64) d0)))
     v))
 
 (defun mpn-udiv-qrnnd-preinv (nh nl d dinv)

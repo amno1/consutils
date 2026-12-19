@@ -75,16 +75,15 @@
 
   (defun %ntt-mod-pow (base exp p)
     (declare (type limb base exp p))
-    (let ((res 1)
-          (b (rem base p))
-          (e exp))
-      (declare (type limb res b e))
-      (loop while (plusp e)
-            do (when (oddp e)
-                 (setf res (%ntt-mod-mul res b p)))
-               (setf b (%ntt-mod-mul b b p)
-                     e (ash e -1)))
-      res))
+    (loop with res of-type limb = 1
+          with b of-type limb = (rem base p)
+          with e of-type limb = exp
+          while (plusp e)
+          do (when (oddp e)
+               (setf res (%ntt-mod-mul res b p)))
+             (setf b (%ntt-mod-mul b b p)
+                   e (ash e -1))
+          finally (return res)))
 
   (defun %ntt-shoup-factor (w p)
     (declare (type limb w p))
@@ -224,12 +223,12 @@
                       (vmask52 (avx512bw:u64.8 +limb52-mask+)))
                  (declare (type limb w8 w8sh))
                  (sb-sys:with-pinned-objects (fw)
-                   (let ((fsap (sb-sys:vector-sap fw)))
-                     (loop for j of-type limb-index from 8 below half by 8
-                           for prev = (avx512bw:u64.8-sap-ref fsap (- j 8))
-                           do (setf (avx512bw:u64.8-sap-ref fsap j)
-                                    (reduce-p (shoup-mul prev vw8 vw8sh vp zero vmask52)
-                                              vp)))))))
+                   (loop with fsap = (sb-sys:vector-sap fw)
+                         for j of-type limb-index from 8 below half by 8
+                         for prev = (avx512bw:u64.8-sap-ref fsap (- j 8))
+                         do (setf (avx512bw:u64.8-sap-ref fsap j)
+                                  (reduce-p (shoup-mul prev vw8 vw8sh vp zero vmask52)
+                                            vp))))))
              ;; Precompute Shoup factors in O(1) per element without bignums:
              ;; (w * 2^52) / p = ((w << sh-shift) * 2^64) / pnorm.
              (dotimes (j half)
@@ -276,21 +275,21 @@
              (end (+ start total-len)))
         (declare (type limb-index half step end))
         (sb-sys:with-pinned-objects (w wsh)
-          (let ((w-sap (sb-sys:vector-sap w))
-                (wsh-sap (sb-sys:vector-sap wsh)))
-            (loop for blk of-type limb-index from start below end by step
-                  do (loop for j of-type limb-index from 0 below half by 8
-                           for off0 of-type limb-index = (+ blk j)
-                           for off1 of-type limb-index = (+ blk half j)
-                           do (let* ((a (avx512bw:u64.8-sap-ref buf-sap off0))
-                                     (b (avx512bw:u64.8-sap-ref buf-sap off1))
-                                     (wv (avx512bw:u64.8-sap-ref w-sap j))
-                                     (wshv (avx512bw:u64.8-sap-ref wsh-sap j))
-                                     (sum (reduce-2p (avx512bw:u64.8+ a b) vp2))
-                                     (diff (avx512bw:u64.8- (avx512bw:u64.8+ a vp2) b))
-                                     (prod (shoup-mul diff wv wshv vp zero vmask52)))
-                                (setf (avx512bw:u64.8-sap-ref buf-sap off0) sum
-                                      (avx512bw:u64.8-sap-ref buf-sap off1) prod))))))))
+          (loop with w-sap = (sb-sys:vector-sap w)
+                with wsh-sap = (sb-sys:vector-sap wsh)
+                for blk of-type limb-index from start below end by step
+                do (loop for j of-type limb-index from 0 below half by 8
+                         for off0 of-type limb-index = (+ blk j)
+                         for off1 of-type limb-index = (+ blk half j)
+                         do (let* ((a (avx512bw:u64.8-sap-ref buf-sap off0))
+                                   (b (avx512bw:u64.8-sap-ref buf-sap off1))
+                                   (wv (avx512bw:u64.8-sap-ref w-sap j))
+                                   (wshv (avx512bw:u64.8-sap-ref wsh-sap j))
+                                   (sum (reduce-2p (avx512bw:u64.8+ a b) vp2))
+                                   (diff (avx512bw:u64.8- (avx512bw:u64.8+ a vp2) b))
+                                   (prod (shoup-mul diff wv wshv vp zero vmask52)))
+                              (setf (avx512bw:u64.8-sap-ref buf-sap off0) sum
+                                    (avx512bw:u64.8-sap-ref buf-sap off1) prod)))))))
 
     (defun %ntt-dif-radix4-vec (buf-sap start total-len stage-hi vp vp2 w2 w2sh w1 w1sh)
       "Fused DIF radix-4 pass combining STAGE-HI (half = 2*Q) and STAGE-HI - 1 (half = Q >= 8)."
@@ -308,45 +307,45 @@
              (end (+ start total-len)))
         (declare (type limb-index q q2 q3 step end))
         (sb-sys:with-pinned-objects (w2 w2sh w1 w1sh)
-          (let ((w2-sap (sb-sys:vector-sap w2))
-                (w2sh-sap (sb-sys:vector-sap w2sh))
-                (w1-sap (sb-sys:vector-sap w1))
-                (w1sh-sap (sb-sys:vector-sap w1sh)))
-            (loop for blk of-type limb-index from start below end by step
-                  do (loop for j of-type limb-index from 0 below q by 8
-                           for i0 of-type limb-index = (+ blk j)
-                           for i1 of-type limb-index = (+ blk q j)
-                           for i2 of-type limb-index = (+ blk q2 j)
-                           for i3 of-type limb-index = (+ blk q3 j)
-                           for qj of-type limb-index = (+ q j)
-                           do (let* ((a0 (avx512bw:u64.8-sap-ref buf-sap i0))
-                                     (a1 (avx512bw:u64.8-sap-ref buf-sap i1))
-                                     (a2 (avx512bw:u64.8-sap-ref buf-sap i2))
-                                     (a3 (avx512bw:u64.8-sap-ref buf-sap i3))
-                                     (w20 (avx512bw:u64.8-sap-ref w2-sap j))
-                                     (w20sh (avx512bw:u64.8-sap-ref w2sh-sap j))
-                                     (w21 (avx512bw:u64.8-sap-ref w2-sap qj))
-                                     (w21sh (avx512bw:u64.8-sap-ref w2sh-sap qj))
-                                     (w1v (avx512bw:u64.8-sap-ref w1-sap j))
-                                     (w1shv (avx512bw:u64.8-sap-ref w1sh-sap j))
-                                     ;; Top stage (2*q):
-                                     (t0 (reduce-2p (avx512bw:u64.8+ a0 a2) vp2))
-                                     (t1 (reduce-2p (avx512bw:u64.8+ a1 a3) vp2))
-                                     (d02 (avx512bw:u64.8- (avx512bw:u64.8+ a0 vp2) a2))
-                                     (d13 (avx512bw:u64.8- (avx512bw:u64.8+ a1 vp2) a3))
-                                     (t2 (shoup-mul d02 w20 w20sh vp zero vmask52))
-                                     (t3 (shoup-mul d13 w21 w21sh vp zero vmask52))
-                                     ;; Bottom stage (q):
-                                     (b0 (reduce-2p (avx512bw:u64.8+ t0 t1) vp2))
-                                     (dt01 (avx512bw:u64.8- (avx512bw:u64.8+ t0 vp2) t1))
-                                     (b1 (shoup-mul dt01 w1v w1shv vp zero vmask52))
-                                     (b2 (reduce-2p (avx512bw:u64.8+ t2 t3) vp2))
-                                     (dt23 (avx512bw:u64.8- (avx512bw:u64.8+ t2 vp2) t3))
-                                     (b3 (shoup-mul dt23 w1v w1shv vp zero vmask52)))
-                                (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
-                                      (avx512bw:u64.8-sap-ref buf-sap i1) b1
-                                      (avx512bw:u64.8-sap-ref buf-sap i2) b2
-                                      (avx512bw:u64.8-sap-ref buf-sap i3) b3))))))))
+          (loop with w2-sap = (sb-sys:vector-sap w2)
+                with w2sh-sap = (sb-sys:vector-sap w2sh)
+                with w1-sap = (sb-sys:vector-sap w1)
+                with w1sh-sap = (sb-sys:vector-sap w1sh)
+                for blk of-type limb-index from start below end by step
+                do (loop for j of-type limb-index from 0 below q by 8
+                         for i0 of-type limb-index = (+ blk j)
+                         for i1 of-type limb-index = (+ blk q j)
+                         for i2 of-type limb-index = (+ blk q2 j)
+                         for i3 of-type limb-index = (+ blk q3 j)
+                         for qj of-type limb-index = (+ q j)
+                         do (let* ((a0 (avx512bw:u64.8-sap-ref buf-sap i0))
+                                   (a1 (avx512bw:u64.8-sap-ref buf-sap i1))
+                                   (a2 (avx512bw:u64.8-sap-ref buf-sap i2))
+                                   (a3 (avx512bw:u64.8-sap-ref buf-sap i3))
+                                   (w20 (avx512bw:u64.8-sap-ref w2-sap j))
+                                   (w20sh (avx512bw:u64.8-sap-ref w2sh-sap j))
+                                   (w21 (avx512bw:u64.8-sap-ref w2-sap qj))
+                                   (w21sh (avx512bw:u64.8-sap-ref w2sh-sap qj))
+                                   (w1v (avx512bw:u64.8-sap-ref w1-sap j))
+                                   (w1shv (avx512bw:u64.8-sap-ref w1sh-sap j))
+                                   ;; Top stage (2*q):
+                                   (t0 (reduce-2p (avx512bw:u64.8+ a0 a2) vp2))
+                                   (t1 (reduce-2p (avx512bw:u64.8+ a1 a3) vp2))
+                                   (d02 (avx512bw:u64.8- (avx512bw:u64.8+ a0 vp2) a2))
+                                   (d13 (avx512bw:u64.8- (avx512bw:u64.8+ a1 vp2) a3))
+                                   (t2 (shoup-mul d02 w20 w20sh vp zero vmask52))
+                                   (t3 (shoup-mul d13 w21 w21sh vp zero vmask52))
+                                   ;; Bottom stage (q):
+                                   (b0 (reduce-2p (avx512bw:u64.8+ t0 t1) vp2))
+                                   (dt01 (avx512bw:u64.8- (avx512bw:u64.8+ t0 vp2) t1))
+                                   (b1 (shoup-mul dt01 w1v w1shv vp zero vmask52))
+                                   (b2 (reduce-2p (avx512bw:u64.8+ t2 t3) vp2))
+                                   (dt23 (avx512bw:u64.8- (avx512bw:u64.8+ t2 vp2) t3))
+                                   (b3 (shoup-mul dt23 w1v w1shv vp zero vmask52)))
+                              (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
+                                    (avx512bw:u64.8-sap-ref buf-sap i1) b1
+                                    (avx512bw:u64.8-sap-ref buf-sap i2) b2
+                                    (avx512bw:u64.8-sap-ref buf-sap i3) b3)))))))
 
     (defun %ntt-dif-sub8 (buf-sap start total-len vp vp2 w4 w4sh w2 w2sh)
       "Fused DIF stages HALF = 4, 2, 1 across [START, START+TOTAL-LEN) in ZMM."
@@ -472,21 +471,21 @@
              (end (+ start total-len)))
         (declare (type limb-index half step end))
         (sb-sys:with-pinned-objects (iw iwsh)
-          (let ((iw-sap (sb-sys:vector-sap iw))
-                (iwsh-sap (sb-sys:vector-sap iwsh)))
-            (loop for blk of-type limb-index from start below end by step
-                  do (loop for j of-type limb-index from 0 below half by 8
-                           for off0 of-type limb-index = (+ blk j)
-                           for off1 of-type limb-index = (+ blk half j)
-                           do (let* ((a (avx512bw:u64.8-sap-ref buf-sap off0))
-                                     (b (avx512bw:u64.8-sap-ref buf-sap off1))
-                                     (wv (avx512bw:u64.8-sap-ref iw-sap j))
-                                     (wshv (avx512bw:u64.8-sap-ref iwsh-sap j))
-                                     (bw (shoup-mul b wv wshv vp zero vmask52))
-                                     (u (reduce-2p (avx512bw:u64.8+ a bw) vp2))
-                                     (v (sub-2p a bw vp2)))
-                                (setf (avx512bw:u64.8-sap-ref buf-sap off0) u
-                                      (avx512bw:u64.8-sap-ref buf-sap off1) v))))))))
+          (loop with iw-sap = (sb-sys:vector-sap iw)
+                with iwsh-sap = (sb-sys:vector-sap iwsh)
+                for blk of-type limb-index from start below end by step
+                do (loop for j of-type limb-index from 0 below half by 8
+                         for off0 of-type limb-index = (+ blk j)
+                         for off1 of-type limb-index = (+ blk half j)
+                         do (let* ((a (avx512bw:u64.8-sap-ref buf-sap off0))
+                                   (b (avx512bw:u64.8-sap-ref buf-sap off1))
+                                   (wv (avx512bw:u64.8-sap-ref iw-sap j))
+                                   (wshv (avx512bw:u64.8-sap-ref iwsh-sap j))
+                                   (bw (shoup-mul b wv wshv vp zero vmask52))
+                                   (u (reduce-2p (avx512bw:u64.8+ a bw) vp2))
+                                   (v (sub-2p a bw vp2)))
+                              (setf (avx512bw:u64.8-sap-ref buf-sap off0) u
+                                    (avx512bw:u64.8-sap-ref buf-sap off1) v)))))))
 
     (defun %ntt-dit-radix4-vec (buf-sap start total-len stage-lo vp vp2
                                 iw1 iw1sh iw2 iw2sh)
@@ -505,45 +504,45 @@
              (end (+ start total-len)))
         (declare (type limb-index q q2 q3 step end))
         (sb-sys:with-pinned-objects (iw1 iw1sh iw2 iw2sh)
-          (let ((iw1-sap (sb-sys:vector-sap iw1))
-                (iw1sh-sap (sb-sys:vector-sap iw1sh))
-                (iw2-sap (sb-sys:vector-sap iw2))
-                (iw2sh-sap (sb-sys:vector-sap iw2sh)))
-            (loop for blk of-type limb-index from start below end by step
-                  do (loop for j of-type limb-index from 0 below q by 8
-                           for i0 of-type limb-index = (+ blk j)
-                           for i1 of-type limb-index = (+ blk q j)
-                           for i2 of-type limb-index = (+ blk q2 j)
-                           for i3 of-type limb-index = (+ blk q3 j)
-                           for qj of-type limb-index = (+ q j)
-                           do (let* ((a0 (avx512bw:u64.8-sap-ref buf-sap i0))
-                                     (a1 (avx512bw:u64.8-sap-ref buf-sap i1))
-                                     (a2 (avx512bw:u64.8-sap-ref buf-sap i2))
-                                     (a3 (avx512bw:u64.8-sap-ref buf-sap i3))
-                                     (w1v (avx512bw:u64.8-sap-ref iw1-sap j))
-                                     (w1shv (avx512bw:u64.8-sap-ref iw1sh-sap j))
-                                     (w20 (avx512bw:u64.8-sap-ref iw2-sap j))
-                                     (w20sh (avx512bw:u64.8-sap-ref iw2sh-sap j))
-                                     (w21 (avx512bw:u64.8-sap-ref iw2-sap qj))
-                                     (w21sh (avx512bw:u64.8-sap-ref iw2sh-sap qj))
-                                     ;; Bottom stage (q):
-                                     (u1 (shoup-mul a1 w1v w1shv vp zero vmask52))
-                                     (t0 (reduce-2p (avx512bw:u64.8+ a0 u1) vp2))
-                                     (t1 (sub-2p a0 u1 vp2))
-                                     (u3 (shoup-mul a3 w1v w1shv vp zero vmask52))
-                                     (t2 (reduce-2p (avx512bw:u64.8+ a2 u3) vp2))
-                                     (t3 (sub-2p a2 u3 vp2))
-                                     ;; Top stage (2*q):
-                                     (v2 (shoup-mul t2 w20 w20sh vp zero vmask52))
-                                     (b0 (reduce-2p (avx512bw:u64.8+ t0 v2) vp2))
-                                     (b2 (sub-2p t0 v2 vp2))
-                                     (v3 (shoup-mul t3 w21 w21sh vp zero vmask52))
-                                     (b1 (reduce-2p (avx512bw:u64.8+ t1 v3) vp2))
-                                     (b3 (sub-2p t1 v3 vp2)))
-                                (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
-                                      (avx512bw:u64.8-sap-ref buf-sap i1) b1
-                                      (avx512bw:u64.8-sap-ref buf-sap i2) b2
-                                      (avx512bw:u64.8-sap-ref buf-sap i3) b3))))))))
+          (loop with iw1-sap = (sb-sys:vector-sap iw1)
+                with iw1sh-sap = (sb-sys:vector-sap iw1sh)
+                with iw2-sap = (sb-sys:vector-sap iw2)
+                with iw2sh-sap = (sb-sys:vector-sap iw2sh)
+                for blk of-type limb-index from start below end by step
+                do (loop for j of-type limb-index from 0 below q by 8
+                         for i0 of-type limb-index = (+ blk j)
+                         for i1 of-type limb-index = (+ blk q j)
+                         for i2 of-type limb-index = (+ blk q2 j)
+                         for i3 of-type limb-index = (+ blk q3 j)
+                         for qj of-type limb-index = (+ q j)
+                         do (let* ((a0 (avx512bw:u64.8-sap-ref buf-sap i0))
+                                   (a1 (avx512bw:u64.8-sap-ref buf-sap i1))
+                                   (a2 (avx512bw:u64.8-sap-ref buf-sap i2))
+                                   (a3 (avx512bw:u64.8-sap-ref buf-sap i3))
+                                   (w1v (avx512bw:u64.8-sap-ref iw1-sap j))
+                                   (w1shv (avx512bw:u64.8-sap-ref iw1sh-sap j))
+                                   (w20 (avx512bw:u64.8-sap-ref iw2-sap j))
+                                   (w20sh (avx512bw:u64.8-sap-ref iw2sh-sap j))
+                                   (w21 (avx512bw:u64.8-sap-ref iw2-sap qj))
+                                   (w21sh (avx512bw:u64.8-sap-ref iw2sh-sap qj))
+                                   ;; Bottom stage (q):
+                                   (u1 (shoup-mul a1 w1v w1shv vp zero vmask52))
+                                   (t0 (reduce-2p (avx512bw:u64.8+ a0 u1) vp2))
+                                   (t1 (sub-2p a0 u1 vp2))
+                                   (u3 (shoup-mul a3 w1v w1shv vp zero vmask52))
+                                   (t2 (reduce-2p (avx512bw:u64.8+ a2 u3) vp2))
+                                   (t3 (sub-2p a2 u3 vp2))
+                                   ;; Top stage (2*q):
+                                   (v2 (shoup-mul t2 w20 w20sh vp zero vmask52))
+                                   (b0 (reduce-2p (avx512bw:u64.8+ t0 v2) vp2))
+                                   (b2 (sub-2p t0 v2 vp2))
+                                   (v3 (shoup-mul t3 w21 w21sh vp zero vmask52))
+                                   (b1 (reduce-2p (avx512bw:u64.8+ t1 v3) vp2))
+                                   (b3 (sub-2p t1 v3 vp2)))
+                              (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
+                                    (avx512bw:u64.8-sap-ref buf-sap i1) b1
+                                    (avx512bw:u64.8-sap-ref buf-sap i2) b2
+                                    (avx512bw:u64.8-sap-ref buf-sap i3) b3)))))))
 
     (defun %ntt-dit-sub8 (buf-sap start total-len vp vp2 iw2 iw2sh iw4 iw4sh)
       "Fused DIT stages HALF = 1, 2, 4 across [START, START+TOTAL-LEN) in ZMM."
@@ -663,13 +662,13 @@
             (vpinv (avx512bw:u64.8 (ntt-prime-cache-pinv cache)))
             (zero (avx512bw:u64.8 0)))
         (sb-sys:with-pinned-objects (a b)
-          (let ((a-sap (sb-sys:vector-sap a))
-                (b-sap (sb-sys:vector-sap b)))
-            (loop for i of-type limb-index from 0 below n by 8
-                  do (let ((va (avx512bw:u64.8-sap-ref a-sap i))
-                           (vb (avx512bw:u64.8-sap-ref b-sap i)))
-                       (setf (avx512bw:u64.8-sap-ref a-sap i)
-                             (mont-mul va vb vp vpinv zero))))))))
+          (loop with a-sap = (sb-sys:vector-sap a)
+                with b-sap = (sb-sys:vector-sap b)
+                for i of-type limb-index from 0 below n by 8
+                do (let ((va (avx512bw:u64.8-sap-ref a-sap i))
+                         (vb (avx512bw:u64.8-sap-ref b-sap i)))
+                     (setf (avx512bw:u64.8-sap-ref a-sap i)
+                           (mont-mul va vb vp vpinv zero)))))))
 
     (defun %ntt-pointwise-sqr-mont (a n cache)
       "A[0..N) <- A[0..N)^2 * 2^-52 mod P (kept in [0, 2*P))."
@@ -680,11 +679,11 @@
             (vpinv (avx512bw:u64.8 (ntt-prime-cache-pinv cache)))
             (zero (avx512bw:u64.8 0)))
         (sb-sys:with-pinned-objects (a)
-          (let ((a-sap (sb-sys:vector-sap a)))
-            (loop for i of-type limb-index from 0 below n by 8
-                  do (let ((va (avx512bw:u64.8-sap-ref a-sap i)))
-                       (setf (avx512bw:u64.8-sap-ref a-sap i)
-                             (mont-mul va va vp vpinv zero))))))))
+          (loop with a-sap = (sb-sys:vector-sap a)
+                for i of-type limb-index from 0 below n by 8
+                do (let ((va (avx512bw:u64.8-sap-ref a-sap i)))
+                     (setf (avx512bw:u64.8-sap-ref a-sap i)
+                           (mont-mul va va vp vpinv zero)))))))
 
     (defun %ntt-load-limbs-u32 (src soff nlimbs dst k)
       "Unpack SRC[SOFF..+NLIMBS) into 2*NLIMBS 32-bit chunks in DST[0..K),
@@ -696,12 +695,12 @@ zero-padding [2*NLIMBS..K)."
         (declare (type limb-index chunks vec-end))
         (when (plusp vec-end)
           (sb-sys:with-pinned-objects (src dst)
-            (let ((s-sap (sb-sys:sap+ (sb-sys:vector-sap src) (* 8 soff)))
-                  (d-sap (sb-sys:vector-sap dst)))
-              (loop for i of-type limb-index from 0 below vec-end by 8
-                    do (setf (avx512bw:u64.8-sap-ref d-sap i)
-                             (avx512ifma:u64.8-from-u32.8
-                              (avx512bw:u32.8-sap-ref s-sap i)))))))
+            (loop with s-sap = (sb-sys:sap+ (sb-sys:vector-sap src) (* 8 soff))
+                  with d-sap = (sb-sys:vector-sap dst)
+                  for i of-type limb-index from 0 below vec-end by 8
+                  do (setf (avx512bw:u64.8-sap-ref d-sap i)
+                           (avx512ifma:u64.8-from-u32.8
+                            (avx512bw:u32.8-sap-ref s-sap i))))))
         (loop for c of-type limb-index from vec-end below chunks by 2
               for sidx of-type limb-index = (+ soff (ash c -1))
               for v of-type limb = (aref src sidx)
@@ -729,17 +728,17 @@ CRT so C1[i] <- x1 < P1 and C2[i] <- k < P2 with exact coeff = x1 + k*P1."
              (vec-chunks (logandc2 (+ n-chunks 7) 7)))
         (declare (type limb-index vec-chunks))
         (sb-sys:with-pinned-objects (c1 c2)
-          (let ((s1 (sb-sys:vector-sap c1))
-                (s2 (sb-sys:vector-sap c2)))
-            (loop for i of-type limb-index from 0 below vec-chunks by 8
-                  do (let* ((a1 (avx512bw:u64.8-sap-ref s1 i))
-                            (a2 (avx512bw:u64.8-sap-ref s2 i))
-                            (x1 (reduce-p (shoup-mul a1 v-invk1 v-invk1sh vp1 zero vmask52) vp1))
-                            (x2 (reduce-p (shoup-mul a2 v-invk2 v-invk2sh vp2 zero vmask52) vp2))
-                            (diff (avx512bw:u64.8- (avx512bw:u64.8+ x2 vp2) x1))
-                            (k (reduce-p (shoup-mul diff v-invp12 v-invp12sh vp2 zero vmask52) vp2)))
-                       (setf (avx512bw:u64.8-sap-ref s1 i) x1
-                             (avx512bw:u64.8-sap-ref s2 i) k))))))
+          (loop with s1 = (sb-sys:vector-sap c1)
+                with s2 = (sb-sys:vector-sap c2)
+                for i of-type limb-index from 0 below vec-chunks by 8
+                do (let* ((a1 (avx512bw:u64.8-sap-ref s1 i))
+                          (a2 (avx512bw:u64.8-sap-ref s2 i))
+                          (x1 (reduce-p (shoup-mul a1 v-invk1 v-invk1sh vp1 zero vmask52) vp1))
+                          (x2 (reduce-p (shoup-mul a2 v-invk2 v-invk2sh vp2 zero vmask52) vp2))
+                          (diff (avx512bw:u64.8- (avx512bw:u64.8+ x2 vp2) x1))
+                          (k (reduce-p (shoup-mul diff v-invp12 v-invp12sh vp2 zero vmask52) vp2)))
+                     (setf (avx512bw:u64.8-sap-ref s1 i) x1
+                           (avx512bw:u64.8-sap-ref s2 i) k)))))
       nil))
 
   (declaim (inline %ntt-carry-propagate-limbs))

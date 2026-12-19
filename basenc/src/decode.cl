@@ -76,11 +76,11 @@
     (alphabet-values +base32hex-alphabet+ table)))
 
 (sb-ext:define-load-time-global +values-16+
-  (let ((table (alphabet-values +base16-alphabet+)))
-    (loop for c across "abcdef"
-          for i from 10
-          do (setf (aref table (char-code c)) i))
-    table))
+  (loop with table = (alphabet-values +base16-alphabet+)
+        for c across "abcdef"
+        for i from 10
+        do (setf (aref table (char-code c)) i)
+        finally (return table)))
 
 ;;; Bytes that --ignore-garbage keeps: 1 for the bytes of the alphabet (and `='
 ;;; where there is padding).
@@ -571,17 +571,17 @@ they hold nothing but 0 and 1.  Returns the new I and O."
            (type (and fixnum unsigned-byte) i n o)
            (optimize (speed 3) (safety 1)))
   ;; Multiplying by this gathers the low bit of each byte into the top one.
-  (let ((gather (if msb-first #x8040201008040201 #x0102040810204080)))
-    (loop while (<= (+ i 8) n)
-          do (let ((w (sb-sys:sap-ref-64 in i)))
-               (unless (= (logandc2 w #x0101010101010101) #x3030303030303030)
-                 (return))
-               (setf (u8 out o)
-                     (ldb (byte 8 56)
-                          (ldb (byte 64 0)
-                               (* (logand w #x0101010101010101) gather))))
-               (incf i 8)
-               (incf o))))
+  (loop with gather = (if msb-first #x8040201008040201 #x0102040810204080)
+        while (<= (+ i 8) n)
+        do (let ((w (sb-sys:sap-ref-64 in i)))
+             (unless (= (logandc2 w #x0101010101010101) #x3030303030303030)
+               (return))
+             (setf (u8 out o)
+                   (ldb (byte 8 56)
+                        (ldb (byte 64 0)
+                             (* (logand w #x0101010101010101) gather))))
+             (incf i 8)
+             (incf o)))
   (values i o))
 
 (defun decode-slice-2 (dec in n out msb-first)
@@ -656,45 +656,45 @@ they hold nothing but 0 and 1.  Returns the new I and O."
         (declare (type avx512bw:u8.64 lo hi)
                  (type (simple-array (unsigned-byte 8) (4096)) drop))
         (sb-sys:with-pinned-objects (digits)
-          (let ((digits-sap (sb-sys:vector-sap digits)))
-            (loop while (<= (+ i 64) n)
-                  do (let* ((v (avx512bw:u8.64-sap-ref in i))
-                            (dv (avx512vbmi:u8.64-permi2 v lo hi))
-                            (bad (avx512bw:m8.64-value
-                                  (avx512bw:m8.64-from-u8.64
-                                   (avx512bw:u8.64-or v dv)))))
-                       (declare (type (unsigned-byte 64) bad))
-                       (cond
-                         ((zerop bad)
-                          (setf (avx512bw:u8.64-sap-ref digits-sap nd) dv)
-                          (incf i 64)
-                          (incf nd 64))
-                         (t
-                          (let ((k (sb-kernel:count-trailing-zeros bad)))
-                            (declare (type (integer 0 63) k))
-                            (cond
-                              ((and (= (u8 in (+ i k)) 10)
-                                    (zerop (logand bad (1- bad))))
+          (loop with digits-sap = (sb-sys:vector-sap digits)
+                while (<= (+ i 64) n)
+                do (let* ((v (avx512bw:u8.64-sap-ref in i))
+                          (dv (avx512vbmi:u8.64-permi2 v lo hi))
+                          (bad (avx512bw:m8.64-value
+                                (avx512bw:m8.64-from-u8.64
+                                 (avx512bw:u8.64-or v dv)))))
+                     (declare (type (unsigned-byte 64) bad))
+                     (cond
+                       ((zerop bad)
+                        (setf (avx512bw:u8.64-sap-ref digits-sap nd) dv)
+                        (incf i 64)
+                        (incf nd 64))
+                       (t
+                        (let ((k (sb-kernel:count-trailing-zeros bad)))
+                          (declare (type (integer 0 63) k))
+                          (cond
+                            ((and (= (u8 in (+ i k)) 10)
+                                  (zerop (logand bad (1- bad))))
+                             (setf (avx512bw:u8.64-sap-ref-masked
+                                    mask63 digits-sap nd)
+                                   (avx512vbmi:u8.64-permute
+                                    (avx512bw:u8.64-aref drop (* 64 k))
+                                    dv))
+                             (incf i 64)
+                             (incf nd 63))
+                            (t
+                             (when (plusp k)
                                (setf (avx512bw:u8.64-sap-ref-masked
-                                      mask63 digits-sap nd)
-                                     (avx512vbmi:u8.64-permute
-                                      (avx512bw:u8.64-aref drop (* 64 k))
-                                      dv))
-                               (incf i 64)
-                               (incf nd 63))
-                              (t
-                               (when (plusp k)
-                                 (setf (avx512bw:u8.64-sap-ref-masked
-                                        (low-bits-mask k) digits-sap nd)
-                                       dv)
-                                 (incf i k)
-                                 (incf nd k))
-                               (if (= (u8 in i) 10)
-                                   (incf i)
-                                   (progn
-                                     (setf (decoder-ndigits dec) nd)
-                                     (return-from decode-slice-58
-                                       (values 0 nil)))))))))))))))
+                                      (low-bits-mask k) digits-sap nd)
+                                     dv)
+                               (incf i k)
+                               (incf nd k))
+                             (if (= (u8 in i) 10)
+                                 (incf i)
+                                 (progn
+                                   (setf (decoder-ndigits dec) nd)
+                                   (return-from decode-slice-58
+                                     (values 0 nil))))))))))))))
     (loop while (< i n)
           do (let ((c (u8 in i)))
                (incf i)
