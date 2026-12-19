@@ -308,13 +308,13 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
         (err *error-output*))
     (%with-sigmask (s)
       (sb-sys:with-pinned-objects (sbuf)
-        (let ((sv (sb-sys:vector-sap sbuf)))
-          (loop for i from 1 to +signum-bound+
-                when (zerop (%sigaction i (sb-sys:int-sap 0) sv))
-                  do (%print-signal-handling-line
-                      err i
-                      (= (%sigismember s i) 1)
-                      (= (sb-sys:signed-sap-ref-64 sv 0) +sig-ign+))))))
+        (loop with sv = (sb-sys:vector-sap sbuf)
+              for i from 1 to +signum-bound+
+              when (zerop (%sigaction i (sb-sys:int-sap 0) sv))
+                do (%print-signal-handling-line
+                    err i
+                    (= (%sigismember s i) 1)
+                    (= (sb-sys:signed-sap-ref-64 sv 0) +sig-ign+)))))
     (finish-output err)))
 
 
@@ -433,11 +433,11 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
   (cond ((null spec) 0)
         ((integerp spec) (logand spec #xffffffffffffffff))
         ((and (vectorp spec) (not (stringp spec)))
-         (let ((mask 0))
-           (loop for i from 1 to (min +signum-bound+ (1- (length spec)))
-                 when (aref spec i)
-                   do (setf mask (logior mask (ash 1 (1- i)))))
-           mask))
+         (loop with mask = 0
+               for i from 1 to (min +signum-bound+ (1- (length spec)))
+               when (aref spec i)
+                 do (setf mask (logior mask (ash 1 (1- i))))
+               finally (return mask)))
         (t
          (let ((mask 0))
            (dolist (s (if (listp spec) spec (list spec)) mask)
@@ -449,10 +449,10 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((or (null spec) (integerp spec)
              (and (vectorp spec) (not (stringp spec))))
-         (let ((mask (%coerce-sigmask spec)))
-           (loop for i from 1 to +signum-bound+
-                 when (logbitp (1- i) mask)
-                   do (setf (aref modes i) mode))))
+         (loop with mask = (%coerce-sigmask spec)
+               for i from 1 to +signum-bound+
+               when (logbitp (1- i) mask)
+                 do (setf (aref modes i) mode)))
         (t
          (dolist (s (if (listp spec) spec (list spec)))
            (setf (aref modes (%coerce-signal-number s)) mode)))))
@@ -504,16 +504,16 @@ DEFAULT and IGNORE, IGNORE wins (matching CLI order)."
   ;; 64-bit bitmask arithmetic.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (base-ign base-blk) (%read-proc-sigmasks)
-    (let* ((ign-eff (logandc2 ign-mask +unignorable-sigmask+))
-           (blk-eff (logandc2 blk-mask +unignorable-sigmask+))
-           (child-ign (logior (logandc2 base-ign dfl-mask) ign-eff))
-           (child-blk (logior base-blk blk-eff)))
-      (loop for i from 1 to +signum-bound+
-            unless (or (= i 32) (= i 33))
-              do (%print-signal-handling-line
-                  err i
-                  (logbitp (1- i) child-blk)
-                  (logbitp (1- i) child-ign))))
+    (loop with ign-eff = (logandc2 ign-mask +unignorable-sigmask+)
+          with blk-eff = (logandc2 blk-mask +unignorable-sigmask+)
+          with child-ign = (logior (logandc2 base-ign dfl-mask) ign-eff)
+          with child-blk = (logior base-blk blk-eff)
+          for i from 1 to +signum-bound+
+          unless (or (= i 32) (= i 33))
+            do (%print-signal-handling-line
+                err i
+                (logbitp (1- i) child-blk)
+                (logbitp (1- i) child-ign)))
     (finish-output err)))
 
 (defun spawn-env (command &key (environment nil env-supplied-p)

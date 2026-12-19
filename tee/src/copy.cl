@@ -127,21 +127,21 @@ alone never needs it."
   ;; Buffers and pipes are raw pointers and descriptors handed to the syscall
   ;; wrappers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (%job-buffer job))
-        (fds (job-fds job)))
-    (loop while (> (job-live job) 0)
-          do (unless (poll-first-output job)
-               (let ((n (%read 0 buf +buffer-size+)))
-                 (cond
-                   ((> n 0)
-                    (dotimes (i (1+ (job-nfiles job)))
-                      (let ((fd (svref fds i)))
-                        (when (>= fd 0)
-                          (let ((e (write-wait fd buf n)))
-                            (when e (fail-output job i e)))))))
-                   ((= n 0) (return nil))
-                   ((= (errno) sb-posix:eintr))
-                   (t (return (values :read-error (errno))))))))))
+  (loop with buf = (%job-buffer job)
+        with fds = (job-fds job)
+        while (> (job-live job) 0)
+        do (unless (poll-first-output job)
+             (let ((n (%read 0 buf +buffer-size+)))
+               (cond
+                 ((> n 0)
+                  (dotimes (i (1+ (job-nfiles job)))
+                    (let ((fd (svref fds i)))
+                      (when (>= fd 0)
+                        (let ((e (write-wait fd buf n)))
+                          (when e (fail-output job i e)))))))
+                 ((= n 0) (return nil))
+                 ((= (errno) sb-posix:eintr))
+                 (t (return (values :read-error (errno)))))))))
 
 
 ;;; splice
@@ -153,26 +153,26 @@ alone never needs it."
   ;; Buffers and pipes are raw pointers and descriptors handed to the syscall
   ;; wrappers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((fd (svref (job-fds job) i))
-        (modes (job-drain-modes job)))
-    (loop while (> n 0)
-          do (if (eq (svref modes i) :splice)
-                 (let ((m (%splice rd (null-sap) fd (null-sap) n 0)))
-                   (cond ((> m 0) (decf n m))
-                         ((and (< m 0) (= (errno) sb-posix:eintr)))
-                         (t (setf (svref modes i) :rw))))
-                 (let* ((own (or buf (%job-buffer job)))
-                        (r (%read rd own (min n +buffer-size+))))
-                   (cond ((> r 0)
-                          (let ((e (write-wait fd own r)))
-                            (when e
-                              (return-from drain-to-output (values e (- n r)))))
-                          (decf n r))
-                         ((and (< r 0) (= (errno) sb-posix:eintr)))
-                         (t
-                          (return-from drain-to-output
-                            (values (if (< r 0) (errno) sb-posix:eio) n)))))))
-    nil))
+  (loop with fd = (svref (job-fds job) i)
+        with modes = (job-drain-modes job)
+        while (> n 0)
+        do (if (eq (svref modes i) :splice)
+               (let ((m (%splice rd (null-sap) fd (null-sap) n 0)))
+                 (cond ((> m 0) (decf n m))
+                       ((and (< m 0) (= (errno) sb-posix:eintr)))
+                       (t (setf (svref modes i) :rw))))
+               (let* ((own (or buf (%job-buffer job)))
+                      (r (%read rd own (min n +buffer-size+))))
+                 (cond ((> r 0)
+                        (let ((e (write-wait fd own r)))
+                          (when e
+                            (return-from drain-to-output (values e (- n r)))))
+                        (decf n r))
+                       ((and (< r 0) (= (errno) sb-posix:eintr)))
+                       (t
+                        (return-from drain-to-output
+                          (values (if (< r 0) (errno) sb-posix:eio) n))))))
+        finally (return nil)))
 
 (defun discard-from-pipe (job rd n)
   "Throw away N bytes of the pipe RD (standard output is gone)."

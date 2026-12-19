@@ -32,11 +32,11 @@
 strings) whose name is NAME, in order.  A NAME that contains `=' matches
 nothing."
   (unless (find #\= name)
-    (let ((end (length name)))
-      (loop for entry in environment
-            when (and (> (length entry) end)
-                      (char= (char entry end) #\=)
-                      (string= name entry :end2 end))
-              collect (subseq entry (1+ end))))))
+    (loop with end = (length name)
+          for entry in environment
+          when (and (> (length entry) end)
+                    (char= (char entry end) #\=)
+                    (string= name entry :end2 end))
+            collect (subseq entry (1+ end)))))
 
 ;;; api.cl ends here

@@ -54,18 +54,17 @@
         (incf i))
       (when (= i len)
         (return-from %parse-id-number (values nil start)))
-      (let ((acc 0))
-        (declare (type (integer 0 4294967294) acc))
-        (loop for k fixnum from i below len
-              for c = (char str k)
-              unless (decimal-digit-char-p c :ascii)
-                do (return-from %parse-id-number (values nil start))
-              do (let ((d (- (char-code c) 48)))
-                   (when (or (> acc 429496729)
-                             (and (= acc 429496729) (> d 4)))
-                     (return-from %parse-id-number (values nil start)))
-                   (setf acc (+ (* acc 10) d))))
-        (values acc start)))))
+      (loop with acc of-type (integer 0 4294967294) = 0
+            for k fixnum from i below len
+            for c = (char str k)
+            unless (decimal-digit-char-p c :ascii)
+              do (return-from %parse-id-number (values nil start))
+            do (let ((d (- (char-code c) 48)))
+                 (when (or (> acc 429496729)
+                           (and (= acc 429496729) (> d 4)))
+                   (return-from %parse-id-number (values nil start)))
+                 (setf acc (+ (* acc 10) d)))
+            finally (return (values acc start))))))
 
 (defun %resolve-user-part (u sep-pos has-group)
   "Resolve user token U. Returns (VALUES UID INFERRED-GID ERR-MSG)."

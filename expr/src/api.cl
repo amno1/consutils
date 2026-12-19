@@ -123,17 +123,17 @@ OCTETS in turn, until it returns true; return what it returned."
                           ;; mbstate_t takes at most 128 bytes.
                           (state (array (sb-alien:unsigned 64) 16)))
       (sb-sys:with-pinned-objects (octets)
-        (let ((sap (sb-sys:vector-sap octets)))
-          (loop with offset of-type fixnum = 0
-                while (< offset length)
-                do (multiple-value-bind (kind value step)
-                       (%scan-unit octets sap offset length mb-cur-max
-                                   (sb-alien:alien-sap wide)
-                                   (sb-alien:alien-sap state))
-                     (let ((result (funcall function kind value offset step)))
-                       (when result
-                         (return result)))
-                     (incf offset step))))))))
+        (loop with sap = (sb-sys:vector-sap octets)
+              with offset of-type fixnum = 0
+              while (< offset length)
+              do (multiple-value-bind (kind value step)
+                     (%scan-unit octets sap offset length mb-cur-max
+                                 (sb-alien:alien-sap wide)
+                                 (sb-alien:alien-sap state))
+                   (let ((result (funcall function kind value offset step)))
+                     (when result
+                       (return result)))
+                   (incf offset step)))))))
 
 (defun mbs-len (str)
   "Return logical character count of STR honoring current LC_CTYPE."

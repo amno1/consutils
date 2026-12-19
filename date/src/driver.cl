@@ -71,18 +71,18 @@
 (defun %convert-lines
     (stream format use-c-locale tzstring debug &optional (out-fd 1))
   "Print the date each line of STREAM describes; return false if one failed."
-  (let ((ok t))
-    (loop for line = (read-line stream nil nil)
-          while line
-          do (multiple-value-bind (sec nsec valid)
-                 (parse-datetime line tzstring)
-               (cond ((not valid)
-                      (diag "invalid date ~a" (quote-arg line))
-                      (setf ok nil))
-                     ((not (%show-date-line format use-c-locale sec nsec
-                                            tzstring debug out-fd))
-                      (setf ok nil)))))
-    ok))
+  (loop with ok = t
+        for line = (read-line stream nil nil)
+        while line
+        do (multiple-value-bind (sec nsec valid)
+               (parse-datetime line tzstring)
+             (cond ((not valid)
+                    (diag "invalid date ~a" (quote-arg line))
+                    (setf ok nil))
+                   ((not (%show-date-line format use-c-locale sec nsec
+                                          tzstring debug out-fd))
+                    (setf ok nil))))
+        finally (return ok)))
 
 (defun %batch-convert
     (filename format use-c-locale tzstring debug &optional (out-fd 1))

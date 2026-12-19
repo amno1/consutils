@@ -188,17 +188,15 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
       (progn
         (setf (aref buf 21) 48)
         21)
-      (let ((i 22)
-            (m magnitude))
-        (declare (type (integer 0 22) i)
-                 (type (unsigned-byte 64) m))
-        (loop while (plusp m)
-              do (multiple-value-bind (q r) (truncate m radix)
-                   (decf i)
-                   (setf (aref buf i)
-                         (if (< r 10) (+ 48 r) (+ 87 r)))
-                   (setf m q)))
-        i)))
+      (loop with i of-type (integer 0 22) = 22
+            with m of-type (unsigned-byte 64) = magnitude
+            while (plusp m)
+            do (multiple-value-bind (q r) (truncate m radix)
+                 (decf i)
+                 (setf (aref buf i)
+                       (if (< r 10) (+ 48 r) (+ 87 r)))
+                 (setf m q))
+            finally (return i))))
 
 (defun %group-digit-bytes (buf start end)
   "Return BUF[START..END) with locale thousands separators as octets."

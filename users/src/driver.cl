@@ -22,12 +22,11 @@
 (defun list-entries-users (entries &key (stream *standard-output*))
   "Print sorted user names from ENTRIES.
    Empty list prints nothing."
-  (let ((names (collect-user-names entries)))
-    (loop for (name . rest) on names
-          do (write-string name stream)
-             (write-char (if rest #\Space #\Newline) stream))
-    ;; No finish-output here — caller handles flushing in run/main.
-    (values names)))
+  (loop with names = (collect-user-names entries)
+        for (name . rest) on names
+        do (write-string name stream)
+           (write-char (if rest #\Space #\Newline) stream)
+        finally (return (values names))))
 
 (defun users-driver (filename check-pids &key (stream *standard-output*)
                                                   (error-stream *error-output*))

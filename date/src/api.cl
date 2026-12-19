@@ -126,14 +126,12 @@
 
 (defun res-width (res-nsec)
   "Number of decimal digits needed to display resolution RES-NSEC without loss."
-  (let ((i 9)
-        (r 1))
-    (declare (type (integer 0 9) i)
-             (type (integer 1 1000000000) r))
-    (loop while (<= (* r 10) res-nsec)
-          do (setf r (* r 10))
-             (decf i))
-    i))
+  (loop with i of-type (integer 0 9) = 9
+        with r of-type (integer 1 1000000000) = 1
+        while (<= (* r 10) res-nsec)
+        do (setf r (* r 10))
+           (decf i)
+        finally (return i)))
 
 (defun %adjust-resolution (format)
   "Replace each \"%-N\" in FORMAT with \"%<res-width>N\"."
@@ -143,24 +141,24 @@
     (let* ((res (if (plusp res-sec) 1000000000 (min res-nsec 1000000000)))
            (w (digit-char (res-width (max res 0)))))
       (with-output-to-string (out)
-        (let ((n (length format)) (i 0))
-          (declare (type fixnum n i))
-          (loop while (< i n)
-                do (let ((c (char format i)))
-                     (cond
-                       ((and (char= c #\%) (< (+ i 2) n)
-                             (char= (char format (1+ i)) #\-)
-                             (char= (char format (+ i 2)) #\N))
-                        (write-char #\% out)
-                        (write-char w out)
-                        (write-char #\N out)
-                        (incf i 3))
-                       ((and (char= c #\%) (< (1+ i) n)
-                             (char= (char format (1+ i)) #\%))
-                        (write-string "%%" out)
-                        (incf i 2))
-                       (t (write-char c out)
-                          (incf i))))))))))
+        (loop with n of-type fixnum = (length format)
+              with i of-type fixnum = 0
+              while (< i n)
+              do (let ((c (char format i)))
+                   (cond
+                     ((and (char= c #\%) (< (+ i 2) n)
+                           (char= (char format (1+ i)) #\-)
+                           (char= (char format (+ i 2)) #\N))
+                      (write-char #\% out)
+                      (write-char w out)
+                      (write-char #\N out)
+                      (incf i 3))
+                     ((and (char= c #\%) (< (1+ i) n)
+                           (char= (char format (1+ i)) #\%))
+                      (write-string "%%" out)
+                      (incf i 2))
+                     (t (write-char c out)
+                        (incf i)))))))))
 
 (defvar *synced-tz* :uninitialized)
 
@@ -507,13 +505,12 @@ integer, or NIL."
            (type (integer 0 11) min-len max-len))
   (let ((len (- end start)))
     (when (and (<= min-len len) (<= len max-len))
-      (let ((acc 0))
-        (declare (type (integer 0 100000000000) acc))
-        (loop for i of-type fixnum from start below end
-              for d = (digit-char-p (char str i))
-              unless d do (return-from %parse-uint-range nil)
-              do (setf acc (+ (* acc 10) d)))
-        acc))))
+      (loop with acc of-type (integer 0 100000000000) = 0
+            for i of-type fixnum from start below end
+            for d = (digit-char-p (char str i))
+            unless d do (return-from %parse-uint-range nil)
+            do (setf acc (+ (* acc 10) d))
+            finally (return acc)))))
 
 (defun %parse-numeric-tz (tok start end)
   "Parse +HHMM, -HHMM, +HH:MM, -HH:MM, +HH, or -HH in TOK[START..END)."
