@@ -142,20 +142,20 @@
   (declare (type fixnum rd out n))
   ;; Descriptors, buffers and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((buf (%copy-buffer)))
-    (loop while (> n 0)
-          do (let ((got (%read rd buf (min n +copy-buffer-size+))))
-               (declare (type fixnum got))
-               (cond ((> got 0)
-                      (let ((e (full-write out buf got)))
-                        (when e (return (values :write e))))
-                      (decf n got))
-                     ((= got 0)
-                      (return (values :read sb-posix:eio)))
-                     (t
-                      (let ((e (errno)))
-                        (unless (= e sb-posix:eintr)
-                          (return (values :read e))))))))))
+  (loop with buf = (%copy-buffer)
+        while (> n 0)
+        do (let ((got (%read rd buf (min n +copy-buffer-size+))))
+             (declare (type fixnum got))
+             (cond ((> got 0)
+                    (let ((e (full-write out buf got)))
+                      (when e (return (values :write e))))
+                    (decf n got))
+                   ((= got 0)
+                    (return (values :read sb-posix:eio)))
+                   (t
+                    (let ((e (errno)))
+                      (unless (= e sb-posix:eintr)
+                        (return (values :read e)))))))))
 
 (defun empty-pipe (rd out n)
   "Move the N bytes in the pipe RD to OUT with splice, or with read/write
@@ -164,18 +164,18 @@
   (declare (type fixnum rd out n))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((no-sap (null-sap)))
-    (loop while (> n 0)
-          do (let ((m (%splice rd no-sap out no-sap n 0)))
-               (declare (type fixnum m))
-               (cond ((> m 0) (decf n m))
-                     ((and (< m 0) (= (errno) sb-posix:eintr)))
-                     (t (multiple-value-bind (kind err)
-                            (drain-pipe rd out n)
-                          (return (if kind
-                                      (values :error kind err)
-                                      :fallback))))))
-          finally (return :ok))))
+  (loop with no-sap = (null-sap)
+        while (> n 0)
+        do (let ((m (%splice rd no-sap out no-sap n 0)))
+             (declare (type fixnum m))
+             (cond ((> m 0) (decf n m))
+                   ((and (< m 0) (= (errno) sb-posix:eintr)))
+                   (t (multiple-value-bind (kind err)
+                          (drain-pipe rd out n)
+                        (return (if kind
+                                    (values :error kind err)
+                                    :fallback))))))
+        finally (return :ok)))
 
 (defun %open-shared-pipe (p)
   "Open and enlarge the pipe of P unless it is open; false if there is none."
@@ -237,24 +237,24 @@ does, and a fourth value that is true if the pipe was left empty."
            (type shared p))
   ;; Descriptors and sizes are raw words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((no-sap (null-sap))
-        (rd (shared-rd p))
-        (wr (shared-wr p))
-        (chunk (shared-chunk p)))
-    (loop with progress = nil
-          for r of-type fixnum = (%splice in no-sap wr no-sap chunk 0)
-          do (cond ((> r 0)
-                    (setf progress t)
-                    (multiple-value-bind (state kind errno)
-                        (empty-pipe rd out r)
-                      (unless (eq state :ok)
-                        ;; :FALLBACK means DRAIN-PIPE already emptied the pipe.
-                        (return (values state kind errno
-                                        (eq state :fallback))))))
-                   ((= r 0)
-                    (return (values (if progress :done :fallback) nil nil t)))
-                   ((= (errno) sb-posix:eintr))
-                   (t (return (values :fallback nil nil t)))))))
+  (loop with no-sap = (null-sap)
+        with rd = (shared-rd p)
+        with wr = (shared-wr p)
+        with chunk = (shared-chunk p)
+        with progress = nil
+        for r of-type fixnum = (%splice in no-sap wr no-sap chunk 0)
+        do (cond ((> r 0)
+                  (setf progress t)
+                  (multiple-value-bind (state kind errno)
+                      (empty-pipe rd out r)
+                    (unless (eq state :ok)
+                      ;; :FALLBACK means DRAIN-PIPE already emptied the pipe.
+                      (return (values state kind errno
+                                      (eq state :fallback))))))
+                 ((= r 0)
+                  (return (values (if progress :done :fallback) nil nil t)))
+                 ((= (errno) sb-posix:eintr))
+                 (t (return (values :fallback nil nil t))))))
 
 (defun splice-through-pipe (in out)
   "Splice IN to OUT through a pipe of our own.

@@ -216,14 +216,13 @@
   (declare (type sb-sys:system-area-pointer sap out)
            (type fixnum o)
            (optimize (speed 3) (safety 1)))
-  (let* ((first (sb-sys:sap-ref-8 sap +counter-first-slot+))
-         (start (min first +counter-min-width-index+))
-         (len (- (1+ +counter-tab+) start)))
-    (declare (type fixnum first start len))
-    (loop for k of-type fixnum from 0 below len by 8
-          do (setf (sb-sys:sap-ref-64 out (+ o k))
-                   (sb-sys:sap-ref-64 sap (+ start k))))
-    (the fixnum (+ o len))))
+  (loop with first of-type fixnum = (sb-sys:sap-ref-8 sap +counter-first-slot+)
+        with start of-type fixnum = (min first +counter-min-width-index+)
+        with len of-type fixnum = (- (1+ +counter-tab+) start)
+        for k of-type fixnum from 0 below len by 8
+        do (setf (sb-sys:sap-ref-64 out (+ o k))
+                 (sb-sys:sap-ref-64 sap (+ start k)))
+        finally (return (the fixnum (+ o len)))))
 
 (defun counter-emit (sap out o)
   "Increment the counter at SAP and copy its printed form (number and
@@ -267,11 +266,11 @@
 (defun line-counter-value (lc)
   ;; The counter digits are read through a raw pointer.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((sap (line-counter-sap lc))
-         (first (sb-sys:sap-ref-8 sap +counter-first-slot+))
-         (v 0))
-    (loop for i from first to +counter-last-digit+
-          do (setf v (+ (* v 10) (- (sb-sys:sap-ref-8 sap i) 48))))
-    v))
+  (loop with sap = (line-counter-sap lc)
+        with first = (sb-sys:sap-ref-8 sap +counter-first-slot+)
+        with v = 0
+        for i from first to +counter-last-digit+
+        do (setf v (+ (* v 10) (- (sb-sys:sap-ref-8 sap i) 48)))
+        finally (return v)))
 
 ;;; common.cl ends here
