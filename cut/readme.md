@@ -295,5 +295,3 @@ Foundation, either version 3 of the License, or (at your option) any later
 version. See
 [https://www.gnu.org/licenses/gpl-3.0.html](https://www.gnu.org/licenses/gpl-3.0.html)
 for the full text.
-
-
