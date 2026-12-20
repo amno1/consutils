@@ -26,12 +26,14 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (walk (:copier nil))
-  "Where a walk over a block is in its line: the offsets of the line and of the
-field it is in, the number of the field, the range of the plan that the field
-is looked up from, whether a field was written, and whether the line has a
-delimiter yet.  The field or the fields that are selected and not written yet
-are the bytes from PENDING-START to PENDING-END, the last of them the field
-number PENDING-INDEX, which is 0 if there is none."
+  "The current position in a line during a walk over a block.  LINE-START and
+FIELD-START are the offsets where the line and the current field begin.  INDEX
+is the number of the current field, from 1, and RANGE is the place in the
+ranges of the plan to look it up from.  PRINTED is true once something of the
+line is written, and DELIMITED once the line has a field delimiter.  The
+selected fields that are held back, not written yet, are the bytes from
+PENDING-START to PENDING-END; PENDING-INDEX is the number of the last of them,
+or 0 if there are none."
   (line-start 0 :type fixnum)
   (field-start 0 :type fixnum)
   (index 1 :type fixnum)
