@@ -54,6 +54,8 @@
    #:outbuf-flush
    #:outbuf-error
    #:single-char-bytes-p
+   #:simd-tier
+   #:cons-re-simd-safe-p
    #:simd-available-p
    #:cut-fd
    #:cut-fd-parallel))
