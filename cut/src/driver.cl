@@ -24,17 +24,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun %octets (string)
-  "The bytes of STRING, a string of bytes."
-  (declare (type cstring string))
-  (loop with text of-type cstring = string
-        with octets = (make-array (length text)
-                                  :element-type '(unsigned-byte 8))
-        for char across text
-        for i of-type fixnum from 0
-        do (setf (aref octets i) (char-code char))
-        finally (return octets)))
-
 (defun %config-plan (config)
   "The plan that CONFIG asks for.  A bad LIST is a usage error."
   (let* ((fields-p (eq (cut-config-mode config) :fields))
@@ -50,8 +39,9 @@
      :fields-p fields-p
      :delim delim
      :out-delim (cond ((cut-config-out-delim config)
-                       (%octets (cut-config-out-delim config)))
-                      (fields-p (%octets (string (code-char delim)))))
+                       (string-bytes (cut-config-out-delim config)))
+                      (fields-p (make-array 1 :element-type '(unsigned-byte 8)
+                                       :initial-element delim)))
      :suppress (cut-config-suppress config)
      :line-delim (if (cut-config-zero config) 0 10)
      :whitespace (cut-config-whitespace config)

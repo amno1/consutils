@@ -22,6 +22,7 @@
   (:import-from #:conslib.common
    #:cstring
    #:cstr
+   #:string-bytes
    #:program-usage-failure
    #:argmatch
    #:argmatch-message
