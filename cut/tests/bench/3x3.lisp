@@ -37,6 +37,7 @@
 
 (defparameter *impls*
   '((:gnu     "gnu")
+    (:single  "1t")
     (:generic "generic")
     (:avx512  "avx512")))
 
@@ -97,13 +98,14 @@ case -> md5; otherwise mapping case -> mb/s."
                              "--load"
                              (concatenate 'string *here* "3x3-worker.lisp"))))
          (base-env (strip-env '("IMPL=" "CUT_BIN=" "GNU_CUT=" "DATA_DIR="
-                                "VERIFY=" "ROUNDS=")
+                                "VERIFY=" "ROUNDS=" "LC_ALL=")
                               (sb-ext:posix-environ)))
          (env (append (list (format nil "IMPL=~(~a~)" impl-key)
                             (format nil "CUT_BIN=~a" *cut-bin*)
                             (format nil "GNU_CUT=~a" *gnu-cut*)
                             (format nil "DATA_DIR=~a" data-dir)
-                            (format nil "ROUNDS=~d" *rounds*))
+                            (format nil "ROUNDS=~d" *rounds*)
+                            "LC_ALL=C.UTF-8")
                       (when verify (list "VERIFY=1"))
                       base-env))
          (errors (make-string-output-stream))
@@ -189,14 +191,36 @@ case -> md5; otherwise mapping case -> mb/s."
             (* 100 (/ (- (reduce #'max vals) (reduce #'min vals))
                       (max 1d-9 (median vals)))))))
 
+(defun geomean (ratios)
+  (exp (/ (reduce #'+ (mapcar (lambda (x) (log (float x 1d0))) ratios))
+          (length ratios))))
+
 (defun case-line (set-bests name)
   (multiple-value-bind (gnu gnu-sp) (median-and-spread set-bests :gnu name)
-    (multiple-value-bind (gen gen-sp) (median-and-spread set-bests :generic name)
-      (multiple-value-bind (a512 a512-sp) (median-and-spread set-bests :avx512 name)
-        (format nil "~28a ~9,1f ~9,1f ~9,1f ~8,2fx ~8,2fx ~7,1f"
-                name gnu gen a512
-                (/ a512 gnu) (/ a512 gen)
-                (max gnu-sp gen-sp a512-sp))))))
+    (multiple-value-bind (t1 t1-sp) (median-and-spread set-bests :single name)
+      (multiple-value-bind (gen gen-sp) (median-and-spread set-bests :generic name)
+        (multiple-value-bind (a512 a512-sp) (median-and-spread set-bests :avx512 name)
+          (format nil "~30a ~8,1f ~8,1f ~8,1f ~8,1f ~7,2fx ~7,2fx ~7,2fx ~6,1f"
+                  name gnu t1 gen a512
+                  (/ t1 gnu) (/ a512 gnu) (/ a512 gen)
+                  (max gnu-sp t1-sp gen-sp a512-sp)))))))
+
+(defun geomean-line (label set-bests names)
+  (let ((r-1t '()) (r-gnu '()) (r-gen '()))
+    (dolist (name names)
+      (let ((gnu (median-and-spread set-bests :gnu name))
+            (t1  (median-and-spread set-bests :single name))
+            (gen (median-and-spread set-bests :generic name))
+            (a512 (median-and-spread set-bests :avx512 name)))
+        (push (/ t1 gnu) r-1t)
+        (push (/ a512 gnu) r-gnu)
+        (push (/ a512 gen) r-gen)))
+    (format nil "~30a ~8a ~8a ~8a ~8a ~7,2fx ~7,2fx ~7,2fx"
+            label "" "" "" ""
+            (geomean r-1t) (geomean r-gnu) (geomean r-gen))))
+
+(defun utf8-case-p (name)
+  (or (search "u8-" name) (search "utf8" name)))
 
 (defun gnu-version-line ()
   (let ((out (with-output-to-string (s)
@@ -222,35 +246,50 @@ case -> md5; otherwise mapping case -> mb/s."
       "unknown"))
 
 (defun report-lines (set-bests names)
-  (list*
-   "cut CLI, 3 sets x 3 runs: median of per-set best (MB/s)"
-   "(MB/s = 10^6 bytes/s of input; LC_ALL=C)"
-   (format nil "gnu:     ~a (~a)" *gnu-cut* (gnu-version-line))
-   (format nil "generic: ~a (CUT_NO_SIMD=1)" *cut-bin*)
-   (format nil "avx512:  ~a" *cut-bin*)
-   (format nil "lisp:    ~a" *lisp*)
-   ""
-   (format nil "~28a ~9a ~9a ~9a ~9a ~9a ~7a"
-           "case" "gnu" "generic" "avx512" "a512/gnu" "a512/gen" "spread%")
-   (append
-    (mapcar (lambda (name) (case-line set-bests name)) names)
-    (list
+  (let ((c-names (remove-if #'utf8-case-p names))
+        (u-names (remove-if-not #'utf8-case-p names)))
+    (list*
+     "cut CLI, 3 sets x 3 runs: median of per-set best (MB/s)"
+     "(MB/s = 10^6 bytes/s of input; C and C.UTF-8 locales)"
+     (format nil "gnu:     ~a (~a)" *gnu-cut* (gnu-version-line))
+     (format nil "1t:      ~a (CUT_THREADS=1)" *cut-bin*)
+     (format nil "generic: ~a (CUT_NO_SIMD=1)" *cut-bin*)
+     (format nil "avx512:  ~a" *cut-bin*)
+     (format nil "lisp:    ~a" *lisp*)
      ""
-     "a512/gnu = avx512 / gnu; a512/gen = avx512 / generic (above 1: faster)."
-     "spread%  = largest difference between 3 set bests relative to median (noisiest column)."
-     ""
-     "--------------------------------------------------------------------------------------"
-     "BENCHMARK LIMITS (read before citing any ratio):"
-     (format nil "  * CPU: ~a (governor: ~a, pin: ~a)"
-             (machine-cpu-line) (cpu-governor-line)
-             (or (sb-ext:posix-getenv "CPU") "none"))
-     (format nil "  * Input scale: ~dx (64M -> ~dM, 32M -> ~dM), rounds/pass: ~d"
-             *scale* (* 64 *scale*) (* 32 *scale*) *rounds*)
-     "  * Measurement: full cold CLI subprocess wall time (includes SBCL image startup"
-     "    vs ~0.4 ms for GNU cut, which compresses ratios on fast runs)."
-     "  * Cache: warm OS page cache, output redirected to /dev/null."
-     "  * Verification: exact md5sum stdout parity checked once before timed sets."
-     "--------------------------------------------------------------------------------------"))))
+     (format nil "~30a ~8a ~8a ~8a ~8a ~8a ~8a ~8a ~7a"
+             "case" "gnu" "1t" "generic" "avx512"
+             "1t/gnu" "a512/gnu" "a512/gen" "spread%")
+     (append
+      (mapcar (lambda (name) (case-line set-bests name)) names)
+      (list "")
+      (when names
+        (list (geomean-line (format nil "geomean (all ~d)" (length names))
+                            set-bests names)))
+      (when c-names
+        (list (geomean-line (format nil "geomean (C, ~d)" (length c-names))
+                            set-bests c-names)))
+      (when u-names
+        (list (geomean-line (format nil "geomean (C.UTF-8, ~d)" (length u-names))
+                            set-bests u-names)))
+      (list
+       ""
+       "1t/gnu   = single-threaded avx512 / gnu; a512/gnu = avx512 / gnu;"
+       "a512/gen = avx512 / generic (above 1: faster)."
+       "spread%  = largest difference between 3 set bests relative to median (noisiest column)."
+       ""
+       "------------------------------------------------------------------------------------------------"
+       "BENCHMARK LIMITS (read before citing any ratio):"
+       (format nil "  * CPU: ~a (governor: ~a, pin: ~a)"
+               (machine-cpu-line) (cpu-governor-line)
+               (or (sb-ext:posix-getenv "CPU") "none"))
+       (format nil "  * Input scale: ~dx (64M -> ~dM, 32M -> ~dM), rounds/pass: ~d"
+               *scale* (* 64 *scale*) (* 32 *scale*) *rounds*)
+       "  * Measurement: full cold CLI subprocess wall time (includes SBCL image startup"
+       "    vs ~0.4 ms for GNU cut, which compresses ratios on fast runs)."
+       "  * Cache: warm OS page cache, output redirected to /dev/null."
+       "  * Verification: exact md5sum stdout parity checked once before timed sets."
+       "------------------------------------------------------------------------------------------------")))))
 
 (defun main (out-file)
   (multiple-value-bind (set-bests names) (measure)

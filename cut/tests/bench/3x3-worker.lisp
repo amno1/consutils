@@ -4,7 +4,7 @@
 ;;;;   case<TAB>MB/s<TAB>md5
 ;;;;
 ;;;; Environment:
-;;;;   IMPL     gnu | generic | avx512
+;;;;   IMPL     gnu | single | generic | avx512
 ;;;;   CUT_BIN  path to consutils bin/cut
 ;;;;   GNU_CUT  path to GNU cut (default: /usr/bin/cut)
 ;;;;   ROUNDS   timed invocations per case per worker pass (best kept, default: 1)
@@ -34,29 +34,39 @@
   (let ((v (sb-ext:posix-getenv "VERIFY")))
     (and v (plusp (length v)))))
 
-;; (prefix file suffix &rest args-before-file)
-;; Size label is formatted from actual input bytes in MiB.
+;; (label-template file locale &rest args-before-file)
+;; ~a in label-template expands to the actual MiB size tag (e.g. 256M, 128M).
 ;; Throughput is MB/s (10^6 bytes/s) of input file size.
 (defparameter *cases*
-  '(("csv  " "csv-64m.csv"   "-d, -f1"          "-d," "-f1")
-    ("csv  " "csv-64m.csv"   "-d, -f2,9"        "-d," "-f2,9")
-    ("csv  " "csv-64m.csv"   "-d, -f1,2,3"      "-d," "-f1,2,3")
-    ("csv  " "csv-64m.csv"   "-d, -f3-"         "-d," "-f3-")
-    ("csv  " "csv-64m.csv"   "-d, -f1,3- -O,"   "-d," "-f1,3-" "-O,")
-    ("csv  " "csv-64m.csv"   "-d, -f2,5,9 -O|"  "-d," "-f2,5,9" "-O|")
-    ("csv  " "csv-64m.csv"   "-d, -f2,5 --comp" "-d," "-f2,5" "--complement")
-    ("csv  " "csv-64m.csv"   "-d, -s -f2,9"     "-d," "-s" "-f2,9")
-    ("short" "short-32m.csv" "-d, -f2,6"        "-d," "-f2,6")
-    ("wide " "wide-64m.tsv"  "-f2,6 (tab)"      "-f2,6")
-    ("wide " "wide-64m.tsv"  "-f3-  (tab)"      "-f3-")
-    ("bytes" "bytes-64m.txt" "-b1-20"           "-b1-20")
-    ("bytes" "bytes-64m.txt" "-b10-30,50-80"    "-b10-30,50-80")
-    ("long " "long-32m.csv"  "-d, -f1 -O10"     "-d," "-f1" "-O----------")
-    ("long " "long-32m.csv"  "-d, -f2-"         "-d," "-f2-")
-    ("zero " "zero-32m.bin"  "-z -d: -f2,4"     "-z" "-d:" "-f2,4")))
+  '(("csv    ~a -d, -f1"           "csv-64m.csv"        "C"       "-d," "-f1")
+    ("csv    ~a -d, -f2,9"         "csv-64m.csv"        "C"       "-d," "-f2,9")
+    ("csv    ~a -d, -f1,2,3"       "csv-64m.csv"        "C"       "-d," "-f1,2,3")
+    ("csv    ~a -d, -f3-"          "csv-64m.csv"        "C"       "-d," "-f3-")
+    ("csv    ~a -d, -f1,3- -O,"    "csv-64m.csv"        "C"       "-d," "-f1,3-" "-O,")
+    ("csv    ~a -d, -f2,5,9 -O|"   "csv-64m.csv"        "C"       "-d," "-f2,5,9" "-O|")
+    ("csv    ~a -d, -f2,5 --comp"  "csv-64m.csv"        "C"       "-d," "-f2,5" "--complement")
+    ("csv    ~a -d, -s -f2,9"      "csv-64m.csv"        "C"       "-d," "-s" "-f2,9")
+    ("short  ~a -d, -f2,6"         "short-32m.csv"      "C"       "-d," "-f2,6")
+    ("wide   ~a -f2,6 (tab)"       "wide-64m.tsv"       "C"       "-f2,6")
+    ("wide   ~a -f3-  (tab)"       "wide-64m.tsv"       "C"       "-f3-")
+    ("bytes  ~a -b1-20"            "bytes-64m.txt"      "C"       "-b1-20")
+    ("bytes  ~a -b10-30,50-80"     "bytes-64m.txt"      "C"       "-b10-30,50-80")
+    ("long   ~a -d, -f1 -O10"      "long-32m.csv"       "C"       "-d," "-f1" "-O----------")
+    ("long   ~a -d, -f2-"          "long-32m.csv"       "C"       "-d," "-f2-")
+    ("zero   ~a -z -d: -f2,4"      "zero-32m.bin"       "C"       "-z" "-d:" "-f2,4")
+    ("ws     ~a -w -f2,5"          "ws-32m.txt"         "C"       "-w" "-f2,5")
+    ("ws     ~a -w=trim -f2,5"     "ws-32m.txt"         "C"       "--whitespace-delimited=trimmed" "-f2,5")
+    ("ws     ~a -F2,5"             "ws-32m.txt"         "C"       "-F2,5")
+    ("u8-asc ~a -c1-20"            "bytes-64m.txt"      "C.UTF-8" "-c1-20")
+    ("u8-asc ~a -b1-20 -n"         "bytes-64m.txt"      "C.UTF-8" "-b1-20" "-n")
+    ("utf8   ~a -c1-20"            "utf8-32m.txt"       "C.UTF-8" "-c1-20")
+    ("utf8   ~a -b1-20 -n"         "utf8-32m.txt"       "C.UTF-8" "-b1-20" "-n")
+    ("u8-del ~a -d— -f2,6"         "utf8-delim-32m.txt" "C.UTF-8" "-d—" "-f2,6")
+    ("u8-ws  ~a -w=trim -f2,5"     "utf8-ws-32m.txt"    "C.UTF-8" "--whitespace-delimited=trimmed" "-f2,5")))
 
-(defun format-case-name (prefix bytes suffix)
-  (format nil "~a ~3dM ~a" prefix (round bytes #.(* 1024 1024)) suffix))
+(defun format-size-tag (bytes)
+  (let ((mib (round bytes #.(* 1024 1024))))
+    (format nil "~3dM" mib)))
 
 (defun now ()
   (/ (float (get-internal-real-time) 1d0)
@@ -76,14 +86,18 @@
              env))
 
 (defun impl-binary-and-env ()
-  (let ((base (strip-env '("LC_ALL=" "CUT_NO_SIMD=") (sb-ext:posix-environ))))
+  (let ((base (strip-env '("LC_ALL=" "LC_CTYPE=" "LANG="
+                           "CUT_NO_SIMD=" "CUT_THREADS=")
+                         (sb-ext:posix-environ))))
     (cond
       ((string= *impl* "gnu")
-       (values *gnu-cut* (list* "LC_ALL=C" base)))
+       (values *gnu-cut* base))
+      ((string= *impl* "single")
+       (values *cut-bin* (list* "CUT_THREADS=1" base)))
       ((string= *impl* "generic")
-       (values *cut-bin* (list* "LC_ALL=C" "CUT_NO_SIMD=1" base)))
+       (values *cut-bin* (list* "CUT_NO_SIMD=1" base)))
       ((string= *impl* "avx512")
-       (values *cut-bin* (list* "LC_ALL=C" base)))
+       (values *cut-bin* base))
       (t (error "Unknown IMPL: ~a" *impl*)))))
 
 (defun run-once (bin args env output)
@@ -105,22 +119,23 @@
   (let ((only (or (sb-ext:posix-getenv "ONLY") ""))
         (tmp (format nil "/tmp/cut-3x3-~d.out" (sb-posix:getpid))))
     (unwind-protect
-         (loop for (prefix file suffix . flags) in *cases*
+         (loop for (template file locale . flags) in *cases*
                for path = (namestring (merge-pathnames file *data-dir*))
                for bytes = (file-byte-size path)
-               for name = (format-case-name prefix bytes suffix)
+               for name = (format nil template (format-size-tag bytes))
                when (search only name)
-                 do (let ((args (append flags (list path))))
+                 do (let ((args (append flags (list path)))
+                          (case-env (cons (format nil "LC_ALL=~a" locale) env)))
                       (cond
                         (*verify*
-                         (run-once bin args env tmp)
+                         (run-once bin args case-env tmp)
                          (let ((sum (prog1 (md5-of tmp) (delete-file tmp))))
                            (format t "~a~c~a~%" name #\Tab sum)))
                         (t
                          (let ((best-elapsed most-positive-double-float))
                            (dotimes (k *rounds*)
                              (let ((t0 (now)))
-                               (run-once bin args env "/dev/null")
+                               (run-once bin args case-env "/dev/null")
                                (let ((dt (- (now) t0)))
                                  (when (< dt best-elapsed)
                                    (setf best-elapsed dt)))))

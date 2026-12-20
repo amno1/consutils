@@ -51,22 +51,42 @@
 (defvar *data-dir* (merge-pathnames "data/" *here*))
 
 (defparameter *cases*
-  '(("csv   64M -d, -f1"           "csv-64m.csv"   "-d," "-f1")
-    ("csv   64M -d, -f2,9"         "csv-64m.csv"   "-d," "-f2,9")
-    ("csv   64M -d, -f1,2,3"       "csv-64m.csv"   "-d," "-f1,2,3")
-    ("csv   64M -d, -f3-"          "csv-64m.csv"   "-d," "-f3-")
-    ("csv   64M -d, -f1,3- -O,"    "csv-64m.csv"   "-d," "-f1,3-" "-O,")
-    ("csv   64M -d, -f2,5,9 -O|"   "csv-64m.csv"   "-d," "-f2,5,9" "-O|")
-    ("csv   64M -d, -f2,5 --comp"  "csv-64m.csv"   "-d," "-f2,5" "--complement")
-    ("csv   64M -d, -s -f2,9"      "csv-64m.csv"   "-d," "-s" "-f2,9")
-    ("short 32M -d, -f2,6"         "short-32m.csv" "-d," "-f2,6")
-    ("wide  64M -f2,6 (tab)"       "wide-64m.tsv"  "-f2,6")
-    ("wide  64M -f3-  (tab)"       "wide-64m.tsv"  "-f3-")
-    ("bytes 64M -b1-20"            "bytes-64m.txt" "-b1-20")
-    ("bytes 64M -b10-30,50-80"     "bytes-64m.txt" "-b10-30,50-80")
-    ("long  32M -d, -f1 -O10"      "long-32m.csv"  "-d," "-f1" "-O----------")
-    ("long  32M -d, -f2-"          "long-32m.csv"  "-d," "-f2-")
-    ("zero  32M -z -d: -f2,4"      "zero-32m.bin"  "-z" "-d:" "-f2,4")))
+  '(("csv    64M -d, -f1"           "csv-64m.csv"        "C"       "-d," "-f1")
+    ("csv    64M -d, -f2,9"         "csv-64m.csv"        "C"       "-d," "-f2,9")
+    ("csv    64M -d, -f1,2,3"       "csv-64m.csv"        "C"       "-d," "-f1,2,3")
+    ("csv    64M -d, -f3-"          "csv-64m.csv"        "C"       "-d," "-f3-")
+    ("csv    64M -d, -f1,3- -O,"    "csv-64m.csv"        "C"       "-d," "-f1,3-" "-O,")
+    ("csv    64M -d, -f2,5,9 -O|"   "csv-64m.csv"        "C"       "-d," "-f2,5,9" "-O|")
+    ("csv    64M -d, -f2,5 --comp"  "csv-64m.csv"        "C"       "-d," "-f2,5" "--complement")
+    ("csv    64M -d, -s -f2,9"      "csv-64m.csv"        "C"       "-d," "-s" "-f2,9")
+    ("short  32M -d, -f2,6"         "short-32m.csv"      "C"       "-d," "-f2,6")
+    ("wide   64M -f2,6 (tab)"       "wide-64m.tsv"       "C"       "-f2,6")
+    ("wide   64M -f3-  (tab)"       "wide-64m.tsv"       "C"       "-f3-")
+    ("bytes  64M -b1-20"            "bytes-64m.txt"      "C"       "-b1-20")
+    ("bytes  64M -b10-30,50-80"     "bytes-64m.txt"      "C"       "-b10-30,50-80")
+    ("long   32M -d, -f1 -O10"      "long-32m.csv"       "C"       "-d," "-f1" "-O----------")
+    ("long   32M -d, -f2-"          "long-32m.csv"       "C"       "-d," "-f2-")
+    ("zero   32M -z -d: -f2,4"      "zero-32m.bin"       "C"       "-z" "-d:" "-f2,4")
+    ("ws     32M -w -f2,5"          "ws-32m.txt"         "C"       "-w" "-f2,5")
+    ("ws     32M -w=trim -f2,5"     "ws-32m.txt"         "C"       "--whitespace-delimited=trimmed" "-f2,5")
+    ("ws     32M -F2,5"             "ws-32m.txt"         "C"       "-F2,5")
+    ("u8-asc 64M -c1-20"            "bytes-64m.txt"      "C.UTF-8" "-c1-20")
+    ("u8-asc 64M -b1-20 -n"         "bytes-64m.txt"      "C.UTF-8" "-b1-20" "-n")
+    ("utf8   32M -c1-20"            "utf8-32m.txt"       "C.UTF-8" "-c1-20")
+    ("utf8   32M -b1-20 -n"         "utf8-32m.txt"       "C.UTF-8" "-b1-20" "-n")
+    ("u8-del 32M -d— -f2,6"         "utf8-delim-32m.txt" "C.UTF-8" "-d—" "-f2,6")
+    ("u8-ws  32M -w=trim -f2,5"     "utf8-ws-32m.txt"    "C.UTF-8" "--whitespace-delimited=trimmed" "-f2,5")))
+
+(defmacro %with-locale (locale &body body)
+  (let ((old (gensym "OLD-LC-")))
+    `(let ((,old (sb-ext:posix-getenv "LC_ALL")))
+       (unwind-protect
+            (progn
+              (sb-posix:setenv "LC_ALL" ,locale 1)
+              ,@body)
+         (if ,old
+             (sb-posix:setenv "LC_ALL" ,old 1)
+             (sb-posix:unsetenv "LC_ALL"))))))
 
 (defun %file-byte-size (path)
   (with-open-file (s path :element-type '(unsigned-byte 8))
@@ -162,12 +182,15 @@ With REPORT T, prints the full trivial-benchmark table for each run."
   (let ((devnull (sb-posix:open "/dev/null" sb-posix:o-wronly))
         (rows '()))
     (unwind-protect
-         (loop for (name file . flags) in *cases*
+         (loop for (name file locale . flags) in *cases*
                when (search only name)
                  do (let* ((path (namestring (truename (merge-pathnames file data-dir))))
                            (bytes (%file-byte-size path))
-                           (simd-plan (%make-plan flags :scanner :default))
-                           (gen-plan (when compare (%make-plan flags :scanner nil))))
+                           (simd-plan (%with-locale locale
+                                        (%make-plan flags :scanner :default)))
+                           (gen-plan (when compare
+                                       (%with-locale locale
+                                         (%make-plan flags :scanner nil)))))
                       (multiple-value-bind (g-timer g-med g-best g-cons)
                           (if compare
                               (%sample-plan gen-plan path devnull
