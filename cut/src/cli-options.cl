@@ -27,9 +27,10 @@
 (defstruct (cut-config (:copier nil))
   "What the command line asked for."
   (files nil :type list)
-  (mode nil :type (member nil :bytes :fields))
+  (mode nil :type (member nil :bytes :chars :fields))
   (list nil :type (or null cstring))
-  (delim nil :type (or null (unsigned-byte 8)))
+  (delim nil :type (or null (simple-array (unsigned-byte 8) (*))))
+  (no-partial nil :type boolean)
   (out-delim nil :type (or null string))
   (suppress nil :type boolean)
   (complement nil :type boolean)
@@ -66,7 +67,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -b, --bytes=LIST
          select only these bytes
   -c, --characters=LIST
-         select only these characters (currently treated as bytes)
+         select only these characters
       --complement
          complement the set of selected bytes, characters or fields
   -d, --delimiter=DELIM
@@ -77,7 +78,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -F LIST
          like -f, but also implies -w and -O ' '
   -n, --no-partial
-         accepted and ignored (multibyte characters are not decoded)
+         with -b: don't split multibyte characters
   -O, --output-delimiter=STRING
          use STRING as the output delimiter;
          the default is to use the input delimiter
@@ -119,16 +120,27 @@ Each range is one of:
   (setf (cut-config-mode config) mode
         (cut-config-list config) text))
 
-(defun %set-delimiter (config text)
-  "Set the input delimiter of CONFIG to TEXT, which must be one byte. An empty
-TEXT means NUL."
+(declaim (ftype (function (cstring) (simple-array (unsigned-byte 8) (*)))
+                %arg-bytes))
+(defun %arg-bytes (text)
+  "Raw bytes of CLI or REPL string TEXT."
   (declare (type cstring text))
-  (let ((bytes (string-bytes text)))
-    (when (or (> (length bytes) 1)
-              (and (= (length text) 1) (> (char-code (char text 0)) 255)))
+  (the (values (simple-array (unsigned-byte 8) (*)) &optional)
+       (if (loop for c across text always (< (char-code c) 256))
+           (string-bytes text)
+           (to-octets text))))
+
+(defun %set-delimiter (config text)
+  "Set the input delimiter of CONFIG to TEXT (one character in the active
+locale, or NUL when empty)."
+  (declare (type cstring text))
+  (let ((bytes (%arg-bytes text)))
+    (unless (single-char-bytes-p bytes (utf8-locale-p))
       (program-usage-failure "the delimiter must be a single character"))
     (setf (cut-config-delim config)
-          (if (zerop (length bytes)) 0 (aref bytes 0)))))
+          (if (zerop (length bytes))
+              (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0)
+              bytes))))
 
 (defun %whitespace-mode (value)
   "The mode that the argument VALUE of -w stands for: :TRIMMED for 'trimmed' or
@@ -148,10 +160,11 @@ is a usage error."
   "Apply the option KEY to CONFIG, with its argument VALUE if it has one."
   (case key
     (#\b (%set-list config :bytes value))
-    (#\c (%set-list config :bytes value))
+    (#\c (%set-list config :chars value))
     (#\f (%set-list config :fields value))
     (#\F (%set-list config :fields value)
          (setf (cut-config-big-f config) t))
+    (#\n (setf (cut-config-no-partial config) t))
     (#\w (setf (cut-config-whitespace config) (%whitespace-mode value)))
     (#\d (%set-delimiter config value))
     (#\O (setf (cut-config-out-delim config) value))

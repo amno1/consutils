@@ -26,17 +26,28 @@
 
 (defun %config-plan (config)
   "Make a plan from CONFIG.  A bad LIST is a usage error."
-  (let* ((fields-p (eq (cut-config-mode config) :fields))
-         (delim (or (cut-config-delim config) 9))
+  (let* ((utf8-p (utf8-locale-p))
+         (mode (cut-config-mode config))
+         (fields-p (eq mode :fields))
+         (chars-p (and utf8-p (eq mode :chars)))
+         (no-partial (and utf8-p (eq mode :bytes) (cut-config-no-partial config)))
+         (delim-vec (cut-config-delim config))
+         (delim-bytes (and delim-vec (> (length delim-vec) 1) delim-vec))
+         (delim (cond (delim-bytes 0)
+                      (delim-vec (aref delim-vec 0))
+                      (t 9)))
          (line-delim (if (cut-config-zero config) 0 10))
          (out-str (cut-config-out-delim config))
          (out-delim (cond (out-str
-                           (if (zerop (length out-str))
+                           (let ((b (%arg-bytes (cstr out-str))))
+                             (if (zerop (length b))
+                                 (make-array 1 :element-type '(unsigned-byte 8)
+                                               :initial-element 0)
+                                 b)))
+                          (fields-p
+                           (or delim-bytes
                                (make-array 1 :element-type '(unsigned-byte 8)
-                                             :initial-element 0)
-                               (string-bytes out-str)))
-                          (fields-p (make-array 1 :element-type '(unsigned-byte 8)
-                                                  :initial-element delim))))
+                                             :initial-element delim)))))
          (ranges (handler-case
                      (parse-range-list (cut-config-list config) fields-p)
                    (list-error (e)
@@ -46,18 +57,26 @@
                  (complement-ranges ranges)
                  ranges)
      :fields-p fields-p
+     :chars-p chars-p
+     :no-partial no-partial
+     :utf8 utf8-p
      :delim delim
+     :delim-bytes delim-bytes
      :out-delim out-delim
      :suppress (cut-config-suppress config)
      :line-delim line-delim
      :whitespace (cut-config-whitespace config)
      :merge (and fields-p
                  (null (cut-config-whitespace config))
-                 (= (length out-delim) 1)
-                 (= (aref out-delim 0) delim))
+                 (if delim-bytes
+                     (equalp out-delim delim-bytes)
+                     (and (= (length out-delim) 1)
+                          (= (aref out-delim 0) delim))))
      :scanner (and (null (cut-config-whitespace config))
+                   (null delim-bytes)
                    (or (not fields-p)
-                       (/= delim line-delim))
+                       (and (/= delim line-delim)
+                            (or (not utf8-p) (< delim 128))))
                    (simd-available-p)))))
 
 (defun %open-input (name)
