@@ -18,7 +18,7 @@ hard to implement for win32 or MacOS, but I haven't done it.
 Currently all of `shellutils` (44 commands across 43 directories, plus a
 programmatic `:shellutils` ASDF system) are provided alongside heavily optimized
 `basenc`, `cat` and `wc`. The rest is planned over time. `grep` and `sed` are
-not coreutils; they have repositories of their own, but they are also a staples
+not coreutils; they have repositories of their own, but they are also staples
 of command line so they are also implemented. For each utility, GNU behavior is
 replicated as closely as possible; the known differences are listed in the
 `readme.md` of each utility. The CLI programs are meant to serve as drop-in
@@ -32,7 +32,7 @@ same thing? Isn't SBCL slower and heavier with huge saved-core executables?
 Standalone SBCL executables do carry core image size and ~7 ms+ runtime startup
 overhead on tiny one-shot invocations, though on sustained I/O and
 SIMD/multithreaded workloads (`wc`, `cat`, `basenc`, `yes`) throughput matches
-or exceeds GNU coreutils. 
+or exceeds GNU coreutils.
 
 The real goal is not merely to rewrite the binaries in another language. While
 the UNIX philosophy works great interactively, complex pipelines and shell
@@ -102,9 +102,9 @@ You can load consutils via shellutils system, and use them in programs and from
 repl as any ordinary Lisp function, because that is what they are. Note that not
 all makes sense to be used that way. Some of them, like basename or dirname are
 pure functions implemented as programs. Others make sense to use only on other
-programs. `Nohup` for example. I haven't implemented any guards agains improper
+programs. `Nohup` for example. I haven't implemented any guards against improper
 usage, so if you try to use said `nohup` as a function on other function, or say
-`yes` from repl, it might have unnexpected results :). You can use both from
+`yes` from repl, it might have unexpected results :). You can use both from
 repl, just be sure how you use them. For example don't flood with `yes` because
 it will make your repl unusable and don't invoke `nohup` on an a consutils
 program run as a function because you will act on your Lisp image which
@@ -114,13 +114,13 @@ process, that should work.
 ## Docs
 
 Typically read man pages or GNU manual. However, for using as Lisp functions, I
-have tried to make the interface unifrom. There are two forms: `program` and
+have tried to make the interface uniform. There are two forms: `program` and
 `program-string`. The difference is that the latter takes a string as its input
 and returns string as its output, whereas the first one prints its result to a
 stream, by default *standard-output*.
 
 For both variants of the function, the command line long options are turned into
-keyword arguments. If you need to know which arguments a say `sed`or `grep` take, 
+keyword arguments. If you need to know which arguments a say `sed`or `grep` take,
 look at the manual page or the GNU manual for the program in question, and simply
 replace '--' with ':'. In case that an argument does not take a value, for example
 `--help` or `--version`, provide 't'. Example:
@@ -132,7 +132,7 @@ CL-USER> (sed :version t)
 In general performance is OK, in some places even better than GNU coreutils,
 notably wc, cat and basenc if you have simd. Both AVX2 and AVX-512 are currently
 faster than GNU implementations. Wordcount lacks one option, -L, but all the
-rest should now be implemented. Implmented utils should implement 100% of GNU
+rest should now be implemented. Implemented utils should implement 100% of GNU
 parity. It is definitely possible that some flag somewhere is missed. Report a
 bug. If you use these as functions from your repl or programmatically in the
 code, I believe this is the fastest wc, base32/64 and cat in the world currently
@@ -141,7 +141,7 @@ code, I believe this is the fastest wc, base32/64 and cat in the world currently
 When it comes to standalone utilities, SBCL startup time is ~7 ms on my machine
 where C utilities need only ~0.2 ~1 ms depending on which one. Unless there is
 enough work to compensate for startup time, GNU coreutils are faster as
-standalone one-shot processes and should be preferred. Ho,wever, the purpose is
+standalone one-shot processes and should be preferred. However, the purpose is
 to load and only those systems you need, or entire shellutils if you want, as a
 library and write your scripts as Common Lisp scripts instead of shell scripts
 if you can.

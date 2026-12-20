@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-;; todo: could we possiblu use cons-re here?
+;; todo: could we possibly use cons-re here?
 
 (in-package :expr.api)
 
