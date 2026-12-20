@@ -22,6 +22,7 @@
    #:cstring
    #:errno
    #:fpopcount
+   #:ftzcnt
    #:%read
    #:%free
    #:fd-status
@@ -33,7 +34,10 @@
    #:%load-8
    #:%broadcast-8
    #:%mask-8=
-   #:regex-simd-width)
+   #:%nonascii-mask-8
+   #:regex-simd-width
+   #:simd-find-literal-sap-forward
+   #:utf8-decode-sap)
   (:import-from #:conslib.io
    #:alloc-pages
    #:full-write)
@@ -49,6 +53,7 @@
    #:with-outbuf
    #:outbuf-flush
    #:outbuf-error
+   #:single-char-bytes-p
    #:simd-available-p
    #:cut-fd
    #:cut-fd-parallel))

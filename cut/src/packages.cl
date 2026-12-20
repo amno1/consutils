@@ -23,6 +23,8 @@
    #:cstring
    #:cstr
    #:string-bytes
+   #:to-octets
+   #:utf8-locale-p
    #:program-usage-failure
    #:argmatch
    #:argmatch-message
