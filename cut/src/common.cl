@@ -209,43 +209,79 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
          (setf (,sap-ref ,tr (the fixnum (+ ,to-off ,tail)))
                (,sap-ref ,f (the fixnum (+ ,fo ,tail))))))))
 
+(defmacro %copy-large-inline/tier (tier from from-offset to to-offset n)
+  "Copy N >= 16 non-overlapping bytes without calls for compile-time SIMD TIER
+(:AVX512, :AVX2, or NIL)."
+  (case tier
+    (:avx512
+     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     `(locally (declare (optimize (speed 3) (safety 0)))
+        (cond
+          ((>= ,n 64)
+           (%copy-vec sb-simd-avx512bw:u8.64-sap-ref
+                      ,from ,from-offset ,to ,to-offset ,n 64))
+          ((>= ,n 32)
+           (let ((head (sb-simd-avx2:u8.32-sap-ref ,from ,from-offset))
+                 (tail-off (the fixnum (- ,n 32))))
+             (setf (sb-simd-avx2:u8.32-sap-ref ,to ,to-offset) head
+                   (sb-simd-avx2:u8.32-sap-ref ,to (+ ,to-offset tail-off))
+                   (sb-simd-avx2:u8.32-sap-ref ,from (+ ,from-offset tail-off)))))
+          (t
+           (let ((head (sb-simd-sse2:u8.16-sap-ref ,from ,from-offset))
+                 (tail-off (the fixnum (- ,n 16))))
+             (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
+                   (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
+                   (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
+     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     (error "SB-SIMD-AVX512BW is not available"))
+    (:avx2
+     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     `(locally (declare (optimize (speed 3) (safety 0)))
+        (cond
+          ((>= ,n 32)
+           (%copy-vec sb-simd-avx2:u8.32-sap-ref
+                      ,from ,from-offset ,to ,to-offset ,n 32))
+          (t
+           (let ((head (sb-simd-sse2:u8.16-sap-ref ,from ,from-offset))
+                 (tail-off (the fixnum (- ,n 16))))
+             (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
+                   (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
+                   (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
+     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     (error "SB-SIMD-AVX2 is not available"))
+    (t
+     `(loop for i of-type fixnum from 0 below (- ,n 8) by 8
+            do (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset i))
+                     (sb-sys:sap-ref-64 ,from (+ ,from-offset i)))
+            finally (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset (- ,n 8)))
+                          (sb-sys:sap-ref-64 ,from (+ ,from-offset (- ,n 8))))))))
+
 (defmacro %copy-large-inline (from from-offset to to-offset n)
   "Copy N >= 16 non-overlapping bytes without calls, using the widest SIMD
 loads/stores available in this build."
   (case (regex-simd-width 1)
-    (64 `(locally (declare (optimize (speed 3) (safety 0)))
-           (cond
-             ((>= ,n 64)
-              (%copy-vec sb-simd-avx512bw:u8.64-sap-ref
-                         ,from ,from-offset ,to ,to-offset ,n 64))
-             ((>= ,n 32)
-              (let ((head (sb-simd-avx2:u8.32-sap-ref ,from ,from-offset))
-                    (tail-off (the fixnum (- ,n 32))))
-                (setf (sb-simd-avx2:u8.32-sap-ref ,to ,to-offset) head
-                      (sb-simd-avx2:u8.32-sap-ref ,to (+ ,to-offset tail-off))
-                      (sb-simd-avx2:u8.32-sap-ref ,from (+ ,from-offset tail-off)))))
-             (t
-              (let ((head (sb-simd-sse2:u8.16-sap-ref ,from ,from-offset))
-                    (tail-off (the fixnum (- ,n 16))))
-                (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
-                      (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
-                      (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off))))))))
-    (32 `(locally (declare (optimize (speed 3) (safety 0)))
-           (cond
-             ((>= ,n 32)
-              (%copy-vec sb-simd-avx2:u8.32-sap-ref
-                         ,from ,from-offset ,to ,to-offset ,n 32))
-             (t
-              (let ((head (sb-simd-sse2:u8.16-sap-ref ,from ,from-offset))
-                    (tail-off (the fixnum (- ,n 16))))
-                (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
-                      (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
-                      (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off))))))))
-    (t `(loop for i of-type fixnum from 0 below (- ,n 8) by 8
-              do (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset i))
-                       (sb-sys:sap-ref-64 ,from (+ ,from-offset i)))
-              finally (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset (- ,n 8)))
-                            (sb-sys:sap-ref-64 ,from (+ ,from-offset (- ,n 8))))))))
+    (64 `(%copy-large-inline/tier :avx512 ,from ,from-offset ,to ,to-offset ,n))
+    (32 `(%copy-large-inline/tier :avx2 ,from ,from-offset ,to ,to-offset ,n))
+    (t  `(%copy-large-inline/tier nil ,from ,from-offset ,to ,to-offset ,n))))
+
+(defmacro %copy-inline/tier (tier from from-offset to to-offset n)
+  "Copy N bytes without calls using compile-time SIMD TIER."
+  (let ((f (gensym "FROM"))
+        (fo (gensym "FOFF"))
+        (tr (gensym "TO"))
+        (to-off (gensym "TOFF"))
+        (len (gensym "LEN")))
+    `(let ((,f ,from)
+           (,fo ,from-offset)
+           (,tr ,to)
+           (,to-off ,to-offset)
+           (,len ,n))
+       (declare (type sb-sys:system-area-pointer ,f ,tr)
+                (type fixnum ,fo ,to-off ,len))
+       (if (>= ,len 16)
+           (%copy-large-inline/tier ,tier ,f ,fo ,tr ,to-off ,len)
+           (%copy-small ,f ,fo ,tr ,to-off ,len))
+       nil)))
 
 (declaim (inline %copy-inline))
 (defun %copy-inline (from from-offset to to-offset n)
@@ -269,6 +305,25 @@ new fill."
            (type (unsigned-byte 8) byte))
   (setf (sb-sys:sap-ref-8 out-sap out-fill) byte)
   (the fixnum (1+ out-fill)))
+
+(defmacro %put-span-inline/tier (tier out-sap out-fill sap start end)
+  "Copy SAP[START..END) to OUT-SAP at OUT-FILL using compile-time SIMD TIER."
+  (let ((os (gensym "OSAP"))
+        (of (gensym "OFILL"))
+        (sp (gensym "SAP"))
+        (s (gensym "START"))
+        (e (gensym "END"))
+        (n (gensym "N")))
+    `(let* ((,os ,out-sap)
+            (,of ,out-fill)
+            (,sp ,sap)
+            (,s ,start)
+            (,e ,end)
+            (,n (the fixnum (- ,e ,s))))
+       (declare (type sb-sys:system-area-pointer ,os ,sp)
+                (type fixnum ,of ,s ,e ,n))
+       (%copy-inline/tier ,tier ,sp ,s ,os ,of ,n)
+       (the fixnum (+ ,of ,n)))))
 
 (declaim (inline %put-span-inline))
 (defun %put-span-inline (out-sap out-fill sap start end)
