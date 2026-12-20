@@ -20,8 +20,6 @@
 
 ;;; Code:
 
-;; todo: could we possibly use cons-re here?
-
 (in-package :expr.api)
 
 (declaim (optimize (speed 3) (safety 1)))
