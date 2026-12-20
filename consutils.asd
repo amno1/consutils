@@ -25,7 +25,7 @@
                                 :name nil :type nil))))
     (when root
       (dolist
-          (subdir '("arch" "basename" "basenc" "cat" "chroot" "date"
+          (subdir '("arch" "basename" "basenc" "cat" "chroot" "cut" "date"
                     "dirname" "du" "echo" "env" "expr" "factor" "false"
                     "groups" "hostid" "id" "lbracket" "link" "logname"
                     "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
@@ -63,6 +63,7 @@
                "basenc"
                "cat"
                "chroot"
+               "cut"
                "date"
                "dirname"
                "du"

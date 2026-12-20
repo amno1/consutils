@@ -1,0 +1,160 @@
+#!/bin/sh
+# Compare the cut program (argument 1) with the installed GNU cut.
+#
+#   sh tests/test-gnu.sh ../bin/cut
+#
+# For the same command line and input the standard output, the diagnostics
+# and the exit status must be identical.
+
+OURS=${1:-$(dirname "$0")/../../bin/cut}
+
+case $OURS in /*) ;; *) OURS=$PWD/$OURS ;; esac
+
+GNU=$(command -v cut)
+[ "$GNU" = "$OURS" ] && GNU=/usr/bin/cut
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/cut-test.XXXXXX") || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export LC_ALL=C
+
+mkdir "$WORK/in" "$WORK/gnu" "$WORK/ours" || exit 1
+printf 'abcdefghij\nklmnopqrst\n\nxyz\n' > "$WORK/in/lines"
+printf 'a:b:c:d\n:x:\nnodelim\n\n::\na:\n:b\n' > "$WORK/in/colon"
+printf 'a\tb\tc\n1\t2\t3\nx\n' > "$WORK/in/tabs"
+printf 'no newline:at end' > "$WORK/in/nonl"
+printf 'a\0b\0c:d\0' > "$WORK/in/zero"
+printf 'one\0two:2\0' > "$WORK/in/zero2"
+: > "$WORK/in/empty"
+head -c 2000000 /dev/urandom > "$WORK/in/random"
+yes 'field1,field2,field3,field4 and then a longer text' \
+    | head -c 3000000 > "$WORK/in/csv"
+head -c 700000 /dev/zero | tr '\0' 'x' > "$WORK/in/longline"
+printf '\nshort\n' >> "$WORK/in/longline"
+
+pass=0
+fail=0
+
+# check NAME INPUT ARGS...   (INPUT is a file name under in/, or - for none)
+check () {
+    name=$1; infile=$2; shift 2
+    for who in gnu ours; do
+        if [ $who = gnu ]; then prog=$GNU; else prog=$OURS; fi
+        ( cd "$WORK/$who" || exit 99
+          if [ "$infile" = - ]; then
+              "$prog" "$@" > stdout 2> stderr < /dev/null
+          else
+              "$prog" "$@" < "$WORK/in/$infile" > stdout 2> stderr
+          fi
+          echo $? > rc
+          # The program names itself differently in diagnostics.
+          sed "s|$prog|cut|g" stderr > stderr.n )
+    done
+    if cmp -s "$WORK/gnu/stdout" "$WORK/ours/stdout" \
+       && cmp -s "$WORK/gnu/stderr.n" "$WORK/ours/stderr.n" \
+       && cmp -s "$WORK/gnu/rc" "$WORK/ours/rc"; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        echo "FAIL: $name: cut $*"
+    fi
+}
+
+for f in lines colon tabs nonl zero empty random csv longline; do
+    for list in 1 3 1-3 2- -4 1,3 1,1 2-4,3-6 5-7,1-2 1-,3 3-,1 2,4,6 \
+                1-2,4-5,9 9-20 20 1-100 100- 1,3,5-; do
+        check "b $f" $f -b $list
+        check "c $f" $f -c $list
+        check "b complement $f" $f -b $list --complement
+        check "b delim $f" $f -b $list --output-delimiter=X
+        check "b delim complement $f" $f -b $list --output-delimiter=XY \
+              --complement
+        check "f $f" $f -f $list
+        check "f colon $f" $f -d: -f $list
+        check "f suppress $f" $f -d: -s -f $list
+        # GNU 9.12 writes an empty line, instead of the line, for a line
+        # without a delimiter if another line of the input has one and
+        # the complement leaves no field.  This port keeps the line.
+        [ "$list" = 1-,3 ] ||
+            check "f complement $f" $f -d: -f $list --complement
+        check "f out $f" $f -d: -f $list --output-delimiter=--
+        check "f out suppress $f" $f -d: -s -f $list -O '|'
+        check "z $f" $f -z -d: -f $list
+        check "z bytes $f" $f -z -b $list
+    done
+done
+
+check "nul delimiter" zero -d '' -f 1,2
+check "empty delimiter" lines -d '' -f 1
+check "blank list" lines -b '1 3'
+check "separators" colon -d: -f '1 3'
+check "tab delimiter" tabs -f2
+check "space delimiter" lines -d ' ' -f1
+check "digit delimiter" colon -d 1 -f1
+check "dash delimiter" colon -d - -f1
+check "two files" - /dev/null
+check "-n ignored" lines -n -b1-3
+check "long option bytes" lines --bytes=2-3
+check "long option chars" lines --characters=2-3
+check "long option fields" colon --delimiter=: --fields=2
+check "long only-delimited" colon -d: --only-delimited -f1
+check "long zero" zero --zero-terminated -d: -f2
+check "attached" colon -d: -f2 -s
+check "attached args" colon -d: -f2
+check "combined short" colon -sd: -f2
+check "stdin dash" lines -b1 -
+check "two stdin" lines -b1 - -
+check "operand file" - -b1-2 "$WORK/in/lines"
+check "files" - -b1-2 "$WORK/in/lines" "$WORK/in/nonl" "$WORK/in/empty"
+check "missing file" - -b1 "$WORK/in/none"
+check "missing and present" - -b1 "$WORK/in/none" "$WORK/in/lines"
+check "directory" - -b1 /
+check "abbreviated long" lines --byt=1
+check "ambiguous long" lines --c=1
+check "unknown long" lines --nosuch
+check "unknown short" lines -y
+check "missing argument" lines -b
+check "no list" lines
+check "no list file" lines "$WORK/in/lines"
+check "two lists" lines -b1 -f1
+check "two byte lists" lines -b1 -c2
+check "delimiter with bytes" lines -d: -b1
+check "suppress with bytes" lines -s -b1
+check "long delimiter" colon -d:: -f1
+check "zero position" lines -b0
+check "zero field" colon -f0
+check "zero range" lines -b0-2
+check "empty list" lines -b ''
+check "comma list" lines -b ,
+check "dash list" lines -b -
+check "decreasing" lines -b3-1
+check "decreasing field" colon -f3-1
+check "bad position" lines -ba
+check "bad field" colon -fa
+check "bad range" lines -b1-a
+check "bad suffix" lines -b1a
+check "double dash" lines -b1-2-3
+check "double dash fields" colon -f1-2-3
+check "dashes" lines -b--2
+check "plus" lines -b+1
+check "empty item" colon -f1,,2
+check "huge" lines -b18446744073709551616
+check "huge field" colon -f18446744073709551616
+check "huge range" lines -b1-18446744073709551616
+check "largest" lines -b18446744073709551615
+check "largest range" lines -b2-18446744073709551615
+check "huge fields range" colon -d: -f1-18446744073709551615
+# The texts of --help and --version are this port's own; only the status is
+# the same.
+for opt in --help --version; do
+    "$OURS" $opt > "$WORK/ours/out" 2>&1; ours_rc=$?
+    "$GNU" $opt > "$WORK/gnu/out" 2>&1; gnu_rc=$?
+    if [ $ours_rc = $gnu_rc ] && [ -s "$WORK/ours/out" ]; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1)); echo "FAIL: cut $opt"
+    fi
+done
+check "double dash end" - -b1 -- "$WORK/in/lines"
+check "dash operand" lines -b1 -- -
+
+echo "cut: $pass passed, $fail failed"
+[ "$fail" = 0 ]

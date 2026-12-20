@@ -1,0 +1,43 @@
+;;; packages-api.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+(in-package #:cl-user)
+
+(defpackage #:cut.api
+  (:use #:cl)
+  (:import-from #:conslib.common
+   #:errno
+   #:%read
+   #:%free)
+  (:import-from #:conslib.io
+   #:alloc-pages
+   #:full-write)
+  (:export
+   #:text
+   #:as-text
+   #:list-error
+   #:list-error-text
+   #:parse-range-list
+   #:complement-ranges
+   #:cut-plan
+   #:make-cut-plan
+   #:make-outbuf
+   #:outbuf-flush
+   #:outbuf-error
+   #:cut-fd
+   #:cut-sap))
+
+;;; packages-api.cl ends here

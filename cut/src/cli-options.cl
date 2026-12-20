@@ -1,0 +1,167 @@
+;;; cli-options.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; The command line of cut.
+
+;;; Code:
+
+(in-package :cut)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(defstruct (cut-config (:copier nil))
+  "What the command line asks for."
+  (files nil :type list)
+  (mode nil :type (member nil :bytes :fields))
+  (list nil :type (or null text))
+  (delim nil :type (or null (unsigned-byte 8)))
+  (out-delim nil :type (or null string))
+  (suppress nil :type boolean)
+  (complement nil :type boolean)
+  (zero nil :type boolean))
+
+(declaim (type list *long-options*))
+(defparameter *long-options*
+  ;; name, argument (NIL, :REQUIRED, :OPTIONAL), key
+  '(("bytes"            :required #\b)
+    ("characters"       :required #\c)
+    ("fields"           :required #\f)
+    ("delimiter"        :required #\d)
+    ("no-partial"       nil       #\n)
+    ("only-delimited"   nil       #\s)
+    ("output-delimiter" :required #\O)
+    ("complement"       nil       :complement)
+    ("zero-terminated"  nil       #\z)
+    ("help"             nil       :help)
+    ("version"          nil       :version)))
+
+(defparameter *short-options* "b:c:f:d:nsO:z")
+
+(defun print-help (&optional (stream *standard-output*))
+  "Write the --help text to STREAM."
+  (format stream "Usage: ~a OPTION... [FILE]...
+Print selected parts of lines from each FILE to standard output.
+
+With no FILE, or when FILE is -, read standard input.
+
+Mandatory arguments to long options are mandatory for short options too.
+  -b, --bytes=LIST
+         select only these bytes
+  -c, --characters=LIST
+         select only these characters
+      --complement
+         complement the set of selected bytes, characters or fields
+  -d, --delimiter=DELIM
+         use DELIM instead of TAB for field delimiter
+  -f, --fields=LIST
+         select only these fields;  also print any line that contains no
+         delimiter character, unless the -s option is specified
+  -n, --no-partial
+         with -b, do not print partial multibyte characters
+  -O, --output-delimiter=STRING
+         use STRING as the output delimiter;
+         the default is to use the input delimiter
+  -s, --only-delimited
+         do not print lines not containing delimiters
+  -z, --zero-terminated
+         line delimiter is NUL, not newline
+      --help
+         display this help and exit
+      --version
+         output version information and exit
+
+Use one, and only one of -b, -c or -f.  Each LIST is made up of one
+range, or many ranges separated by commas.  Selected input is written
+in the same order that it is read, and is written exactly once.
+Each range is one of:
+
+  N     N'th byte, character or field, counted from 1
+  N-    from N'th byte, character or field, to end of line
+  N-M   from N'th to M'th (included) byte, character or field
+  -M    from first to M'th (included) byte, character or field
+
+~%~?" *invocation-name* *help-header* '("cut")))
+
+(defun print-version (&optional (stream *standard-output*))
+  "Write the --version text to STREAM."
+  (print-version-info "cut"
+                      "David M. Ihnat, David MacKenzie, and Jim Meyering"
+                      stream))
+
+(defun %set-list (config mode text)
+  "Make TEXT the LIST of CONFIG, for MODE."
+  (when (cut-config-mode config)
+    (program-usage-failure "only one list may be specified"))
+  (setf (cut-config-mode config) mode
+        (cut-config-list config) (as-text text)))
+
+(defun %set-delimiter (config text)
+  "Make TEXT, one byte, the input delimiter of CONFIG.  An empty one is NUL."
+  (let ((text (as-text text)))
+    (when (> (length text) 1)
+      (program-usage-failure "the delimiter must be a single character"))
+    (setf (cut-config-delim config)
+          (if (zerop (length text)) 0 (char-code (char text 0))))))
+
+(defun %apply-option (config key value)
+  "Set what the option KEY, with the argument VALUE, asks for in CONFIG."
+  (case key
+    (#\b (%set-list config :bytes value))
+    (#\c (%set-list config :bytes value))
+    (#\f (%set-list config :fields value))
+    (#\d (%set-delimiter config value))
+    (#\O (setf (cut-config-out-delim config) value))
+    (#\s (setf (cut-config-suppress config) t))
+    (#\z (setf (cut-config-zero config) t))
+    (:complement (setf (cut-config-complement config) t))))
+
+(defun %check-config (config)
+  "Exit with a usage error if CONFIG is not a valid combination."
+  (let ((mode (cut-config-mode config)))
+    (cond
+      ((null mode)
+       (program-usage-failure
+        "you must specify a list of bytes, characters, or fields"))
+      ((and (cut-config-delim config) (not (eq mode :fields)))
+       (program-usage-failure "an input delimiter makes sense~%~
+                               ~aonly when operating on fields" #\Tab))
+      ((and (cut-config-suppress config) (not (eq mode :fields)))
+       (program-usage-failure "suppressing non-delimited lines makes sense~%~
+                               ~aonly when operating on fields" #\Tab)))))
+
+(defun parse-cli-args (args)
+  "Parse ARGS, the command line without the program name, into
+(VALUES CONFIG ACTION) where ACTION is :HELP, :VERSION, or NIL.  Exits on a
+usage error."
+  (declare (type list args))
+  (let ((config (make-cut-config)))
+    (setf (cut-config-files config)
+          (with-cli-args (args :long *long-options*
+                               :short *short-options*
+                               :fail #'usage-failure
+                               :diag-long-arg-p t
+                               :key key
+                               :value value)
+            ((:help :version)
+             (return-from parse-cli-args (values config key)))
+            ((#\b #\c #\f #\d #\O #\n #\s #\z :complement)
+             (%apply-option config key value))))
+    (%check-config config)
+    (values config nil)))
+
+;;; cli-options.cl ends here

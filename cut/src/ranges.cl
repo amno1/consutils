@@ -1,0 +1,205 @@
+;;; ranges.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; The LIST of cut: byte, character or field positions, as sorted ranges.
+
+;;; Code:
+
+(in-package :cut.api)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(define-condition list-error (error)
+  ((text :initarg :text :reader list-error-text))
+  (:documentation "A LIST that is not valid.  TEXT is the diagnostic.")
+  (:report (lambda (condition stream)
+             (write-string (list-error-text condition) stream))))
+
+(defconstant +open-end+ most-positive-fixnum
+  "The end of a range such as 3-, which goes to the end of the line.")
+
+(defconstant +largest-position+ (- (expt 2 64) 2)
+  "The largest position that is accepted.  GNU cut keeps positions in 64 bits
+and takes the largest of those to mean the end of the line.")
+
+(defun list-failure (control &rest args)
+  "Signal a LIST-ERROR with the text that CONTROL and ARGS make."
+  (error 'list-error :text (apply #'format nil control args)))
+
+(defun %number-words (fields-p)
+  "The words that the diagnostics use for the positions: values for fields,
+and byte/character positions otherwise."
+  (if fields-p
+      (values "invalid field value" "fields are numbered from 1"
+              "field number" "invalid field range")
+      (values "invalid byte/character position"
+              "byte/character positions are numbered from 1"
+              "byte/character offset" "invalid byte or character range")))
+
+(defstruct (item (:copier nil))
+  "One item of a LIST that is being read: the numbers on each side of the dash,
+or -1 for one that is not given, and whether there is a dash."
+  (lo -1 :type fixnum)
+  (hi -1 :type fixnum)
+  (dash nil :type boolean))
+
+(defun %read-number (text start fields-p)
+  "The number in TEXT at START and the index where its digits end.  A number
+that does not fit in 64 bits is an error.  One that is too large to count is
+the open end."
+  (declare (type text text)
+           (type fixnum start))
+  (loop with limit of-type (unsigned-byte 64) = (floor +largest-position+ 10)
+        with value of-type (unsigned-byte 64) = 0
+        for pos of-type fixnum from start below (length text)
+        for digit = (digit-char-p (char text pos))
+        while digit
+        do (when (or (> value limit)
+                     (and (= value limit) (> digit 4)))
+             (multiple-value-bind (invalid numbered large)
+                 (%number-words fields-p)
+               (declare (ignore invalid numbered))
+               (list-failure "~a '~a' is too large" large
+                             (subseq text start (or (position-if-not
+                                                     #'digit-char-p text
+                                                     :start start)
+                                                    (length text))))))
+           (setf value (ldb (byte 64 0) (+ (* value 10) digit)))
+        finally (return (values (min value +open-end+) pos))))
+
+(defun %end-of-item-p (text pos)
+  "True if POS is the end of an item of TEXT: the end, a comma or a blank."
+  (declare (type text text)
+           (type fixnum pos))
+  (or (>= pos (length text))
+      (member (char text pos) '(#\, #\Space #\Tab #\Newline))))
+
+(defun %finish-item (item fields-p)
+  "The range of the finished ITEM as (LO . HI), or an error."
+  (multiple-value-bind (invalid numbered) (%number-words fields-p)
+    (declare (ignore invalid))
+    (let ((lo (item-lo item))
+          (hi (item-hi item)))
+      (cond
+        ((and (item-dash item) (< lo 0) (< hi 0))
+         (list-failure "invalid range with no endpoint: -"))
+        ((or (eql lo 0) (eql hi 0) (and (< lo 0) (not (item-dash item))))
+         (list-failure "~a" numbered))
+        ((not (item-dash item))
+         (cons lo lo))
+        ((and (>= lo 0) (>= hi 0) (> lo hi))
+         (list-failure "invalid decreasing range"))
+        (t (cons (if (< lo 0) 1 lo) (if (< hi 0) +open-end+ hi)))))))
+
+(defun %read-item (text start fields-p)
+  "The item of TEXT at START as (LO . HI), and where it ends."
+  (declare (type text text)
+           (type fixnum start))
+  (multiple-value-bind (invalid numbered large range) (%number-words fields-p)
+    (declare (ignore numbered large))
+    (loop with item = (make-item)
+          with pos of-type fixnum = start
+          until (%end-of-item-p text pos)
+          do (let ((c (char text pos)))
+               (cond
+                 ((char= c #\-)
+                  (when (item-dash item)
+                    (list-failure "~a" range))
+                  (setf (item-dash item) t)
+                  (incf pos))
+                 ((digit-char-p c)
+                  (multiple-value-bind (value end)
+                      (%read-number text pos fields-p)
+                    (declare (type fixnum value end))
+                    (if (item-dash item)
+                        (setf (item-hi item) value)
+                        (setf (item-lo item) value))
+                    (setf pos end)))
+                 (t (list-failure "~a '~a'" invalid (subseq text pos)))))
+          finally (return (values (%finish-item item fields-p) pos)))))
+
+(defun %insert-range (range ranges)
+  "The sorted list RANGES with the (LO . HI) RANGE put in its place."
+  (declare (type cons range)
+           (type list ranges))
+  (if (or (null ranges)
+          (<= (the fixnum (car range)) (the fixnum (car (first ranges)))))
+      (cons range ranges)
+      (cons (first ranges) (%insert-range range (rest ranges)))))
+
+(defun %merge-ranges (ranges)
+  "The (LO . HI) RANGES sorted, with the ones that overlap made into one.  Ones
+that only touch stay apart, since cut writes the output delimiter between
+them."
+  (declare (type list ranges))
+  (loop with sorted = (let ((sorted '()))
+                        (dolist (range ranges sorted)
+                          (setf sorted (%insert-range range sorted))))
+        with merged = '()
+        for range of-type cons in sorted
+        do (if (and merged
+                    (<= (the fixnum (car range))
+                        (the fixnum (cdr (first merged)))))
+               (setf (cdr (first merged))
+                     (max (the fixnum (cdr (first merged)))
+                          (the fixnum (cdr range))))
+               (push (cons (car range) (cdr range)) merged))
+        finally (return (nreverse merged))))
+
+(defun %ranges-vector (ranges)
+  "The (LO . HI) RANGES as a vector of LO, HI, LO, HI, and so on."
+  (declare (type list ranges))
+  (let ((vector (make-array (* 2 (the fixnum (length ranges)))
+                            :element-type 'fixnum)))
+    (loop for (lo . hi) of-type (fixnum . fixnum) in ranges
+          for i of-type fixnum from 0 by 2
+          do (setf (aref vector i) lo
+                   (aref vector (1+ i)) hi))
+    vector))
+
+(defun parse-range-list (text fields-p)
+  "The sorted ranges that the LIST TEXT of cut names, as a vector of LO, HI,
+LO, HI, and so on, from 1.  FIELDS-P says the positions are fields, for the
+words of the diagnostics.  Signal a LIST-ERROR if TEXT is not valid."
+  (declare (type text text))
+  (loop with pos of-type fixnum = 0
+        with ranges = '()
+        do (multiple-value-bind (range end) (%read-item text pos fields-p)
+             (push range ranges)
+             (setf pos end))
+        until (>= pos (length text))
+        do (incf pos)
+        finally (return (%ranges-vector (%merge-ranges ranges)))))
+
+(defun complement-ranges (ranges)
+  "The positions that the RANGES vector leaves out, as a vector of ranges."
+  (declare (type (simple-array fixnum (*)) ranges))
+  (loop with next of-type fixnum = 1
+        with gaps = '()
+        for i of-type fixnum from 0 below (length ranges) by 2
+        for lo = (aref ranges i)
+        for hi = (aref ranges (1+ i))
+        do (when (< next lo)
+             (push (cons next (1- lo)) gaps))
+           (setf next (if (= hi +open-end+) +open-end+ (1+ hi)))
+        finally (progn
+                  (when (< next +open-end+)
+                    (push (cons next +open-end+) gaps))
+                  (return (%ranges-vector (nreverse gaps))))))
+
+;;; ranges.cl ends here
