@@ -63,6 +63,22 @@ package:
 
 ;; Trim leading/trailing blanks and select whitespace-delimited fields
 (sh:cut "table.txt" :whitespace :trimmed :fields "2,5")
+
+;; Cut an in-memory string (or octet vector) without temporary files
+(sh:cut-string (format nil "åäöé~%") :chars "2-4" :utf8 t)
+;; => "äöé\n"
+
+(sh:cut-string (format nil "a,b,c~%d,e,f~%") :delimiter #\, :fields "2,3")
+;; => "b,c\ne,f\n"
+
+(sh:cut-string "åäö" :chars "1,3" :utf8 t)
+;; => "åö"
+
+(sh:cut-string "a—b—c" :delimiter "—" :fields "2" :output-delimiter "|" :utf8 t)
+;; => "b"
+
+(sh:cut-string #(97 44 98 10) :delimiter #\, :fields "2")
+;; => #(98 10)
 ```
 
 ## Details
