@@ -54,9 +54,9 @@
              (null (find-package u)))))
   (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
 
-;;; 2. Exports check: exact 50 commands exported and fboundp
+;;; 2. Exports check: exact 51 commands exported and fboundp
 (let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
-                  "cut" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
+                  "cut" "cut-string" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
                   "groups" "hostid" "id" "link" "logname" "nice" "nohup" "nproc"
                   "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
                   "runcon"
@@ -67,7 +67,7 @@
   (do-external-symbols (s :shellutils)
     (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 50 exports"
+  (check-equal "exactly 51 exports"
                (sort actual #'string<)
                (sort (copy-list expected) #'string<)))
 
@@ -448,7 +448,53 @@
            (check-signals "cut delim+whitespace error" error
              (shellutils:cut csv :fields "1" :delimiter "," :whitespace t))
            (check-signals "cut bad range error" error
-             (shellutils:cut csv :fields "3-1")))
+             (shellutils:cut csv :fields "3-1"))
+           ;; cut-string (strings, UTF-8, octet vectors, empty, multi-chunk)
+           (check-equal "cut-string empty"
+                        (shellutils:cut-string "" :bytes "1-3")
+                        "")
+           (check-equal "cut-string csv fields"
+                        (shellutils:cut-string
+                         (format nil "a,b,c,d~%1,2,3,4~%nodelim~%")
+                         :delimiter "," :fields "2,4")
+                        (format nil "b,d~%2,4~%nodelim~%"))
+           (check-equal "cut-string no trailing nl"
+                        (shellutils:cut-string "a,b,c,d"
+                                               :delimiter #\, :fields "2,4")
+                        (format nil "b,d~%"))
+           (check-equal "cut-string bytes complement"
+                        (shellutils:cut-string (format nil "abcdef~%")
+                                               :bytes "1-2" :complement t)
+                        (format nil "cdef~%"))
+           (check-equal "cut-string utf8 chars"
+                        (shellutils:cut-string (format nil "åäöé~%")
+                                               :chars "2-4" :utf8 t)
+                        (format nil "äöé~%"))
+           (check-equal "cut-string utf8 delim"
+                        (shellutils:cut-string (format nil "a—b—c~%")
+                                               :delimiter "—" :fields "1,3"
+                                               :output-delimiter "·" :utf8 t)
+                        (format nil "a·c~%"))
+           (check-equal "cut-string whitespace trimmed"
+                        (shellutils:cut-string (format nil "  one  two  three  ~%")
+                                               :whitespace :trimmed :fields "2")
+                        (format nil "two~%"))
+           (let* ((in (sb-ext:string-to-octets (format nil "x:y:z~%")
+                                               :external-format :utf-8))
+                  (out (shellutils:cut-string in :delimiter ":" :fields "2")))
+             (check "cut-string returns ub8-vector for octet input"
+                    (typep out '(simple-array (unsigned-byte 8) (*))))
+             (check-equal "cut-string octet result"
+                          (sb-ext:octets-to-string out :external-format :utf-8)
+                          (format nil "y~%")))
+           ;; > 128 KiB output forcing multiple outbuf flushes
+           (let* ((line (format nil "aa,bbbbbbbb,cc~%"))
+                  (n 18000)
+                  (big (with-output-to-string (s)
+                         (dotimes (_ n) (write-string line s))))
+                  (got (shellutils:cut-string big :delimiter "," :fields "2")))
+             (check-equal "cut-string multi-flush length"
+                          (length got) (* n 9))))
       (ignore-errors (sb-posix:unlink csv))
       (ignore-errors (sb-posix:unlink ws)))))
 
