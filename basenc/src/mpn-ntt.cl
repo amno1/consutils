@@ -162,7 +162,92 @@
                      (avx512bw:u64.8-masked-or
                       (avx512bw:m64.8 ,mask-bits) ,b-odd ,a-even ,zero))))
 
-    ;; todo: refactor
+    (defun %ntt-fill-twiddles-scalar (fw fwsh half p w-step)
+      "Fill FW[0..HALF) with the powers of W-STEP modulo P and FWSH with their
+Shoup factors, one element at a time."
+      (declare (type limb-array fw fwsh)
+               (type limb-index half)
+               (type limb p w-step)
+               (sb-ext:muffle-conditions sb-ext:compiler-note))
+      (let ((cur 1))
+        (declare (type limb cur))
+        (dotimes (j half)
+          (setf (aref fw j) cur
+                (aref fwsh j) (%ntt-shoup-factor cur p)
+                cur (%ntt-mod-mul cur w-step p)))))
+
+    (defun %ntt-fill-twiddles-vec (fw half p w-step)
+      "Fill FW[0..HALF) with the powers of W-STEP modulo P: the first eight one
+by one, the rest eight at a time with the IFMA Shoup product."
+      (declare (type limb-array fw)
+               (type limb-index half)
+               (type limb p w-step)
+               (sb-ext:muffle-conditions sb-ext:compiler-note))
+      (let ((cur 1))
+        (declare (type limb cur))
+        (dotimes (j 8)
+          (setf (aref fw j) cur
+                cur (%ntt-mod-mul cur w-step p)))
+        (let* ((w8 cur)
+               (w8sh (%ntt-shoup-factor w8 p))
+               (vp (avx512bw:u64.8 p))
+               (vw8 (avx512bw:u64.8 w8))
+               (vw8sh (avx512bw:u64.8 w8sh))
+               (zero (avx512bw:u64.8 0))
+               (vmask52 (avx512bw:u64.8 +limb52-mask+)))
+          (declare (type limb w8 w8sh))
+          (sb-sys:with-pinned-objects (fw)
+            (loop with fsap = (sb-sys:vector-sap fw)
+                  for j of-type limb-index from 8 below half by 8
+                  for prev = (avx512bw:u64.8-sap-ref fsap (- j 8))
+                  do (setf (avx512bw:u64.8-sap-ref fsap j)
+                           (reduce-p (shoup-mul prev vw8 vw8sh vp zero vmask52)
+                                     vp)))))))
+
+    (defun %ntt-fill-shoup-factors (fw fwsh half pnorm dinv sh-shift)
+      "Fill FWSH[0..HALF) with the Shoup factors of FW[0..HALF), in O(1) per
+element and without bignums: (w * 2^52) / p = ((w << SH-SHIFT) * 2^64) / PNORM."
+      (declare (type limb-array fw fwsh)
+               (type limb-index half)
+               (type limb pnorm dinv)
+               (type (integer 0 12) sh-shift)
+               (sb-ext:muffle-conditions sb-ext:compiler-note))
+      (dotimes (j half)
+        (let ((w (aref fw j)))
+          (declare (type limb w))
+          (multiple-value-bind (q r)
+              (mpn-udiv-qrnnd-preinv
+               (the limb (ash (the (unsigned-byte 50) w) sh-shift))
+               0 pnorm dinv)
+            (declare (ignore r))
+            (setf (aref fwsh j) q)))))
+
+    (defun %ntt-fill-inverse-twiddles (fw fwsh iw iwsh half p)
+      "Fill IW and IWSH with the inverse twiddles, using w^-j = p - w^(HALF-j)
+modulo P for 0 < j < HALF."
+      (declare (type limb-array fw fwsh iw iwsh)
+               (type limb-index half)
+               (type limb p)
+               (sb-ext:muffle-conditions sb-ext:compiler-note))
+      (setf (aref iw 0) 1
+            (aref iwsh 0) (aref fwsh 0))
+      (loop for j of-type limb-index from 1 below half
+            for rev of-type limb-index = (- half j)
+            do (setf (aref iw j) (the limb (- p (aref fw rev)))
+                     (aref iwsh j)
+                     (the limb (- +limb52-mask+ (aref fwsh rev))))))
+
+    (defun %ntt-repeat-twiddles (half fw fwsh iw iwsh)
+      "Repeat the HALF twiddles of each array to fill its first eight slots."
+      (declare (type limb-index half)
+               (type limb-array fw fwsh iw iwsh))
+      (loop for j from half below 8
+            do (let ((src (logand j (1- half))))
+                 (setf (aref fw j) (aref fw src)
+                       (aref fwsh j) (aref fwsh src)
+                       (aref iw j) (aref iw src)
+                       (aref iwsh j) (aref iwsh src)))))
+
     (defun %ntt-ensure-stage (cache stage)
       "Ensure stage STAGE (half = 2^STAGE) twiddle arrays exist in CACHE."
       ;; This runs once per stage.  The 64-bit limbs are boxed at the full
@@ -174,79 +259,32 @@
         (when (svref fwd stage)
           (return-from %ntt-ensure-stage))
         (let* ((p (ntt-prime-cache-prime cache))
-               (pnorm (ntt-prime-cache-pnorm cache))
-               (dinv (ntt-prime-cache-dinv cache))
-               (sh-shift (- 52 (- 64 (ntt-prime-cache-cnt cache)))) ; = cnt - 12 = 2
-               (g (ntt-prime-cache-g cache))
+               (sh-shift (- 52 (- 64 (ntt-prime-cache-cnt cache))))
                (half (ash 1 stage))
                (len (ash half 1))
-               (w-step (%ntt-mod-pow g (floor (1- p) len) p))
+               (w-step (%ntt-mod-pow (ntt-prime-cache-g cache)
+                                     (floor (1- p) len) p))
                (vec-len (max 8 half))
                (fw (make-array vec-len :element-type 'limb :initial-element 0))
-               (fwsh (make-array vec-len :element-type 'limb :initial-element 0))
+               (fwsh (make-array vec-len :element-type 'limb
+                                         :initial-element 0))
                (iw (make-array vec-len :element-type 'limb :initial-element 0))
-               (iwsh (make-array vec-len :element-type 'limb :initial-element 0)))
-          (declare (type limb p pnorm dinv g w-step)
+               (iwsh (make-array vec-len :element-type 'limb
+                                         :initial-element 0)))
+          (declare (type limb p w-step)
                    (type (integer 0 12) sh-shift)
                    (type limb-index half len vec-len))
           (cond
             ((< half 8)
-             (let ((cur 1))
-               (declare (type limb cur))
-               (dotimes (j half)
-                 (setf (aref fw j) cur
-                       (aref fwsh j) (%ntt-shoup-factor cur p)
-                       cur (%ntt-mod-mul cur w-step p))))
-             (setf (aref iw 0) 1
-                   (aref iwsh 0) (aref fwsh 0))
-             (loop for j from 1 below half
-                   do (setf (aref iw j) (- p (aref fw (- half j)))
-                            (aref iwsh j) (- +limb52-mask+ (aref fwsh (- half j)))))
-             (loop for j from half below 8
-                   do (let ((src (logand j (1- half))))
-                        (setf (aref fw j) (aref fw src)
-                              (aref fwsh j) (aref fwsh src)
-                              (aref iw j) (aref iw src)
-                              (aref iwsh j) (aref iwsh src)))))
+             (%ntt-fill-twiddles-scalar fw fwsh half p w-step)
+             (%ntt-fill-inverse-twiddles fw fwsh iw iwsh half p)
+             (%ntt-repeat-twiddles half fw fwsh iw iwsh))
             (t
-             ;; Fill fw[0..7], then step by 8 via AVX-512 IFMA Shoup mul.
-             (let ((cur 1))
-               (declare (type limb cur))
-               (dotimes (j 8)
-                 (setf (aref fw j) cur
-                       cur (%ntt-mod-mul cur w-step p)))
-               (let* ((w8 cur)
-                      (w8sh (%ntt-shoup-factor w8 p))
-                      (vp (avx512bw:u64.8 p))
-                      (vw8 (avx512bw:u64.8 w8))
-                      (vw8sh (avx512bw:u64.8 w8sh))
-                      (zero (avx512bw:u64.8 0))
-                      (vmask52 (avx512bw:u64.8 +limb52-mask+)))
-                 (declare (type limb w8 w8sh))
-                 (sb-sys:with-pinned-objects (fw)
-                   (loop with fsap = (sb-sys:vector-sap fw)
-                         for j of-type limb-index from 8 below half by 8
-                         for prev = (avx512bw:u64.8-sap-ref fsap (- j 8))
-                         do (setf (avx512bw:u64.8-sap-ref fsap j)
-                                  (reduce-p (shoup-mul prev vw8 vw8sh vp zero vmask52)
-                                            vp))))))
-             ;; Precompute Shoup factors in O(1) per element without bignums:
-             ;; (w * 2^52) / p = ((w << sh-shift) * 2^64) / pnorm.
-             (dotimes (j half)
-               (let ((w (aref fw j)))
-                 (declare (type limb w))
-                 (multiple-value-bind (q r)
-                     (mpn-udiv-qrnnd-preinv (the limb (ash (the (unsigned-byte 50) w) sh-shift))
-                                            0 pnorm dinv)
-                   (declare (ignore r))
-                   (setf (aref fwsh j) q))))
-             ;; Inverse twiddles: w^{-j} = p - w^{half - j} mod p for 0 < j < half.
-             (setf (aref iw 0) 1
-                   (aref iwsh 0) (aref fwsh 0))
-             (loop for j of-type limb-index from 1 below half
-                   for rev of-type limb-index = (- half j)
-                   do (setf (aref iw j) (the limb (- p (aref fw rev)))
-                            (aref iwsh j) (the limb (- +limb52-mask+ (aref fwsh rev)))))))
+             (%ntt-fill-twiddles-vec fw half p w-step)
+             (%ntt-fill-shoup-factors fw fwsh half
+                                      (ntt-prime-cache-pnorm cache)
+                                      (ntt-prime-cache-dinv cache) sh-shift)
+             (%ntt-fill-inverse-twiddles fw fwsh iw iwsh half p)))
           (setf (svref (ntt-prime-cache-fwd-wsh cache) stage) fwsh
                 (svref (ntt-prime-cache-inv-w cache) stage) iw
                 (svref (ntt-prime-cache-inv-wsh cache) stage) iwsh)
