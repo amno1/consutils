@@ -41,6 +41,8 @@
   (bits 0 :type (unsigned-byte 32))
   (mask 0 :type (unsigned-byte 32)))
 
+;; TODO: couldn't we generate *mode-info* and *control-info* data att compile time?
+
 (declaim (inline %m))
 (defun %m (name type flags bits mask)
   (make-mode-entry :name name :type type :flags flags :bits bits :mask mask))
