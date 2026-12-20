@@ -230,7 +230,129 @@ Returns E in {0, 1} such that D*(B^n + I) < B^(2n) <= D*(B^n + I + 1 + E)."
      (1+ (floor (1- qn) 2)))
     (t qn)))
 
-;; todo: refactor
+(declaim (inline %mu-use-ntt-p))
+(defun %mu-use-ntt-p ()
+  "True when the products of the division may use the NTT kernels."
+  #+(and avx512ifma avx512vbmi avx512dq)
+  (and +has-avx512ifma+ +has-avx512dq+ (eq +best-implementation+ :avx512))
+  #-(and avx512ifma avx512vbmi avx512dq) nil)
+
+(declaim (inline %mu-arena-need))
+(defun %mu-arena-need (dn in use-ntt dp-ntt)
+  "How many limbs of work space the division needs for a divisor of DN limbs
+and an inverse of IN limbs."
+  (declare (type limb-index dn in)
+           (type (or null ntt-precomp) dp-ntt)
+           (ignorable dp-ntt))
+  (let ((mul-need (+ (if (and use-ntt (>= in +ntt-mul-threshold+))
+                         (* 4 dn)
+                         (* 12 dn))
+                     (* 2 in) 256))
+        (ntt-need (if (and use-ntt dp-ntt)
+                      (+ (the limb-index (ntt-precomp-k dp-ntt)) 256)
+                      0)))
+    (declare (type limb-index mul-need ntt-need))
+    (max mul-need ntt-need)))
+
+(declaim (inline %mu-estimate-quotient))
+(defun %mu-estimate-quotient (qp qp-cur arena tp-off rp roff dn in
+                              ip ip-cur in-init use-ntt ip-ntt sub-soff)
+  "Add into QP[QP-CUR..+IN) the next IN quotient limbs estimated from the top
+limbs of the remainder RP and the inverse IP.  ARENA is the work space."
+  (declare (type limb-array qp rp ip arena)
+           (type limb-index qp-cur tp-off roff dn in ip-cur in-init sub-soff)
+           (type (or null ntt-precomp) ip-ntt)
+           (ignorable use-ntt ip-ntt in-init))
+  ;; arena[0..2*in) <- rp[dn-in..+in) * ip[ip-cur..+in)
+  #+(and avx512ifma avx512vbmi avx512dq)
+  (if (and use-ntt ip-ntt (= in in-init))
+      (mpn-mul-ntt-precomp arena tp-off rp (+ roff (- dn in)) in
+                           ip-ntt (* 2 in))
+      (mpn-mul arena tp-off rp (+ roff (- dn in)) in
+               ip ip-cur in arena sub-soff))
+  #-(and avx512ifma avx512vbmi avx512dq)
+  (mpn-mul arena tp-off rp (+ roff (- dn in)) in
+           ip ip-cur in arena sub-soff)
+  (mpn-add-n qp qp-cur arena (+ tp-off in) rp (+ roff (- dn in)) in))
+
+#+(and avx512ifma avx512vbmi avx512dq)
+(declaim (inline %mu-remainder-ntt))
+#+(and avx512ifma avx512vbmi avx512dq)
+(defun %mu-remainder-ntt (arena tp-off qp qp-cur np np-cur rp roff dn in
+                          dp-ntt)
+  "Compute RP*B^IN + NP[NP-CUR..) - DP*QP[QP-CUR..+IN) with the NTT product
+modulo B^m-1, leave the low DN limbs in RP and return the limb above them."
+  (declare (type limb-array arena qp np rp)
+           (type limb-index tp-off qp-cur np-cur roff dn in)
+           (type ntt-precomp dp-ntt))
+  (let* ((m (ash (ntt-precomp-k dp-ntt) -1))
+         (nmod-off (+ tp-off m))
+         (n-len (+ dn in))
+         (low-rp (min dn (- m in))))
+    (declare (type limb-index m nmod-off n-len low-rp))
+    (mpn-mulmod-bnm1-ntt-precomp arena tp-off qp qp-cur in dp-ntt)
+    (mpn-copy arena nmod-off np np-cur in)
+    (mpn-copy arena (+ nmod-off in) rp roff low-rp)
+    (when (< n-len m)
+      (mpn-zero arena (+ nmod-off n-len) (- m n-len)))
+    (when (> n-len m)
+      (let* ((hi-len (- dn low-rp))
+             (c (mpn-add arena nmod-off arena nmod-off m
+                         rp (+ roff low-rp) hi-len)))
+        (declare (type limb-index hi-len) (type bit c))
+        (when (plusp c)
+          (mpn-add-1 arena nmod-off arena nmod-off m 1))))
+    (let ((b (mpn-sub-n arena nmod-off arena nmod-off arena tp-off m)))
+      (declare (type bit b))
+      (when (plusp b)
+        (mpn-sub-1 arena nmod-off arena nmod-off m 1)))
+    (when (= (aref arena (+ nmod-off (1- m))) +limb-mask+)
+      (mpn-zero arena nmod-off (1+ dn)))
+    (mpn-copy rp roff arena nmod-off dn)
+    (aref arena (+ nmod-off dn))))
+
+(declaim (inline %mu-remainder-plain))
+(defun %mu-remainder-plain (arena tp-off sub-soff qp qp-cur np np-cur rp roff
+                            dp doff dn in)
+  "Compute RP*B^IN + NP[NP-CUR..) - DP*QP[QP-CUR..+IN) with an ordinary
+product, leave the low DN limbs in RP and return the limb above them."
+  (declare (type limb-array arena qp np rp dp)
+           (type limb-index tp-off sub-soff qp-cur np-cur roff doff dn in))
+  (if (>= dn in)
+      (mpn-mul arena tp-off dp doff dn qp qp-cur in arena sub-soff)
+      (mpn-mul arena tp-off qp qp-cur in dp doff dn arena sub-soff))
+  (let ((hi-r (ldb (byte 64 0)
+                   (- (aref rp (+ roff (- dn in)))
+                      (aref arena (+ tp-off dn)))))
+        (cy 0))
+    (declare (type limb hi-r) (type bit cy))
+    (cond
+      ((/= dn in)
+       (setf cy (mpn-sub-n arena tp-off np np-cur arena tp-off in))
+       (setf cy (mpn-sub-nc arena (+ tp-off in) rp roff arena (+ tp-off in)
+                            (- dn in) cy))
+       (mpn-copy rp roff arena tp-off dn))
+      (t
+       (setf cy (mpn-sub-n rp roff np np-cur arena tp-off in))))
+    (ldb (byte 64 0) (- hi-r cy))))
+
+(declaim (inline %mu-correct))
+(defun %mu-correct (qp qp-cur rp roff dp doff dn in r)
+  "Fix the quotient limbs QP[QP-CUR..+IN) and the remainder RP after the
+estimate: the quotient was too small by one for each unit of the carry limb R,
+and once more if RP is still not below DP."
+  (declare (type limb-array qp rp dp)
+           (type limb-index qp-cur roff doff dn in)
+           (type limb r))
+  (loop while (plusp r)
+        do (mpn-add-1 qp qp-cur qp qp-cur in 1)
+           (let ((b (mpn-sub-n rp roff rp roff dp doff dn)))
+             (declare (type bit b))
+             (setf r (ldb (byte 64 0) (- r b)))))
+  (when (>= (mpn-cmp rp roff dp doff dn) 0)
+    (mpn-add-1 qp qp-cur qp qp-cur in 1)
+    (mpn-sub-n rp roff rp roff dp doff dn)))
+
 (defun mpn-preinv-mu-div-qr (qp qoff rp roff np noff nn dp doff dn
                              ip ioff in-init scratch soff
                              &optional dp-ntt ip-ntt)
@@ -247,26 +369,14 @@ and returns top quotient limb QH (0 or 1).  NP is unmodified."
          (ip-cur ioff)
          (in in-init)
          (qh (if (>= (mpn-cmp np np-cur dp doff dn) 0) 1 0))
-         (use-ntt #+(and avx512ifma avx512vbmi avx512dq)
-                  (and +has-avx512ifma+ +has-avx512dq+
-                       (eq +best-implementation+ :avx512))
-                  #-(and avx512ifma avx512vbmi avx512dq) nil)
-         (mul-need (+ (if (and use-ntt (>= in +ntt-mul-threshold+))
-                          (* 4 dn)
-                          (* 12 dn))
-                      (* 2 in) 256))
-         (ntt-need (if (and use-ntt dp-ntt)
-                       (+ (the limb-index (ntt-precomp-k dp-ntt)) 256)
-                       0))
-         (arena-need (max mul-need ntt-need)))
-    (declare (type limb-index qn np-cur qp-cur ip-cur in mul-need ntt-need
-                   arena-need)
+         (use-ntt (%mu-use-ntt-p)))
+    (declare (type limb-index qn np-cur qp-cur ip-cur in)
              (type bit qh))
     (if (plusp qh)
         (mpn-sub-n rp roff np np-cur dp doff dn)
         (mpn-copy rp roff np np-cur dn))
     (multiple-value-bind (arena aoff)
-        (%ensure-div-arena scratch soff arena-need)
+        (%ensure-div-arena scratch soff (%mu-arena-need dn in use-ntt dp-ntt))
       (loop with tp-off of-type limb-index = aoff
             with sub-soff of-type limb-index = (+ aoff dn in 16)
             while (plusp qn)
@@ -275,82 +385,20 @@ and returns top quotient limb QH (0 or 1).  NP is unmodified."
                  (setf in qn))
                (decf np-cur in)
                (decf qp-cur in)
-               ;; arena[0..2*in) <- rp[dn-in..+in) * ip[ip-cur..+in)
-               #+(and avx512ifma avx512vbmi avx512dq)
-               (if (and use-ntt ip-ntt (= in in-init))
-                   (mpn-mul-ntt-precomp arena tp-off rp (+ roff (- dn in)) in
-                                        ip-ntt (* 2 in))
-                   (mpn-mul arena tp-off rp (+ roff (- dn in)) in
-                            ip ip-cur in arena sub-soff))
-               #-(and avx512ifma avx512vbmi avx512dq)
-               (mpn-mul arena tp-off rp (+ roff (- dn in)) in
-                        ip ip-cur in arena sub-soff)
-               (mpn-add-n qp qp-cur arena (+ tp-off in)
-                          rp (+ roff (- dn in)) in)
+               (%mu-estimate-quotient qp qp-cur arena tp-off rp roff dn in
+                                      ip ip-cur in-init use-ntt ip-ntt
+                                      sub-soff)
                (decf qn in)
-               ;; Compute R_new = rp*B^in + np_cur - dp*qp and top limb r.
-               (let ((r 0))
-                 (declare (type limb r))
-                 (cond
-                   #+(and avx512ifma avx512vbmi avx512dq)
-                   ((and use-ntt dp-ntt (>= in 128))
-                    (let* ((m (ash (ntt-precomp-k dp-ntt) -1))
-                           (nmod-off (+ tp-off m))
-                           (n-len (+ dn in))
-                           (low-rp (min dn (- m in))))
-                      (declare (type limb-index m nmod-off n-len low-rp))
-                      (mpn-mulmod-bnm1-ntt-precomp arena tp-off qp qp-cur in
-                                                   dp-ntt)
-                      (mpn-copy arena nmod-off np np-cur in)
-                      (mpn-copy arena (+ nmod-off in) rp roff low-rp)
-                      (when (< n-len m)
-                        (mpn-zero arena (+ nmod-off n-len) (- m n-len)))
-                      (when (> n-len m)
-                        (let* ((hi-len (- dn low-rp))
-                               (c (mpn-add arena nmod-off arena nmod-off m
-                                           rp (+ roff low-rp) hi-len)))
-                          (declare (type limb-index hi-len) (type bit c))
-                          (when (plusp c)
-                            (mpn-add-1 arena nmod-off arena nmod-off m 1))))
-                      (let ((b (mpn-sub-n arena nmod-off arena nmod-off
-                                          arena tp-off m)))
-                        (declare (type bit b))
-                        (when (plusp b)
-                          (mpn-sub-1 arena nmod-off arena nmod-off m 1)))
-                      (when (= (aref arena (+ nmod-off (1- m))) +limb-mask+)
-                        (mpn-zero arena nmod-off (1+ dn)))
-                      (mpn-copy rp roff arena nmod-off dn)
-                      (setf r (aref arena (+ nmod-off dn)))))
-                   (t
-                    (if (>= dn in)
-                        (mpn-mul arena tp-off dp doff dn qp qp-cur in
-                                 arena sub-soff)
-                        (mpn-mul arena tp-off qp qp-cur in dp doff dn
-                                 arena sub-soff))
-                    (let ((hi-r (ldb (byte 64 0)
-                                     (- (aref rp (+ roff (- dn in)))
-                                        (aref arena (+ tp-off dn)))))
-                          (cy 0))
-                      (declare (type limb hi-r) (type bit cy))
-                      (cond
-                        ((/= dn in)
-                         (setf cy (mpn-sub-n arena tp-off np np-cur
-                                             arena tp-off in))
-                         (setf cy (mpn-sub-nc arena (+ tp-off in)
-                                              rp roff arena (+ tp-off in)
-                                              (- dn in) cy))
-                         (mpn-copy rp roff arena tp-off dn))
-                        (t
-                         (setf cy (mpn-sub-n rp roff np np-cur arena tp-off in))))
-                      (setf r (ldb (byte 64 0) (- hi-r cy))))))
-                 (loop while (plusp r)
-                       do (mpn-add-1 qp qp-cur qp qp-cur in 1)
-                          (let ((b (mpn-sub-n rp roff rp roff dp doff dn)))
-                            (declare (type bit b))
-                            (setf r (ldb (byte 64 0) (- r b)))))
-                 (when (>= (mpn-cmp rp roff dp doff dn) 0)
-                   (mpn-add-1 qp qp-cur qp qp-cur in 1)
-                   (mpn-sub-n rp roff rp roff dp doff dn)))))
+               (%mu-correct
+                qp qp-cur rp roff dp doff dn in
+                (cond
+                  #+(and avx512ifma avx512vbmi avx512dq)
+                  ((and use-ntt dp-ntt (>= in 128))
+                   (%mu-remainder-ntt arena tp-off qp qp-cur np np-cur rp roff
+                                      dn in dp-ntt))
+                  (t
+                   (%mu-remainder-plain arena tp-off sub-soff qp qp-cur np
+                                        np-cur rp roff dp doff dn in))))))
     qh))
 
 (defun mpn-compute-mu-inverse (dp doff dn in scratch soff)
