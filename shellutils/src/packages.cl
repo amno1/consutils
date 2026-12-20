@@ -32,6 +32,7 @@
    #:basenc
    #:cat
    #:chroot
+   #:cut
    #:date
    #:dirname
    #:du
