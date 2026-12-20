@@ -222,7 +222,8 @@ simple octet vector."
               whitespace))))
 
 (defun %cut-build-plan (bytes chars fields delimiter output-delimiter
-                        only-delimited complement zero whitespace no-partial)
+                        only-delimited complement zero whitespace no-partial
+                        &key (utf8 (conslib.common:utf8-locale-p)))
   "Build a CUT.API:CUT-PLAN from keyword options, signaling ERROR on invalid
 combinations or range lists."
   ;; Public Lisp API: arguments are whatever the caller passes.
@@ -238,7 +239,7 @@ combinations or range lists."
                  (t :fields)))
          (list-spec (or bytes chars fields))
          (fields-p (eq mode :fields))
-         (utf8-p (conslib.common:utf8-locale-p))
+         (utf8-p (not (null utf8)))
          (chars-p (and utf8-p (eq mode :chars)))
          (no-partial-p (and utf8-p (eq mode :bytes) (not (null no-partial))))
          (ws-mode (%cut-whitespace-mode whitespace))
@@ -349,6 +350,35 @@ Uses cut's streaming SIMD/SWAR/parallel engine."
                (setf ok nil)))
            (if ok 0 1))))
      file-list)))
+
+(defun cut-string (input &key bytes chars fields delimiter output-delimiter
+                              only-delimited complement zero whitespace
+                              no-partial (utf8 (conslib.common:utf8-locale-p)))
+  "Cut bytes, characters, or fields from in-memory string or octet vector INPUT
+using cut's SIMD/SWAR engine (no temporary files or FDs). Returns a string when
+INPUT is a string, or a (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (*)) when INPUT is an
+octet vector.
+
+Specify exactly one of :BYTES, :CHARS, or :FIELDS (e.g. \"2,4\", \"1-3\").
+:WHITESPACE may be NIL, T / :UNTRIMMED, or :TRIMMED (GNU -w / -w=trimmed)."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((plan (%cut-build-plan bytes chars fields delimiter output-delimiter
+                                only-delimited complement zero whitespace
+                                no-partial :utf8 utf8))
+         (octets (etypecase input
+                   ((simple-array (unsigned-byte 8) (*)) input)
+                   ((vector (unsigned-byte 8))
+                    (make-array (length input) :element-type '(unsigned-byte 8)
+                                               :initial-contents input))
+                   (string
+                    (if utf8
+                        (conslib.common:to-octets input)
+                        (conslib.common:string-bytes input)))))
+         (result (cut.api:cut-octets plan octets)))
+    (if (stringp input)
+        (%decode result (if utf8 :utf-8 :latin-1))
+        result)))
 
 (defun %date-spec (name specs)
   "Return the format that NAME, a string or symbol, stands for in SPECS."
