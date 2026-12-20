@@ -22,6 +22,11 @@
    #:errno
    #:%read
    #:%free)
+  (:import-from #:cons-re
+   #:%load-8
+   #:%broadcast-8
+   #:%mask-8=
+   #:regex-simd-width)
   (:import-from #:conslib.io
    #:alloc-pages
    #:full-write)
@@ -37,6 +42,7 @@
    #:make-outbuf
    #:outbuf-flush
    #:outbuf-error
+   #:simd-available-p
    #:cut-fd
    #:cut-sap))
 

@@ -52,6 +52,29 @@
       string
       (coerce string 'text)))
 
+(declaim (inline %memrchr))
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-alien:define-alien-routine ("memrchr" %memrchr)
+      sb-sys:system-area-pointer
+    (s sb-sys:system-area-pointer)
+    (c sb-alien:int)
+    (n sb-alien:unsigned-long)))
+
+(declaim (inline find-last-byte))
+(defun find-last-byte (sap start end byte)
+  "The offset of the last BYTE in SAP[START..END), or -1."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end)
+           (type (unsigned-byte 8) byte))
+  ;; The SAP that memrchr returns is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (>= start end)
+      -1
+      (let ((hit (%memrchr (sb-sys:sap+ sap start) byte (- end start))))
+        (if (zerop (sb-sys:sap-int hit))
+            -1
+            (the fixnum (- (sb-sys:sap-int hit) (sb-sys:sap-int sap)))))))
+
 (declaim (inline find-byte))
 (defun find-byte (sap start end byte)
   "The offset of the first BYTE in SAP[START..END), or -1."

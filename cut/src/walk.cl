@@ -1,0 +1,134 @@
+;;; walk.cl
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; Cutting the fields of the lines in a block of bytes, from the masks of
+;;; where the delimiters of the fields and the lines are.
+
+;;; Code:
+
+(in-package :cut.api)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+(defstruct (walk (:copier nil))
+  "Where a walk over a block is in its line: the offsets of the line and of the
+field it is in, the number of the field, the range of the plan that the field
+is looked up from, whether a field was written, and whether the line has a
+delimiter yet."
+  (line-start 0 :type fixnum)
+  (field-start 0 :type fixnum)
+  (index 1 :type fixnum)
+  (range 0 :type fixnum)
+  (printed nil :type boolean)
+  (delimited nil :type boolean))
+
+(declaim (inline %emit-field))
+(defun %emit-field (plan out walk sap end)
+  "Write the field that WALK is in, which ends at END, if the plan selects it."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum end))
+  (multiple-value-bind (selected where)
+      (%field-selected-p (cut-plan-ranges plan) (walk-index walk)
+                         (walk-range walk))
+    (declare (type fixnum where))
+    (setf (walk-range walk) where)
+    (when selected
+      (when (walk-printed walk)
+        (outbuf-put-octets out (the (simple-array (unsigned-byte 8) (*))
+                                    (cut-plan-out-delim plan))))
+      (outbuf-put-span out sap (walk-field-start walk) end)
+      (setf (walk-printed walk) t))))
+
+(declaim (inline %end-field))
+(defun %end-field (plan out walk sap position)
+  "Handle the field delimiter at POSITION."
+  (declare (type fixnum position))
+  (setf (walk-delimited walk) t)
+  (%emit-field plan out walk sap position)
+  (setf (walk-field-start walk) (1+ position))
+  (incf (walk-index walk)))
+
+(declaim (inline %end-line))
+(defun %end-line (plan out walk sap position)
+  "Handle the line delimiter at POSITION: write the rest of the line and its
+end, or the whole line if it had no field delimiter, unless the plan
+suppresses those."
+  (declare (type cut-plan plan)
+           (type fixnum position))
+  (cond
+    ((walk-delimited walk)
+     (%emit-field plan out walk sap position)
+     (outbuf-put-byte out (cut-plan-line-delim plan)))
+    ((not (cut-plan-suppress plan))
+     (outbuf-put-span out sap (walk-line-start walk) position)
+     (outbuf-put-byte out (cut-plan-line-delim plan))))
+  (setf (walk-line-start walk) (1+ position)
+        (walk-field-start walk) (1+ position)
+        (walk-index walk) 1
+        (walk-range walk) 0
+        (walk-printed walk) nil
+        (walk-delimited walk) nil))
+
+(declaim (inline %fields-done-p))
+(defun %fields-done-p (plan walk)
+  "True if no field after the one that WALK is in is selected."
+  (declare (type cut-plan plan)
+           (type walk walk))
+  (>= (walk-range walk) (length (cut-plan-ranges plan))))
+
+(declaim (inline %walk-word))
+(defun %walk-word (plan out walk sap base nl dl)
+  "Handle the delimiters of the 64 bytes from BASE on, NL and DL being the
+masks of the line delimiters and of the field delimiters.  The field
+delimiters of a line are passed over once no field is left to write."
+  (declare (type fixnum base)
+           (type (unsigned-byte 64) nl dl))
+  (loop with all of-type (unsigned-byte 64) = (logior nl dl)
+        with events of-type (unsigned-byte 64) = all
+        until (zerop events)
+        do (let* ((low (logand events (ldb (byte 64 0) (- events))))
+                  (bit (1- (integer-length low))))
+             (declare (type (unsigned-byte 64) low)
+                      (type (integer -1 63) bit))
+             (setf events (logand events (1- events)))
+             (cond
+               ((logtest low nl)
+                (%end-line plan out walk sap (+ base bit))
+                (setf events (logandc2 all (logior low (1- low)))))
+               (t
+                (%end-field plan out walk sap (+ base bit))
+                (when (%fields-done-p plan walk)
+                  (setf events (logand events nl))))))))
+
+(defun walk-region (plan out sap n nl-bits dl-bits)
+  "Cut the lines in the N bytes at SAP, which end with a line delimiter, from
+the masks NL-BITS and DL-BITS that FILL-MASKS made for them."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum n)
+           (type (simple-array (unsigned-byte 64) (*)) nl-bits dl-bits))
+  (loop with walk = (make-walk)
+        for word of-type fixnum from 0 below (ceiling n 64)
+        do (%walk-word plan out walk sap (ash word 6)
+                       (aref nl-bits word) (aref dl-bits word))))
+
+;;; walk.cl ends here

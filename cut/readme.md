@@ -36,5 +36,9 @@ This is a prototype.
   does not decode multibyte characters.
 - `cut -d: -f1- --complement`, with a line without delimiter in an input where
   another line has one, writes that line. GNU 9.12 writes an empty line.
-- It runs on bytes one field at a time, so field selection is about twice as
-  slow as GNU's; byte selection is within about 30%.
+- Fields with a single-byte `-d` are found from SIMD bit masks of where the
+  delimiters are (AVX-512 or AVX2, through the kernels of cons-re). That is
+  faster than GNU's `cut` on lines with some tens of bytes and a few selected
+  fields, and slower on very short fields or when most of the line is written.
+  `CUT_NO_SIMD=1` in the environment turns it off, and `-w` and `-b` never use
+  it. Byte selection is within about 30% of GNU's.

@@ -1,4 +1,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (require :sb-simd))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
   (unless (find-package :cut.system)
     (defpackage :cut.system
       (:use :common-lisp :asdf)))
@@ -8,7 +11,17 @@
                                  :name nil :type nil))
              (common (merge-pathnames
                       (make-pathname :directory '(:relative :up :up "conslib"))
-                      dir)))
+                      dir))
+             (siblings (loop for name in '("cons-re" "character-classes")
+                             for found = (probe-file
+                                          (merge-pathnames
+                                           (make-pathname
+                                            :directory
+                                            `(:relative :up :up ,name))
+                                           dir))
+                             when found collect found)))
+        (dolist (sibling siblings)
+          (pushnew sibling asdf:*central-registry* :test #'equal))
         (pushnew common asdf:*central-registry* :test #'equal)))))
 
 (in-package :cut.system)
@@ -21,12 +34,16 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "conslib-common" "conslib-io")
+  :depends-on ("sb-posix" "sb-simd" "cons-re" "conslib-common"
+               "conslib-io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
                              (src "common")
                              (src "ranges")
+                             (src "plan")
+                             (src "masks")
+                             (src "walk")
                              (src "api")))))
 
 (defsystem :cut
