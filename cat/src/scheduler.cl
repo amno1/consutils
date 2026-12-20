@@ -197,6 +197,7 @@ line number, or NIL when the job was aborted."
     (line-counter-set (fmt-counter fmt) base)
     base))
 
+;; todo: refactor
 (defun %format-and-write (job fmt in len lookahead k chunk-base)
   "Pass 2: format chunk K and write it when it is its turn.
 
