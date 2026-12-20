@@ -97,82 +97,119 @@ normalized DP[DOFF..+N).  Returns error bound E = 0."
                            xp (+ xoff (* 2 n))))
        0))))
 
-;; todo: refactor
-(defun mpn-ni-invertappr (ip ioff dp doff n scratch soff)
-  "Newton approximate reciprocal IP[IOFF..+N) of normalized DP[DOFF..+N).
-Returns E in {0, 1} such that D*(B^n + I) < B^(2n) <= D*(B^n + I + 1 + E)."
-  (declare (type limb-array ip dp scratch)
-           (type limb-index ioff doff n soff))
+(defun %newton-sizes (n)
+  "The precisions of the Newton steps for an inverse of N limbs, the last step
+(the full N) first.  The basecase handles the precision the list ends before."
+  (declare (type limb-index n))
   (let ((sizes nil)
         (rn n))
     (declare (type limb-index rn))
     (loop do (push rn sizes)
              (setf rn (1+ (ash rn -1)))
           while (>= rn +inv-newton-threshold+))
-    ;; Initialize top RN limbs of IP using basecase inverse of top RN limbs of DP.
-    (let* ((dp-end (+ doff n))
-           (ip-end (+ ioff n)))
+    (values sizes rn)))
+
+(declaim (inline %newton-product))
+(defun %newton-product (xp xoff dp d-cur cur ip i-prev rn sc-off)
+  "XP[XOFF..) <- DP[D-CUR..+CUR) * IP[I-PREV..+RN), plus B^RN times the top of
+DP modulo B^(CUR+1)."
+  (declare (type limb-array xp dp ip)
+           (type limb-index xoff d-cur cur i-prev rn sc-off))
+  (mpn-mul xp xoff dp d-cur cur ip i-prev rn xp sc-off)
+  (mpn-add-n xp (+ xoff rn) xp (+ xoff rn) dp d-cur (1+ (- cur rn))))
+
+(declaim (inline %newton-correct-up))
+(defun %newton-correct-up (ip xp xoff dp d-cur cur rn i-prev err-off dp-end)
+  "The residue in XP is positive: subtract DP from it as many times as needed,
+leave the error term at XP[ERR-OFF..+RN), and lower the inverse IP by that
+count."
+  (declare (type limb-array ip xp dp)
+           (type limb-index xoff d-cur cur rn i-prev err-off dp-end))
+  (let* ((cy (aref xp (+ xoff cur)))
+         (had-hi (plusp cy)))
+    (declare (type limb cy))
+    (incf cy)
+    (when (and had-hi (zerop (mpn-sub-n xp xoff xp xoff dp d-cur cur)))
+      (mpn-sub-n xp xoff xp xoff dp d-cur cur)
+      (incf cy))
+    (when (> (mpn-cmp xp xoff dp d-cur cur) 0)
+      (mpn-sub-n xp xoff xp xoff dp d-cur cur)
+      (incf cy))
+    (let ((b-lo (if (> (mpn-cmp xp xoff dp d-cur (- cur rn)) 0) 1 0)))
+      (mpn-sub-nc xp err-off dp (- dp-end rn) xp (+ xoff (- cur rn)) rn b-lo))
+    (mpn-sub-1 ip i-prev ip i-prev rn cy)))
+
+(declaim (inline %newton-correct-down))
+(defun %newton-correct-down (ip xp xoff dp d-cur cur rn i-prev err-off)
+  "The residue in XP is negative: add DP back if needed, raise the inverse IP,
+and leave the complemented error term at XP[ERR-OFF..+RN)."
+  (declare (type limb-array ip xp dp)
+           (type limb-index xoff d-cur cur rn i-prev err-off))
+  (mpn-sub-1 xp xoff xp xoff (1+ cur) 1)
+  (unless (= (aref xp (+ xoff cur)) +limb-mask+)
+    (mpn-add-1 ip i-prev ip i-prev rn 1)
+    (mpn-add-n xp xoff xp xoff dp d-cur cur))
+  (mpn-com xp err-off xp (+ xoff (- cur rn)) rn))
+
+(declaim (inline %newton-extend))
+(defun %newton-extend (ip xp xoff rn cur i-prev i-cur sc-off err-off)
+  "Multiply the error term XP[ERR-OFF..+RN) by the inverse IP[I-PREV..+RN) and
+add the product into the new low limbs of IP."
+  (declare (type limb-array ip xp)
+           (type limb-index xoff rn cur i-prev i-cur sc-off err-off))
+  (mpn-mul xp xoff xp err-off rn ip i-prev rn xp sc-off)
+  (let* ((overlap (- (* 2 rn) cur))
+         (rem-c (- cur rn))
+         (c1 (mpn-add-n xp (+ xoff rn) xp (+ xoff rn) xp err-off overlap))
+         (c2 (mpn-add-nc ip i-cur
+                         xp (+ xoff (- (* 3 rn) cur))
+                         xp (+ xoff cur rn)
+                         rem-c c1)))
+    (declare (type limb-index overlap rem-c) (type bit c1 c2))
+    (when (plusp c2)
+      (mpn-add-1 ip i-prev ip i-prev rn c2))))
+
+(defun %newton-step (ip dp xp xoff dp-end ip-end cur rn)
+  "Raise the precision of the inverse IP from RN limbs to CUR limbs, using XP
+from XOFF on as work space.  DP-END and IP-END are the ends of the divisor
+and of the inverse.  Returns 1 if the result may be off by one more, else 0."
+  (declare (type limb-array ip dp xp)
+           (type limb-index xoff dp-end ip-end cur rn))
+  (let* ((d-cur (- dp-end cur))
+         (i-prev (- ip-end rn))
+         (i-cur (- ip-end cur))
+         (sc-off (+ xoff (* 2 cur) 16))
+         (err-off (+ xoff (- (* 2 cur) rn))))
+    (declare (type limb-index d-cur i-prev i-cur sc-off err-off))
+    (%newton-product xp xoff dp d-cur cur ip i-prev rn sc-off)
+    (if (< (aref xp (+ xoff cur)) 2)
+        (%newton-correct-up ip xp xoff dp d-cur cur rn i-prev err-off dp-end)
+        (%newton-correct-down ip xp xoff dp d-cur cur rn i-prev err-off))
+    (%newton-extend ip xp xoff rn cur i-prev i-cur sc-off err-off)
+    (if (> (aref xp (+ xoff (- (* 3 rn) cur) -1)) (- +limb-mask+ 7))
+        1
+        0)))
+
+(defun mpn-ni-invertappr (ip ioff dp doff n scratch soff)
+  "Newton approximate reciprocal IP[IOFF..+N) of normalized DP[DOFF..+N).
+Returns E in {0, 1} such that D*(B^n + I) < B^(2n) <= D*(B^n + I + 1 + E)."
+  (declare (type limb-array ip dp scratch)
+           (type limb-index ioff doff n soff))
+  (multiple-value-bind (sizes rn) (%newton-sizes n)
+    (declare (type limb-index rn))
+    ;; Start from the basecase inverse of the top RN limbs of DP.
+    (let ((dp-end (+ doff n))
+          (ip-end (+ ioff n)))
       (declare (type limb-index dp-end ip-end))
       (mpn-bc-invertappr ip (- ip-end rn) dp (- dp-end rn) rn scratch soff)
-      (multiple-value-bind (xp xoff) (%ensure-div-arena scratch soff (+ (* 12 n) 512))
+      (multiple-value-bind (xp xoff)
+          (%ensure-div-arena scratch soff (+ (* 12 n) 512))
         (let ((cy 0))
           (declare (type limb cy))
-          (dolist (cur sizes)
+          (dolist (cur sizes cy)
             (declare (type limb-index cur))
-            (let* ((d-cur (- dp-end cur))
-                   (i-prev (- ip-end rn))
-                   (i-cur (- ip-end cur))
-                   (sc-off (+ xoff (* 2 cur) 16))
-                   (err-off (+ xoff (- (* 2 cur) rn))))
-              (declare (type limb-index d-cur i-prev i-cur sc-off err-off))
-              ;; xp[0..cur+rn) <- dp[d-cur..+cur) * ip[i-prev..+rn)
-              (mpn-mul xp xoff dp d-cur cur ip i-prev rn xp sc-off)
-              ;; Add (B^rn * dp[d-cur..)) mod B^(cur+1)
-              (mpn-add-n xp (+ xoff rn) xp (+ xoff rn) dp d-cur (1+ (- cur rn)))
-              (setf cy 1)
-              (cond
-                ((< (aref xp (+ xoff cur)) 2)
-                 ;; Positive residue class
-                 (setf cy (aref xp (+ xoff cur)))
-                 (let ((had-hi (plusp cy)))
-                   (incf cy)
-                   (when (and had-hi
-                              (zerop (mpn-sub-n xp xoff xp xoff dp d-cur cur)))
-                     (mpn-sub-n xp xoff xp xoff dp d-cur cur)
-                     (incf cy)))
-                 (when (> (mpn-cmp xp xoff dp d-cur cur) 0)
-                   (mpn-sub-n xp xoff xp xoff dp d-cur cur)
-                   (incf cy))
-                 (let ((b-lo (if (> (mpn-cmp xp xoff dp d-cur (- cur rn)) 0) 1 0)))
-                   (mpn-sub-nc xp err-off dp (- dp-end rn)
-                               xp (+ xoff (- cur rn)) rn b-lo))
-                 (mpn-sub-1 ip i-prev ip i-prev rn cy))
-                (t
-                 ;; Negative residue class
-                 (mpn-sub-1 xp xoff xp xoff (1+ cur) cy)
-                 (unless (= (aref xp (+ xoff cur)) +limb-mask+)
-                   (mpn-add-1 ip i-prev ip i-prev rn 1)
-                   (mpn-add-n xp xoff xp xoff dp d-cur cur))
-                 (mpn-com xp err-off xp (+ xoff (- cur rn)) rn)))
-              ;; xp[0..2*rn) <- xp[err-off..+rn) * ip[i-prev..+rn)
-              (mpn-mul xp xoff xp err-off rn ip i-prev rn xp sc-off)
-              (let* ((overlap (- (* 2 rn) cur))
-                     (rem-c (- cur rn))
-                     (c1 (mpn-add-n xp (+ xoff rn) xp (+ xoff rn)
-                                    xp err-off overlap))
-                     (c2 (mpn-add-nc ip i-cur
-                                     xp (+ xoff (- (* 3 rn) cur))
-                                     xp (+ xoff cur rn)
-                                     rem-c c1)))
-                (declare (type limb-index overlap rem-c) (type bit c1 c2))
-                (when (plusp c2)
-                  (mpn-add-1 ip i-prev ip i-prev rn c2)))
-              (setf cy (if (> (aref xp (+ xoff (- (* 3 rn) cur) -1))
-                              (- +limb-mask+ 7))
-                           1
-                           0)
-                    rn cur)))
-          cy)))))
+            (setf cy (%newton-step ip dp xp xoff dp-end ip-end cur rn)
+                  rn cur)))))))
 
 (defun mpn-invertappr (ip ioff dp doff n scratch soff)
   "Compute approximate inverse IP[IOFF..+N) of normalized DP[DOFF..+N)."
