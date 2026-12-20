@@ -411,6 +411,7 @@ UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
                                       (the fixnum (+ start c-end)))
                      (setf printed t))
                    (setf last-range char-last-range)))))
+        (declare (inline handle-one-char))
         (loop for r of-type fixnum from 0 below size by 2
               for lo of-type fixnum = (aref ranges r)
               for hi of-type fixnum = (aref ranges (1+ r))
