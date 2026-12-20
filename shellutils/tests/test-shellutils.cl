@@ -38,7 +38,7 @@
 ;;; 1. Isolation checks: all 46 .API packages present, zero .CLI / CLI nickname
 ;;; packages
 (let ((api-dirs
-       '("arch" "basename" "basenc" "cat" "chroot" "date" "dirname" "du"
+       '("arch" "basename" "basenc" "cat" "chroot" "cut" "date" "dirname" "du"
          "echo" "env" "expr" "factor" "false" "groups" "hostid" "id"
          "lbracket" "link" "logname" "nice" "nohup" "nproc" "pathchk"
          "pinky" "printenv" "printf" "pwd" "readlink" "runcon" "seq"
@@ -54,9 +54,9 @@
              (null (find-package u)))))
   (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
 
-;;; 2. Exports check: exact 49 commands exported and fboundp
+;;; 2. Exports check: exact 50 commands exported and fboundp
 (let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
-                  "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
+                  "cut" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
                   "groups" "hostid" "id" "link" "logname" "nice" "nohup" "nproc"
                   "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
                   "runcon"
@@ -67,7 +67,7 @@
   (do-external-symbols (s :shellutils)
     (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 49 exports"
+  (check-equal "exactly 50 exports"
                (sort actual #'string<)
                (sort (copy-list expected) #'string<)))
 
@@ -409,6 +409,49 @@
   (check-signals "env bad signal" error
     (shellutils:env :command '("true") :ignore-signal "NOSUCH")))
 
+(defun check-cut (tmp-dir)
+  (let ((csv (concatenate 'string tmp-dir "cut.csv"))
+        (ws  (concatenate 'string tmp-dir "cut.ws")))
+    (unwind-protect
+         (progn
+           (with-open-file (out csv :direction :output :if-exists :supersede)
+             (format out "a,b,c,d~%1,2,3,4~%nodelim~%"))
+           (with-open-file (out ws :direction :output :if-exists :supersede)
+             (format out "  one   two   three   four  ~%"))
+           (check-equal "cut csv fields"
+                        (with-output-to-string (s)
+                          (check-equal "cut exit 0"
+                                       (shellutils:cut csv :delimiter #\,
+                                                       :fields "2,4" :stream s)
+                                       0))
+                        (format nil "b,d~%2,4~%nodelim~%"))
+           (check-equal "cut csv suppress + output-delimiter"
+                        (with-output-to-string (s)
+                          (shellutils:cut csv :delimiter "," :fields "1,3"
+                                          :output-delimiter ":" :only-delimited t
+                                          :stream s))
+                        (format nil "a:c~%1:3~%"))
+           (check-equal "cut bytes complement"
+                        (with-output-to-string (s)
+                          (shellutils:cut csv :bytes "1-2" :complement t
+                                          :output-delimiter "-" :stream s))
+                        (format nil "b,c,d~%2,3,4~%delim~%"))
+           (check-equal "cut whitespace trimmed"
+                        (with-output-to-string (s)
+                          (shellutils:cut ws :whitespace :trimmed
+                                          :fields "2,4" :stream s))
+                        (format nil "two	four~%"))
+           (check-signals "cut no list error" error
+             (shellutils:cut csv))
+           (check-signals "cut two lists error" error
+             (shellutils:cut csv :bytes "1" :fields "1"))
+           (check-signals "cut delim+whitespace error" error
+             (shellutils:cut csv :fields "1" :delimiter "," :whitespace t))
+           (check-signals "cut bad range error" error
+             (shellutils:cut csv :fields "3-1")))
+      (ignore-errors (sb-posix:unlink csv))
+      (ignore-errors (sb-posix:unlink ws)))))
+
 (defun check-stat-default (f1)
   (let ((out (with-output-to-string (s)
                (shellutils:stat f1 :stream s))))
@@ -438,6 +481,7 @@
          (with-open-file (out f1 :direction :output :if-exists :supersede)
            (format out "hello shellutils~%"))
          (check-text-and-streams f1)
+         (check-cut tmp-dir)
          (check-stat-default f1))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "sym1")))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file1.txt")))
