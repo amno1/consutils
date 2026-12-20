@@ -76,6 +76,13 @@ not set."
     (32 `(logior (%mask-8= ,v0 ,c)
                  (ash (%mask-8= ,v1 ,c) 32)))))
 
+(defmacro %loaded-nonascii-mask (v0 v1)
+  "64-bit mask of bytes >= 128 in already-loaded V0 (and V1 on AVX2)."
+  (case (regex-simd-width 1)
+    (64 `(%nonascii-mask-8 ,v0))
+    (32 `(logior (%nonascii-mask-8 ,v0)
+                 (ash (%nonascii-mask-8 ,v1) 32)))))
+
 (declaim (inline %scalar-word-values))
 (defun %scalar-word-values (sap from to nl-byte dl-byte)
   "Return (VALUES NL DL) masks for SAP[FROM..TO), at most 64 bytes."
