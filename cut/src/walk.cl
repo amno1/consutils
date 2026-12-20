@@ -30,7 +30,8 @@
 FIELD-START are the offsets where the line and the current field begin.  INDEX
 is the number of the current field, from 1, and RANGE is the place in the
 ranges of the plan to look it up from.  PRINTED is true once something of the
-line is written, and DELIMITED once the line has a field delimiter.  The
+line is written, and DELIMITED once the line has a field delimiter.  DONE is
+true once no field that is left in the line can be selected.  The
 selected fields that are held back, not written yet, are the bytes from
 PENDING-START to PENDING-END; PENDING-INDEX is the number of the last of them,
 or 0 if there are none."
@@ -40,6 +41,7 @@ or 0 if there are none."
   (range 0 :type fixnum)
   (printed nil :type boolean)
   (delimited nil :type boolean)
+  (done nil :type boolean)
   (pending-start 0 :type fixnum)
   (pending-end 0 :type fixnum)
   (pending-index 0 :type fixnum))
@@ -103,7 +105,8 @@ the plan suppresses those. Then a new line starts."
            (type fixnum position))
   (cond
     ((walk-delimited walk)
-     (%emit-field plan out walk sap position)
+     (unless (walk-done walk)
+       (%emit-field plan out walk sap position))
      (%flush-pending plan out walk sap)
      (outbuf-put-byte out (cut-plan-line-delim plan)))
     ((not (cut-plan-suppress plan))
@@ -114,14 +117,23 @@ the plan suppresses those. Then a new line starts."
         (walk-index walk) 1
         (walk-range walk) 0
         (walk-printed walk) nil
-        (walk-delimited walk) nil))
+        (walk-delimited walk) nil
+        (walk-done walk) nil))
 
 (declaim (inline %fields-done-p))
 (defun %fields-done-p (plan walk)
-  "True if the plan selects no field after the one WALK is in."
+  "True if the plan selects no field from the one that WALK is at on.  That is
+so when the ranges are used up, or the one that is left is the last and ends
+before this field."
   (declare (type cut-plan plan)
            (type walk walk))
-  (>= (walk-range walk) (length (cut-plan-ranges plan))))
+  (let* ((ranges (cut-plan-ranges plan))
+         (range (walk-range walk))
+         (size (length ranges)))
+    (declare (type fixnum range size))
+    (or (>= range size)
+        (and (>= (+ range 2) size)
+             (< (aref ranges (1+ range)) (walk-index walk))))))
 
 (declaim (inline %walk-word))
 (defun %walk-word (plan out walk sap base nl dl)
@@ -131,7 +143,7 @@ selected fields, its field delimiters are skipped."
   (declare (type fixnum base)
            (type (unsigned-byte 64) nl dl))
   (loop with all of-type (unsigned-byte 64) = (logior nl dl)
-        with events of-type (unsigned-byte 64) = all
+        with events of-type (unsigned-byte 64) = (if (walk-done walk) nl all)
         until (zerop events)
         do (let* ((low (logand events (ldb (byte 64 0) (- events))))
                   (bit (1- (integer-length low))))
@@ -145,7 +157,8 @@ selected fields, its field delimiters are skipped."
                (t
                 (%end-field plan out walk sap (+ base bit))
                 (when (%fields-done-p plan walk)
-                  (setf events (logand events nl))))))))
+                  (setf (walk-done walk) t
+                        events (logand events nl))))))))
 
 (defun walk-region (plan out sap n nl-bits dl-bits)
   "Cut the N bytes at SAP, which end with a line delimiter, using the masks
