@@ -16,9 +16,9 @@
 
 ;;; Commentary:
 
-;;; Bit masks of where the line delimiters and the field delimiters are in a
-;;; block of bytes: bit I of word W is for the byte 64 * W + I.  The vectors
-;;; are those of cons-re, which is built for AVX-512, AVX2 or neither.
+;;; Bit masks for where the line delimiters and the field delimiters are in a
+;;; block of bytes.  Bit I of word W is for byte 64 * W + I.  The vector code
+;;; is cons-re's, which is built for AVX-512, AVX2 or neither.
 
 ;;; Code:
 
@@ -27,20 +27,21 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defmacro %simd-width ()
-  "The bytes in a vector of this build: 64, 32, or 0 for none."
+  "How many bytes a vector holds in this build: 64, 32, or 0 if there are no
+vectors."
   (regex-simd-width 1))
 
 (defun simd-available-p ()
-  "True if this build has vectors and CUT_NO_SIMD does not turn them off."
+  "True if this build has vectors and CUT_NO_SIMD is not set."
   (let ((off (sb-ext:posix-getenv "CUT_NO_SIMD")))
     (and (plusp (%simd-width))
          (or (null off) (zerop (length off))))))
 
 (declaim (inline %scalar-word))
 (defun %scalar-word (sap from to nl-byte dl-byte nl-bits dl-bits word)
-  "Set the masks of the bytes SAP[FROM..TO), at most 64 of them, as the word
-WORD of NL-BITS for the line delimiter NL-BYTE and of DL-BITS for the field
-delimiter DL-BYTE."
+  "Set word WORD of NL-BITS and DL-BITS from the bytes SAP[FROM..TO), at most 64
+of them. A bit is set where the byte is NL-BYTE, the line delimiter, or DL-BYTE,
+the field delimiter."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum from to word)
            (type (unsigned-byte 8) nl-byte dl-byte)
@@ -58,8 +59,8 @@ delimiter DL-BYTE."
                       (aref dl-bits word) dl)))
 
 (defmacro %vector-words ()
-  "The code that sets the masks of the whole words of the first FULL words, a
-vector or two at a time.  There is none for a build without vectors."
+  "Code that sets the first FULL words of the masks with vectors. It does
+nothing in a build without vectors."
   (case (regex-simd-width 1)
     (64 `(let ((cn (%broadcast-8 nl-byte))
                (cd (%broadcast-8 dl-byte)))
@@ -81,9 +82,9 @@ vector or two at a time.  There is none for a build without vectors."
                                   (ash (%mask-8= v1 cd) 32))))))))
 
 (defun fill-masks (sap n nl-byte dl-byte nl-bits dl-bits)
-  "Set the words of NL-BITS for the bytes that are NL-BYTE in the N bytes at
-SAP, and those of DL-BITS for the ones that are DL-BYTE.  The bits of the
-last word past the N bytes are zero."
+  "Fill NL-BITS with a bit for each of the N bytes at SAP that is NL-BYTE, and
+DL-BITS with one for each that is DL-BYTE. Bit I of word W is for byte 64 * W +
+I. Bits past byte N are zero."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum n)
            (type (unsigned-byte 8) nl-byte dl-byte)

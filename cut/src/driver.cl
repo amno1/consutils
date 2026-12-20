@@ -54,7 +54,8 @@
                    (simd-available-p)))))
 
 (defun %open-input (name)
-  "Return a descriptor for the input NAME, or NIL, diagnosed."
+  "Open the input NAME and return its descriptor. If that fails, print a message
+and return NIL. \"-\" is standard input."
   (declare (type cstring name))
   (if (string= name "-")
       0
@@ -65,7 +66,7 @@
           nil))))
 
 (defun %cut-input (plan out name)
-  "Cut the input NAME to OUT.  Return true if it was cut without an error."
+  "Cut the input NAME to OUT. Returns true if that worked without an error."
   (declare (type cstring name))
   (let ((fd (%open-input name)))
     (when fd
@@ -77,7 +78,7 @@
         (null errno)))))
 
 (defun run (config)
-  "Cut the inputs of CONFIG to standard output.  Return the exit status."
+  "Cut the inputs in CONFIG to standard output. Returns the exit status."
   (let* ((plan (%config-plan config))
          (out (make-outbuf 1))
          (ok (loop with ok = t

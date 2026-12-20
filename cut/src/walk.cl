@@ -16,8 +16,8 @@
 
 ;;; Commentary:
 
-;;; Cutting the fields of the lines in a block of bytes, from the masks of
-;;; where the delimiters of the fields and the lines are.
+;;; Cutting the fields of the lines in a block of bytes, using the masks of
+;;; where the field delimiters and the line delimiters are.
 
 ;;; Code:
 
@@ -46,7 +46,7 @@ or 0 if there are none."
 
 (declaim (inline %flush-pending))
 (defun %flush-pending (plan out walk sap)
-  "Write the selected fields that WALK holds back."
+  "Write the selected fields that WALK is holding back."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk)
@@ -61,7 +61,9 @@ or 0 if there are none."
 
 (declaim (inline %emit-field))
 (defun %emit-field (plan out walk sap end)
-  "Write the field that WALK is in, which ends at END, if the plan selects it."
+  "If the plan selects the field that WALK is in, which ends at END, hold it
+back to be written. A field that follows the held-back ones joins them as one
+span when the plan allows it. Otherwise the held-back ones are written first."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk)
@@ -73,8 +75,8 @@ or 0 if there are none."
     (declare (type fixnum where))
     (setf (walk-range walk) where)
     (when selected
-      ;; The field after one that is held back is the same span, with the
-      ;; delimiter between them, if that is what the plan writes there.
+      ;; A field right after a held-back one makes one span with it, delimiter
+      ;; included, when the plan writes that same delimiter there.
       (unless (and (cut-plan-merge plan)
                    (plusp (walk-pending-index walk))
                    (= (walk-pending-index walk) (1- (walk-index walk))))
@@ -94,9 +96,9 @@ or 0 if there are none."
 
 (declaim (inline %end-line))
 (defun %end-line (plan out walk sap position)
-  "Handle the line delimiter at POSITION: write the rest of the line and its
-end, or the whole line if it had no field delimiter, unless the plan
-suppresses those."
+  "Handle the line delimiter at POSITION. A line with a field delimiter gets its
+last field and the line delimiter written. One without is written whole, unless
+the plan suppresses those. Then a new line starts."
   (declare (type cut-plan plan)
            (type fixnum position))
   (cond
@@ -116,16 +118,16 @@ suppresses those."
 
 (declaim (inline %fields-done-p))
 (defun %fields-done-p (plan walk)
-  "True if no field after the one that WALK is in is selected."
+  "True if the plan selects no field after the one WALK is in."
   (declare (type cut-plan plan)
            (type walk walk))
   (>= (walk-range walk) (length (cut-plan-ranges plan))))
 
 (declaim (inline %walk-word))
 (defun %walk-word (plan out walk sap base nl dl)
-  "Handle the delimiters of the 64 bytes from BASE on, NL and DL being the
-masks of the line delimiters and of the field delimiters.  The field
-delimiters of a line are passed over once no field is left to write."
+  "Handle the delimiters in the 64 bytes from BASE on. NL and DL are the masks
+of the line delimiters and of the field delimiters. Once a line has no more
+selected fields, its field delimiters are skipped."
   (declare (type fixnum base)
            (type (unsigned-byte 64) nl dl))
   (loop with all of-type (unsigned-byte 64) = (logior nl dl)
@@ -146,8 +148,8 @@ delimiters of a line are passed over once no field is left to write."
                   (setf events (logand events nl))))))))
 
 (defun walk-region (plan out sap n nl-bits dl-bits)
-  "Cut the lines in the N bytes at SAP, which end with a line delimiter, from
-the masks NL-BITS and DL-BITS that FILL-MASKS made for them."
+  "Cut the N bytes at SAP, which end with a line delimiter, using the masks
+NL-BITS and DL-BITS that FILL-MASKS made for them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)

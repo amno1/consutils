@@ -25,7 +25,7 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (cut-config (:copier nil))
-  "What the command line asks for."
+  "What the command line asked for."
   (files nil :type list)
   (mode nil :type (member nil :bytes :fields))
   (list nil :type (or null cstring))
@@ -112,7 +112,7 @@ Each range is one of:
                       stream))
 
 (defun %set-list (config mode text)
-  "Make TEXT the LIST of CONFIG, for MODE."
+  "Set the LIST of CONFIG to TEXT, and its MODE. A second list is an error."
   (declare (type cstring text))
   (when (cut-config-mode config)
     (program-usage-failure "only one list may be specified"))
@@ -120,7 +120,8 @@ Each range is one of:
         (cut-config-list config) text))
 
 (defun %set-delimiter (config text)
-  "Make TEXT, one byte, the input delimiter of CONFIG.  An empty one is NUL."
+  "Set the input delimiter of CONFIG to TEXT, which must be one byte. An empty
+TEXT means NUL."
   (declare (type cstring text))
   (when (> (length text) 1)
     (program-usage-failure "the delimiter must be a single character"))
@@ -128,8 +129,9 @@ Each range is one of:
         (if (zerop (length text)) 0 (char-code (char text 0)))))
 
 (defun %whitespace-mode (value)
-  "What the argument VALUE of -w asks for: :TRIMMED if it is 'trimmed' or an
-abbreviation of it, :UNTRIMMED if there is none.  Exit on any other."
+  "The mode that the argument VALUE of -w stands for: :TRIMMED for 'trimmed' or
+an abbreviation of it, and :UNTRIMMED if there is no argument. Any other VALUE
+is a usage error."
   (if (null value)
       :untrimmed
       (multiple-value-bind (mode problem)
@@ -141,7 +143,7 @@ abbreviation of it, :UNTRIMMED if there is none.  Exit on any other."
             mode))))
 
 (defun %apply-option (config key value)
-  "Set what the option KEY, with the argument VALUE, asks for in CONFIG."
+  "Apply the option KEY to CONFIG, with its argument VALUE if it has one."
   (case key
     (#\b (%set-list config :bytes value))
     (#\c (%set-list config :bytes value))
@@ -156,8 +158,8 @@ abbreviation of it, :UNTRIMMED if there is none.  Exit on any other."
     (:complement (setf (cut-config-complement config) t))))
 
 (defun %imply-whitespace (config)
-  "Make what -F implies the setting of CONFIG: blanks as delimiter, unless
-there is a delimiter, and a space for the output delimiter."
+  "Apply what -F implies to CONFIG: split fields at blanks unless -d or -w was
+given, and use a space as output delimiter unless -O was given."
   (when (cut-config-big-f config)
     (unless (or (cut-config-delim config) (cut-config-whitespace config))
       (setf (cut-config-whitespace config) :untrimmed))
@@ -165,7 +167,7 @@ there is a delimiter, and a space for the output delimiter."
       (setf (cut-config-out-delim config) " "))))
 
 (defun %check-config (config)
-  "Exit with a usage error if CONFIG is not a valid combination."
+  "Exit with a usage error if the options in CONFIG do not go together."
   (let ((mode (cut-config-mode config)))
     (cond
       ((and (cut-config-delim config) (cut-config-whitespace config))
@@ -182,9 +184,8 @@ there is a delimiter, and a space for the output delimiter."
                                ~aonly when operating on fields" #\Tab)))))
 
 (defun parse-cli-args (args)
-  "Parse ARGS, the command line without the program name, into
-(VALUES CONFIG ACTION) where ACTION is :HELP, :VERSION, or NIL.  Exits on a
-usage error."
+  "Parse ARGS, the command line without the program name. Returns CONFIG and
+ACTION, which is :HELP, :VERSION or NIL. A usage error exits."
   (declare (type list args))
   (let ((config (make-cut-config)))
     (setf (cut-config-files config)

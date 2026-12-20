@@ -49,11 +49,11 @@
 
 (declaim (inline find-last-byte))
 (defun find-last-byte (sap start end byte)
-  "The offset of the last BYTE in SAP[START..END), or -1."
+  "The offset of the last BYTE in SAP[START..END), or -1 if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
            (type (unsigned-byte 8) byte))
-  ;; The SAP that memrchr returns is boxed.
+  ;; memrchr returns a SAP, which gets boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (>= start end)
       -1
@@ -64,11 +64,11 @@
 
 (declaim (inline find-byte))
 (defun find-byte (sap start end byte)
-  "The offset of the first BYTE in SAP[START..END), or -1."
+  "The offset of the first BYTE in SAP[START..END), or -1 if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
            (type (unsigned-byte 8) byte))
-  ;; The SAP that memchr returns is boxed.
+  ;; memchr returns a SAP, which gets boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (>= start end)
       -1
@@ -80,20 +80,20 @@
 ;;; The output buffer
 
 (defconstant +output-size+ (* 128 1024)
-  "The bytes that are collected before a write.")
+  "How many bytes the output buffer holds before it is written.")
 
 (defstruct (outbuf (:copier nil)
                    (:constructor make-outbuf (fd)))
-  "Bytes on their way to the descriptor FD.  The first FILL bytes at SAP are
-waiting.  ERROR is the errno of the first write that failed, after which
-nothing is written."
+  "Bytes that wait to be written to the descriptor FD. SAP points at the buffer,
+and the first FILL bytes are waiting. ERROR is the errno of the first write that
+failed. After that nothing more is written."
   (fd 1 :type fixnum)
   (sap (alloc-pages +output-size+) :type sb-sys:system-area-pointer)
   (fill 0 :type fixnum)
   (error nil :type (or null fixnum)))
 
 (defun outbuf-flush (out)
-  "Write what OUT holds.  Return the errno of a failed write, or NIL."
+  "Write what OUT holds. Returns the errno if a write failed, or NIL."
   (declare (type outbuf out))
   (when (and (plusp (outbuf-fill out)) (null (outbuf-error out)))
     (setf (outbuf-error out)
@@ -118,7 +118,7 @@ nothing is written."
            (type fixnum start end))
   (let ((n (- end start)))
     (declare (type fixnum n))
-    ;; The pointer is boxed to be passed to the write that is not inline.
+    ;; The pointer gets boxed, because full-write is not inline.
     (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
     (when (> n (- +output-size+ (outbuf-fill out)))
       (outbuf-flush out))
@@ -133,7 +133,7 @@ nothing is written."
        (incf (outbuf-fill out) n)))))
 
 (defun outbuf-put-octets (out octets)
-  "Add the bytes OCTETS to OUT."
+  "Add the bytes in the vector OCTETS to OUT."
   (declare (type outbuf out)
            (type (simple-array (unsigned-byte 8) (*)) octets))
   (loop for byte across octets

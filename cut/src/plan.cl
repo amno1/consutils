@@ -25,17 +25,16 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defstruct (cut-plan (:copier nil))
-  "What to cut.  RANGES is a vector of LO, HI, LO, HI, and so on, sorted and
-from 1, of the bytes, or with FIELDS-P of the fields, that are written.  DELIM
-ends a field in the input, and OUT-DELIM, bytes or NIL, is written between
-ranges of bytes or between fields, and a plan for fields has one.  With
-SUPPRESS a line without DELIM is not written.  LINE-DELIM ends a line.  If
-WHITESPACE is :UNTRIMMED or :TRIMMED, a run of blanks ends a field instead of
-DELIM, and :TRIMMED ignores the blanks at both ends of a line.  With SCANNER
-the fields of whole blocks are found from bit masks, which is for a plan for
-fields with a DELIM that is not LINE-DELIM, and no WHITESPACE.  With MERGE,
-OUT-DELIM is DELIM, so that fields that follow each other are written as one
-span."
+  "What to cut. RANGES holds the LO and HI of each range one after the other,
+sorted and counting from 1. They are bytes, or fields if FIELDS-P. DELIM is the
+byte that ends a field in the input. OUT-DELIM, bytes or NIL, goes between
+ranges of bytes and between fields, and a plan for fields needs one. With
+SUPPRESS a line without DELIM is not written. LINE-DELIM ends a line. WHITESPACE
+:UNTRIMMED or :TRIMMED means a run of blanks ends a field instead of DELIM, and
+:TRIMMED also ignores the blanks at both ends of a line. SCANNER means the
+fields are found from bit masks, which only works for fields, with a DELIM that
+is not LINE-DELIM, and no WHITESPACE. MERGE means OUT-DELIM is DELIM, so
+selected fields that follow each other are written as one span."
   (ranges (make-array 0 :element-type 'fixnum)
    :type (simple-array fixnum (*)))
   (fields-p nil :type boolean)
@@ -50,7 +49,8 @@ span."
 ;;; Bytes
 
 (defun %put-selected-bytes (plan out sap start end)
-  "Write the selected bytes of the line SAP[START..END)."
+  "Write the selected bytes of the line SAP[START..END), with OUT-DELIM between
+the ranges."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
@@ -84,8 +84,8 @@ span."
 
 (declaim (inline %skip-blanks))
 (defun %skip-blanks (sap start end)
-  "The offset of the first byte of SAP[START..END) that is not a space or a
-tab, or END."
+  "The offset of the first byte in SAP[START..END) that is not a space or tab,
+or END if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (loop for i of-type fixnum from start below end
@@ -96,8 +96,8 @@ tab, or END."
 
 (declaim (inline %trim-line))
 (defun %trim-line (sap start end)
-  "The start and the end of the line SAP[START..END) without the blanks at
-both of its ends."
+  "The start and the end of the line SAP[START..END) with the blanks at both
+ends cut off."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (let ((first (%skip-blanks sap start end)))
@@ -110,7 +110,8 @@ both of its ends."
 
 (declaim (inline %next-delimiter))
 (defun %next-delimiter (plan sap start end)
-  "The offset of the next delimiter of PLAN in SAP[START..END), or -1."
+  "The offset of the next field delimiter in SAP[START..END), or -1. For a plan
+with WHITESPACE that is the next blank."
   (declare (type cut-plan plan)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
@@ -120,8 +121,8 @@ both of its ends."
 
 (declaim (inline %after-delimiter))
 (defun %after-delimiter (plan sap delimiter end)
-  "Where the next field begins, given the DELIMITER found at that offset.  A
-run of blanks is one delimiter."
+  "Where the next field starts when a delimiter is at DELIMITER. A run of blanks
+counts as one delimiter."
   (declare (type cut-plan plan)
            (type sb-sys:system-area-pointer sap)
            (type fixnum delimiter end))
@@ -133,8 +134,9 @@ run of blanks is one delimiter."
 
 (declaim (inline %field-selected-p))
 (defun %field-selected-p (ranges index range)
-  "Whether field INDEX is in RANGES, with RANGE the position in the vector
-where the search starts.  Return that and the position to go on from."
+  "True if field INDEX is selected by RANGES. RANGE is the place in the vector
+to start looking from. Returns that, and the place to start from for the next
+field."
   (declare (type (simple-array fixnum (*)) ranges)
            (type fixnum index range))
   (loop while (and (< range (length ranges))
@@ -145,8 +147,8 @@ where the search starts.  Return that and the position to go on from."
                                 range))))
 
 (defun %put-selected-fields (plan out sap start end)
-  "Write the selected fields of the line SAP[START..END), which has a
-delimiter, with the output delimiter between them."
+  "Write the selected fields of the line SAP[START..END), which has a delimiter,
+with the output delimiter between them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
@@ -172,8 +174,9 @@ delimiter, with the output delimiter between them."
         do (setf field-start (%after-delimiter plan sap next end))))
 
 (defun %put-line (plan out sap start end)
-  "Write the selected parts of the line SAP[START..END), and its end.  Write
-nothing for a line without a delimiter if the plan suppresses those."
+  "Write the selected parts of the line SAP[START..END), then the line
+delimiter. A line without a field delimiter is written whole, or not at all if
+the plan suppresses those."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)

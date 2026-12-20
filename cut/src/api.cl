@@ -27,14 +27,15 @@
 ;;; Inputs
 
 (defconstant +input-size+ (* 256 1024)
-  "The first size of the buffer that an input is read into.")
+  "How many bytes the first buffer for an input holds.")
 
 (defstruct (reader (:copier nil)
                    (:constructor make-reader (fd)))
-  "An input FD and the buffer it is read into: the bytes at SAP up to FILL are
-read, and those from START on are not cut yet.  Those before PROBE are known
-to hold no line delimiter after START.  The masks of a block are in NL-BITS and
-DL-BITS."
+  "An input descriptor FD with the buffer it is read into. SAP points at the
+buffer, which holds SIZE bytes. The first FILL bytes are data that was read, and
+those from START on are not cut yet. PROBE is the offset up to which we know
+there is no line delimiter after START. NL-BITS and DL-BITS hold the masks of
+the block that is being cut."
   (fd 0 :type fixnum)
   (size +input-size+ :type fixnum)
   (sap (alloc-pages +input-size+) :type sb-sys:system-area-pointer)
@@ -47,8 +48,8 @@ DL-BITS."
    :type (simple-array (unsigned-byte 64) (*))))
 
 (defun %cut-plain-lines (plan out reader)
-  "Cut the lines in READER that are complete, and move START past them, a
-line at a time."
+  "Cut every complete line in READER one line at a time, and move START past
+them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
@@ -63,7 +64,7 @@ line at a time."
         finally (setf (reader-start reader) start)))
 
 (defun %ensure-masks (reader n)
-  "Make room in READER for the masks of N bytes."
+  "Make NL-BITS and DL-BITS of READER big enough for the masks of N bytes."
   (declare (type reader reader)
            (type fixnum n))
   (let ((words (ceiling n 64)))
@@ -74,12 +75,12 @@ line at a time."
             (make-array words :element-type '(unsigned-byte 64))))))
 
 (defun %cut-scanned-lines (plan out reader)
-  "Cut the lines in READER that are complete, and move START past them, from
-the masks of where the delimiters are."
+  "Cut every complete line in READER and move START past them. The delimiters
+are found from bit masks, a whole block at a time."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  ;; The pointer to the block is boxed to be passed to the kernels.
+  ;; The pointer gets boxed when it is passed to a function that is not inline.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((sap (reader-sap reader))
          (start (reader-start reader))
@@ -103,7 +104,8 @@ the masks of where the delimiters are."
                (reader-probe reader) (reader-fill reader)))))))
 
 (defun %cut-complete-lines (plan out reader)
-  "Cut the lines in READER that are complete, and move START past them."
+  "Cut every complete line in READER and move START past them. This uses the bit
+masks if PLAN has a scanner, and goes line by line if not."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
@@ -113,12 +115,12 @@ the masks of where the delimiters are."
 
 (declaim (inline eq-sap))
 (defun eq-sap (a b)
-  "True if the pointers A and B are the same."
+  "True if A and B point to the same address."
   (= (sb-sys:sap-int a) (sb-sys:sap-int b)))
 
 (defun %make-room (reader)
-  "Make room to read more into READER: move the line that is not complete to
-the start of the buffer, or if that fills the buffer, into a larger one."
+  "Make room in READER for a read. The last line, which is not complete, moves
+to the start of the buffer, or into a bigger buffer if it fills the whole one."
   (declare (type reader reader))
   (let* ((kept (- (reader-fill reader) (reader-start reader)))
          (size (if (= kept (reader-size reader))
@@ -138,8 +140,8 @@ the start of the buffer, or if that fills the buffer, into a larger one."
           (reader-probe reader) kept)))
 
 (defun %read-more (reader)
-  "Read into READER.  Return the bytes read, 0 at the end, or the negative of
-the errno of a failed read."
+  "Read more into READER. Returns the number of bytes read, 0 at the end of the
+input, or minus the errno if the read failed."
   (declare (type reader reader))
   (loop
     for n of-type fixnum
@@ -154,8 +156,8 @@ the errno of a failed read."
            (return (- (errno)))))))
 
 (defun cut-fd (plan fd out)
-  "Cut the lines of the descriptor FD, as PLAN says, to OUT.  Return NIL at the
-end of the input, or the errno of a failed read."
+  "Cut the lines of the descriptor FD to OUT, as PLAN says. Returns NIL when the
+whole input was read, or the errno of a read that failed."
   (declare (type cut-plan plan)
            (type fixnum fd)
            (type outbuf out))

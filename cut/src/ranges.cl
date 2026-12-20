@@ -26,24 +26,25 @@
 
 (define-condition list-error (error)
   ((text :initarg :text :reader list-error-text))
-  (:documentation "A LIST that is not valid.  TEXT is the diagnostic.")
+  (:documentation "A LIST that is not valid.  TEXT is the message.")
   (:report (lambda (condition stream)
              (write-string (list-error-text condition) stream))))
 
 (defconstant +open-end+ most-positive-fixnum
-  "The end of a range such as 3-, which goes to the end of the line.")
+  "The end of a range like 3-, which goes to the end of the line.")
 
 (defconstant +largest-position+ (- (expt 2 64) 2)
-  "The largest position that is accepted.  GNU cut keeps positions in 64 bits
-and takes the largest of those to mean the end of the line.")
+  "The largest position that is accepted. GNU cut keeps positions in 64 bits and
+takes the largest of those to mean the end of the line.")
 
 (defun list-failure (control &rest args)
-  "Signal a LIST-ERROR with the text that CONTROL and ARGS make."
+  "Signal a LIST-ERROR whose text is made from CONTROL and ARGS."
   (error 'list-error :text (apply #'format nil control args)))
 
 (defun %number-words (fields-p)
-  "The words that the diagnostics use for the positions: values for fields,
-and byte/character positions otherwise."
+  "The words that the messages use for positions, for fields or for bytes and
+characters. Returns four strings: for an invalid value, for 'numbered from 1',
+for a value that is too large, and for a bad range."
   (if fields-p
       (values "invalid field value" "fields are numbered from 1"
               "field number" "invalid field range")
@@ -52,16 +53,16 @@ and byte/character positions otherwise."
               "byte/character offset" "invalid byte or character range")))
 
 (defstruct (item (:copier nil))
-  "One item of a LIST that is being read: the numbers on each side of the dash,
-or -1 for one that is not given, and whether there is a dash."
+  "One item of a LIST while it is being read: the numbers on each side of the
+dash, or -1 where there is none, and whether there is a dash."
   (lo -1 :type fixnum)
   (hi -1 :type fixnum)
   (dash nil :type boolean))
 
 (defun %read-number (text start fields-p)
-  "The number in TEXT at START and the index where its digits end.  A number
-that does not fit in 64 bits is an error.  One that is too large to count is
-the open end."
+  "Read the number in TEXT that starts at START. Returns its value and the index
+after its digits. A number that does not fit in 64 bits is an error, and one
+that is too large to count is the open end."
   (declare (type cstring text)
            (type fixnum start))
   (loop with limit of-type (unsigned-byte 64) = (floor +largest-position+ 10)
@@ -83,14 +84,16 @@ the open end."
         finally (return (values (min value +open-end+) pos))))
 
 (defun %end-of-item-p (text pos)
-  "True if POS is the end of an item of TEXT: the end, a comma or a blank."
+  "True if POS is where an item of TEXT ends: at the end, or at a comma or a
+blank."
   (declare (type cstring text)
            (type fixnum pos))
   (or (>= pos (length text))
       (member (char text pos) '(#\, #\Space #\Tab #\Newline))))
 
 (defun %finish-item (item fields-p)
-  "The range of the finished ITEM as (LO . HI), or an error."
+  "The range of ITEM as (LO . HI) once it is read completely, or an error if it
+is not valid."
   (multiple-value-bind (invalid numbered) (%number-words fields-p)
     (declare (ignore invalid))
     (let ((lo (item-lo item))
@@ -107,7 +110,8 @@ the open end."
         (t (cons (if (< lo 0) 1 lo) (if (< hi 0) +open-end+ hi)))))))
 
 (defun %read-item (text start fields-p)
-  "The item of TEXT at START as (LO . HI), and where it ends."
+  "Read the item of TEXT that starts at START. Returns its range as (LO . HI)
+and the index where it ends."
   (declare (type cstring text)
            (type fixnum start))
   (multiple-value-bind (invalid numbered large range) (%number-words fields-p)
@@ -134,7 +138,7 @@ the open end."
           finally (return (values (%finish-item item fields-p) pos)))))
 
 (defun %insert-range (range ranges)
-  "The sorted list RANGES with the (LO . HI) RANGE put in its place."
+  "Put the (LO . HI) RANGE into the sorted list RANGES at its place."
   (declare (type cons range)
            (type list ranges))
   (if (or (null ranges)
@@ -143,9 +147,8 @@ the open end."
       (cons (first ranges) (%insert-range range (rest ranges)))))
 
 (defun %merge-ranges (ranges)
-  "The (LO . HI) RANGES sorted, with the ones that overlap made into one.  Ones
-that only touch stay apart, since cut writes the output delimiter between
-them."
+  "Sort the (LO . HI) RANGES and join the ones that overlap. Ranges that only
+touch stay apart, because cut writes the output delimiter between them."
   (declare (type list ranges))
   (loop with sorted = (let ((sorted '()))
                         (dolist (range ranges sorted)
@@ -162,7 +165,7 @@ them."
         finally (return (nreverse merged))))
 
 (defun %ranges-vector (ranges)
-  "The (LO . HI) RANGES as a vector of LO, HI, LO, HI, and so on."
+  "Make a vector of LO, HI, LO, HI and so on from the (LO . HI) RANGES."
   (declare (type list ranges))
   (let ((vector (make-array (* 2 (the fixnum (length ranges)))
                             :element-type 'fixnum)))
@@ -173,9 +176,9 @@ them."
     vector))
 
 (defun parse-range-list (text fields-p)
-  "The sorted ranges that the LIST TEXT of cut names, as a vector of LO, HI,
-LO, HI, and so on, from 1.  FIELDS-P says the positions are fields, for the
-words of the diagnostics.  Signal a LIST-ERROR if TEXT is not valid."
+  "Parse the LIST in TEXT, as given to -b, -c or -f. Returns the sorted ranges
+as a vector of LO, HI, LO, HI and so on, counting from 1. FIELDS-P picks the
+words that the error messages use. An invalid TEXT signals a LIST-ERROR."
   (declare (type cstring text))
   (loop with pos of-type fixnum = 0
         with ranges = '()
@@ -187,7 +190,8 @@ words of the diagnostics.  Signal a LIST-ERROR if TEXT is not valid."
         finally (return (%ranges-vector (%merge-ranges ranges)))))
 
 (defun complement-ranges (ranges)
-  "The positions that the RANGES vector leaves out, as a vector of ranges."
+  "The positions that the vector RANGES leaves out, as a vector of ranges in the
+same form."
   (declare (type (simple-array fixnum (*)) ranges))
   (loop with next of-type fixnum = 1
         with gaps = '()
