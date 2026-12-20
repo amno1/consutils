@@ -43,11 +43,12 @@ selected fields that follow each other are written as one span."
   (utf8 nil :type boolean)
   (delim 9 :type (unsigned-byte 8))
   (delim-bytes nil :type (or null (simple-array (unsigned-byte 8) (*))))
+  (delim-simd-p nil :type boolean)
   (out-delim nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (suppress nil :type boolean)
   (line-delim 10 :type (unsigned-byte 8))
   (whitespace nil :type (member nil :untrimmed :trimmed))
-  (scanner nil :type boolean)
+  (scanner nil :type (member nil t :avx2 :avx512))
   (merge nil :type boolean))
 
 (declaim (inline %blank-p %field-selected-p))
@@ -545,18 +546,30 @@ matching bytes inside valid multibyte sequences, or -1."
         finally (return -1)))
 
 (declaim (inline %find-delim-bytes))
-(defun %find-delim-bytes (sap start end literal)
-  "Offset of multibyte delimiter LITERAL in SAP[START..END), or -1."
+(defun %find-delim-bytes (sap start end literal simd-p)
+  "Offset of multibyte delimiter LITERAL in SAP[START..END), or -1. Uses
+cons-re's SIMD kernel only when SIMD-P is true (matching runtime CPU)."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
            (type (simple-array (unsigned-byte 8) (*)) literal))
   (let* ((dlen (length literal))
          (limit (the fixnum (+ (- end dlen) 1))))
     (declare (type fixnum dlen limit))
-    (if (<= limit start)
-        -1
-        (simd-find-literal-sap-forward sap start limit literal
-                                       0 (1- dlen) nil))))
+    (cond
+      ((<= limit start) -1)
+      (simd-p
+       (simd-find-literal-sap-forward sap start limit literal
+                                      0 (1- dlen) nil))
+      (t
+       (let ((b0 (aref literal 0)))
+         (declare (type (unsigned-byte 8) b0))
+         (loop for i of-type fixnum from start below limit
+               when (and (= (sb-sys:sap-ref-8 sap i) b0)
+                         (loop for k of-type fixnum from 1 below dlen
+                               always (= (sb-sys:sap-ref-8 sap (+ i k))
+                                         (aref literal k))))
+                 do (return i)
+               finally (return -1)))))))
 
 ;;; Blanks
 
@@ -614,7 +627,7 @@ or END if there is none."
            (%find-blank-utf8 sap start end)
            (%find-blank sap start end)))
       (dbytes
-       (%find-delim-bytes sap start end dbytes))
+       (%find-delim-bytes sap start end dbytes (cut-plan-delim-simd-p plan)))
       ((and (cut-plan-utf8 plan) (>= (cut-plan-delim plan) 128))
        (%find-raw-byte-utf8 sap start end (cut-plan-delim plan)))
       (t
