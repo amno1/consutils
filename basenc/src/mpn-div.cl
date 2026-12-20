@@ -97,6 +97,7 @@ normalized DP[DOFF..+N).  Returns error bound E = 0."
                            xp (+ xoff (* 2 n))))
        0))))
 
+;; todo: refactor
 (defun mpn-ni-invertappr (ip ioff dp doff n scratch soff)
   "Newton approximate reciprocal IP[IOFF..+N) of normalized DP[DOFF..+N).
 Returns E in {0, 1} such that D*(B^n + I) < B^(2n) <= D*(B^n + I + 1 + E)."
@@ -192,6 +193,7 @@ Returns E in {0, 1} such that D*(B^n + I) < B^(2n) <= D*(B^n + I + 1 + E)."
      (1+ (floor (1- qn) 2)))
     (t qn)))
 
+;; todo: refactor
 (defun mpn-preinv-mu-div-qr (qp qoff rp roff np noff nn dp doff dn
                              ip ioff in-init scratch soff
                              &optional dp-ntt ip-ntt)

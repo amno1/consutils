@@ -162,6 +162,7 @@
                      (avx512bw:u64.8-masked-or
                       (avx512bw:m64.8 ,mask-bits) ,b-odd ,a-even ,zero))))
 
+    ;; todo: refactor
     (defun %ntt-ensure-stage (cache stage)
       "Ensure stage STAGE (half = 2^STAGE) twiddle arrays exist in CACHE."
       ;; This runs once per stage.  The 64-bit limbs are boxed at the full
