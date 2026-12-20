@@ -13,15 +13,16 @@ With all that in use, there was no point to use CFFI either. Instead I use direc
 
 I had to use a small C `LD_PRELOAD` helper (`stdbuf/src/libstdbuf.c`) for
 `stdbuf` to get it to work, so this is Linux only too. That part shouldn't be
-hard to implement for win32 or MacOS, but I haven't done it yet.
+hard to implement for win32 or MacOS, but I haven't done it.
 
 Currently all of `shellutils` (44 commands across 43 directories, plus a
 programmatic `:shellutils` ASDF system) are provided alongside heavily optimized
-`basenc`, `cat` and `wc`. The rest is planned over time. `grep` and `sed`
-are not coreutils; they have repositories of their own next to this one. For each
-utility, GNU behavior is replicated as closely as possible; the known
-differences are listed in the `readme.md` of each utility. The CLI programs are
-meant to serve as drop-in replacements; anything else that differs is a bug.
+`basenc`, `cat` and `wc`. The rest is planned over time. `grep` and `sed` are
+not coreutils; they have repositories of their own, but they are also a staples
+of command line so they are also implemented. For each utility, GNU behavior is
+replicated as closely as possible; the known differences are listed in the
+`readme.md` of each utility. The CLI programs are meant to serve as drop-in
+replacements; anything else that differs is a bug.
 
 ## Motivation
 
@@ -31,16 +32,17 @@ same thing? Isn't SBCL slower and heavier with huge saved-core executables?
 Standalone SBCL executables do carry core image size and ~7 ms+ runtime startup
 overhead on tiny one-shot invocations, though on sustained I/O and
 SIMD/multithreaded workloads (`wc`, `cat`, `basenc`, `yes`) throughput matches
-or exceeds GNU coreutils. But, more importantly, the real goal is not merely to
-rewrite the binaries in another language. While the UNIX philosophy works great
-interactively, complex pipelines and shell scripts in loops pay process creation
-and teardown overhead (~1 ms per fork/exec, plus runtime startup and pipe
-serialization). Exposing coreutils directly as callable Lisp functions removes
-that overhead while giving us the benefits of interactive debugging, stepping,
-and IDE completion.
+or exceeds GNU coreutils. 
+
+The real goal is not merely to rewrite the binaries in another language. While
+the UNIX philosophy works great interactively, complex pipelines and shell
+scripts in loops pay process creation and teardown overhead (~1 ms per
+fork/exec, plus runtime startup and pipe serialization). Exposing coreutils
+directly as callable Lisp functions removes that overhead while giving us the
+benefits of interactive debugging, stepping, and IDE completion.
 
 I am fine with Bash, there was time in my life when I was writing lots of shell
-script. I am though not a huge fan of shell syntax (nor Perl, C++, etc) —
+scripts. I am though not a huge fan of shell syntax (nor Perl, C++, etc) —
 overuse of punctuation and quoting rules makes complex scripts hard to
 read. Python avoids some of that noise, yet tends to be slow and still ends up
 cluttered with unnecessary punctuation. Common Lisp is cleaner to my eye, and on
@@ -50,19 +52,16 @@ write scripts with the efficiency of an in-process library without giving up
 drop-in CLI compatibility. As a bonus, any script can also be compiled to
 machine code or even native executables, which is virtually impossible with
 plain shell scripts. In other words, I see Common Lisp on SBCL as a better shell
-for scripting purposes than Bash.
+for scripting purposes than Bash or Python.
 
 ## Quick Start
 
 ### Use from Lisp (`shellutils`)
 
-Load `shellutils.asd` to bring in the programmatic `:api` layers (without
-loading CLI option parsers):
+Load `shellutils.asd` to load it without loading CLI option parsers:
 
 ```lisp
-(require :asdf)
-(asdf:load-asd (truename "shellutils.asd"))
-(asdf:load-system "shellutils")
+(asdf:load-system :shellutils)
 
 (shellutils:basename "/usr/bin/sort")
 ;; => "sort"
@@ -73,8 +72,9 @@ loading CLI option parsers):
 
 ### Build Standalone or Bundled Executables
 
-Build a single BusyBox-style multicall binary (`consutils`, 49 applets) and
-optional applet symlinks (`bin/`):
+If you want to, you can build standalone executables, single BusyBox-style
+multicall binary (`consutils`, 49 applets) and optional applet symlinks
+(`bin/`):
 
 ```sh
 make bundle     # builds ./bin/consutils
@@ -96,22 +96,52 @@ with AVX-512 `sb-simd` support which currently is only supported by SBCL-512
 fork, falling back to AVX2 / scalar SWAR kernels if hardware does not support
 AVX-512 or you use stock SBCL.
 
-## Use as a library
+## Note about using consutils as Lisp functions
 
-### Performance
+You can load consutils via shellutils system, and use them in programs and from
+repl as any ordinary Lisp function, because that is what they are. Note that not
+all makes sense to be used that way. Some of them, like basename or dirname are
+pure functions implemented as programs. Others make sense to use only on other
+programs. `Nohup` for example. I haven't implemented any guards agains improper
+usage, so if you try to use said `nohup` as a function on other function, or say
+`yes` from repl, it might have unnexpected results :). You can use both from
+repl, just be sure how you use them. For example don't flood with `yes` because
+it will make your repl unusable and don't invoke `nohup` on an a consutils
+program run as a function because you will act on your Lisp image which
+certainly isn't what you want. But you can call nohup from repl on another
+process, that should work.
+
+## Docs
+
+Typically read man pages or GNU manual. However, for using as Lisp functions, I
+have tried to make the interface unifrom. There are two forms: `program` and
+`program-string`. The difference is that the latter takes a string as its input
+and returns string as its output, whereas the first one prints its result to a
+stream, by default *standard-output*.
+
+For both variants of the function, the command line long options are turned into
+keyword arguments. If you need to know which arguments a say `sed`or `grep` take, 
+look at the manual page or the GNU manual for the program in question, and simply
+replace '--' with ':'. In case that an argument does not take a value, for example
+`--help` or `--version`, provide 't'. Example:
+
+CL-USER> (sed :version t)
+
+## Performance
 
 In general performance is OK, in some places even better than GNU coreutils,
-notably wc, cat and basenc if you have simd, both AVX2 and AVX-512 are
-currently faster than GNU implementations. Wordcount does less than wc though
-(no Unicode white-spaces), but cat and basenc implement 100% of GNU parity. If
-you use these as functions from your repl or programmatically in the code, I
-believe this is the fastest wc, base32/64 and cat in the world currently
-(until someone LLMs is it in Rust or C++).
+notably wc, cat and basenc if you have simd. Both AVX2 and AVX-512 are currently
+faster than GNU implementations. Wordcount lacks one option, -L, but all the
+rest should now be implemented. Implmented utils should implement 100% of GNU
+parity. It is definitely possible that some flag somewhere is missed. Report a
+bug. If you use these as functions from your repl or programmatically in the
+code, I believe this is the fastest wc, base32/64 and cat in the world currently
+(until someone LLMs it in Rust or C++ :)).
 
 When it comes to standalone utilities, SBCL startup time is ~7 ms on my machine
-where C utilities need only ~0.2 ~1 ms depending on which. Unless there is
+where C utilities need only ~0.2 ~1 ms depending on which one. Unless there is
 enough work to compensate for startup time, GNU coreutils are faster as
-standalone one-shot processes and should be preferred. However, the purpose is
+standalone one-shot processes and should be preferred. Ho,wever, the purpose is
 to load and only those systems you need, or entire shellutils if you want, as a
 library and write your scripts as Common Lisp scripts instead of shell scripts
 if you can.
