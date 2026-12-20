@@ -197,7 +197,146 @@ line number, or NIL when the job was aborted."
     (line-counter-set (fmt-counter fmt) base)
     base))
 
-;; todo: refactor
+(defstruct (spill (:copier nil))
+  "What a worker holds back while it waits for its turn to write: whether it
+has the turn, and the formatted segments (newest first) with their total size."
+  (have-turn nil :type boolean)
+  (segments nil :type list)
+  (bytes 0 :type fixnum))
+
+(defun %reset-for-pending-cr (job fmt spill chunk-base)
+  "An earlier chunk ended at EOF with a trailing CR and the file grew again
+before this one was read.  Throw away what SPILL holds and the output of FMT,
+and set FMT up to format from the start with the carried CR, so that CR+LF
+comes out as ^M$.  CHUNK-BASE is the line number the chunk starts at."
+  (declare (type pjob job)
+           (type fmt fmt)
+           (type spill spill)
+           (type fixnum chunk-base))
+  (setf (pjob-last-cr job) nil
+        (spill-segments spill) nil
+        (spill-bytes spill) 0
+        (fmt-newlines fmt)
+        (if (fmt-need-newlines-p fmt) (pjob-last-newlines job) -1)
+        (fmt-pending-cr fmt) t
+        (fmt-out-len fmt) 0)
+  (when (fmt-number fmt)
+    (line-counter-set (fmt-counter fmt) chunk-base)))
+
+(defun %acquire-turn (job fmt spill k chunk-base)
+  "Wait until chunk K may write, unless SPILL says it already may.  Returns
+NIL when the job was aborted, :REFORMAT when the chunk has to be formatted again
+from its start (see %RESET-FOR-PENDING-CR), and T otherwise."
+  (declare (type pjob job)
+           (type fmt fmt)
+           (type spill spill)
+           (type fixnum k chunk-base))
+  (unless (spill-have-turn spill)
+    (unless (pjob-wait-until job (pjob-turn-queue job)
+                             (= (pjob-turn job) k))
+      (return-from %acquire-turn nil))
+    (setf (spill-have-turn spill) t)
+    (when (and (> k 0) (pjob-last-cr job))
+      (%reset-for-pending-cr job fmt spill chunk-base)
+      (return-from %acquire-turn :reformat)))
+  t)
+
+(defun %flush-spill (job spill)
+  "Write the segments SPILL holds, oldest first.  Returns false when the job
+was aborted by a failed write."
+  (declare (type pjob job)
+           (type spill spill))
+  ;; The vector is passed on to the write as a raw pointer.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (dolist (seg (nreverse (spill-segments spill)))
+    (declare (type (simple-array (unsigned-byte 8) (*)) seg))
+    (let ((err (sb-sys:with-pinned-objects (seg)
+                 (full-write (pjob-out-fd job)
+                             (sb-sys:vector-sap seg)
+                             (length seg)))))
+      (when err
+        (pjob-fail job :write err)
+        (return-from %flush-spill nil))))
+  (setf (spill-segments spill) nil
+        (spill-bytes spill) 0)
+  t)
+
+(declaim (inline %spill-room-p))
+(defun %spill-room-p (spill out-len more-p)
+  "True when OUT-LEN more bytes may be held back in SPILL: when the worker does
+not have the turn yet, MORE-P says there is more input, and the limit holds."
+  (declare (type spill spill)
+           (type fixnum out-len))
+  (and more-p
+       (not (spill-have-turn spill))
+       (<= (+ (spill-bytes spill) out-len) +worker-spill-limit+)))
+
+(defun %spill-output (fmt spill out-len)
+  "Move the OUT-LEN bytes FMT has formatted into a new segment of SPILL."
+  (declare (type fmt fmt)
+           (type spill spill)
+           (type fixnum out-len))
+  (let ((seg (make-array out-len :element-type '(unsigned-byte 8))))
+    (sb-kernel:copy-ub8-from-system-area (fmt-out fmt) 0 seg 0 out-len)
+    (push seg (spill-segments spill))
+    (incf (spill-bytes spill) out-len)
+    (setf (fmt-out-len fmt) 0)))
+
+(defun %write-output (job fmt spill k chunk-base)
+  "Wait for the turn of chunk K, and write what SPILL holds and then what FMT
+has formatted.  Returns NIL when the job was aborted, :REFORMAT when the chunk
+has to be formatted again, and T otherwise."
+  (declare (type pjob job)
+           (type fmt fmt)
+           (type spill spill)
+           (type fixnum k chunk-base))
+  (let ((status (%acquire-turn job fmt spill k chunk-base)))
+    (cond
+      ((not (eq status t)) status)
+      ((not (%flush-spill job spill)) nil)
+      (t
+       (let ((err (fmt-flush fmt (pjob-out-fd job))))
+         (cond
+           (err
+            (pjob-fail job :write err)
+            nil)
+           (t t)))))))
+
+(defun %reformat-and-write (job fmt in len lookahead)
+  "Format the chunk again from its start, and write each block as it is done.
+Returns false when the job was aborted."
+  (declare (type pjob job)
+           (type fmt fmt)
+           (type sb-sys:system-area-pointer in)
+           (type fixnum len lookahead))
+  ;; Chunks are processed through raw pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with pos of-type fixnum = 0
+        while (< pos len)
+        do (setf pos (format-block fmt in pos len lookahead))
+           (let ((err (fmt-flush fmt (pjob-out-fd job))))
+             (when err
+               (pjob-fail job :write err)
+               (return nil)))
+        finally (return t)))
+
+(defun %write-held-back (job fmt in len lookahead k chunk-base spill)
+  "Write what SPILL still holds when the whole chunk has been formatted.
+Returns false when the job was aborted."
+  (declare (type pjob job)
+           (type fmt fmt)
+           (type sb-sys:system-area-pointer in)
+           (type fixnum len lookahead k chunk-base)
+           (type spill spill))
+  ;; Chunks are processed through raw pointers.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((status (%acquire-turn job fmt spill k chunk-base)))
+    (cond
+      ((null status) nil)
+      ((eq status :reformat)
+       (%reformat-and-write job fmt in len lookahead))
+      (t (%flush-spill job spill)))))
+
 (defun %format-and-write (job fmt in len lookahead k chunk-base)
   "Pass 2: format chunk K and write it when it is its turn.
 
@@ -210,93 +349,27 @@ was aborted."
            (type fixnum len lookahead k chunk-base))
   ;; Chunks are processed through raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((have-turn nil)
-        (pos 0)
-        (spill-rev nil)
-        (spill-bytes 0))
-    (declare (type fixnum pos spill-bytes))
-    (labels
-        ((reset-for-pending-cr ()
-           ;; An earlier chunk ended at EOF with a trailing CR and the file
-           ;; grew again before K read.  Discard stale output and reformat
-           ;; from position 0 with the carried CR state so CR+LF -> ^M$.
-           (setf (pjob-last-cr job) nil
-                 spill-rev nil
-                 spill-bytes 0
-                 pos 0
-                 (fmt-newlines fmt)
-                 (if (fmt-need-newlines-p fmt) (pjob-last-newlines job) -1)
-                 (fmt-pending-cr fmt) t
-                 (fmt-out-len fmt) 0)
-           (when (fmt-number fmt)
-             (line-counter-set (fmt-counter fmt) chunk-base)))
-         (acquire-turn ()
-           (unless have-turn
-             (unless (pjob-wait-until job (pjob-turn-queue job)
-                                      (= (pjob-turn job) k))
-               (return-from acquire-turn nil))
-             (setf have-turn t)
-             (when (and (> k 0) (pjob-last-cr job))
-               (reset-for-pending-cr)
-               (return-from acquire-turn :reformat)))
-           t)
-         (flush-spill ()
-           (dolist (seg (nreverse spill-rev))
-             (declare (type (simple-array (unsigned-byte 8) (*)) seg))
-             (let ((err (sb-sys:with-pinned-objects (seg)
-                          (full-write (pjob-out-fd job)
-                                      (sb-sys:vector-sap seg)
-                                      (length seg)))))
-               (when err
-                 (pjob-fail job :write err)
-                 (return-from flush-spill nil))))
-           (setf spill-rev nil
-                 spill-bytes 0)
-           t))
-      (loop while (< pos len)
-            do (when (pjob-aborted job)
-                 (return-from %format-and-write nil))
-               (setf pos (format-block fmt in pos len lookahead))
-               (let ((out-len (fmt-out-len fmt)))
-                 (declare (type fixnum out-len))
-                 (when (> out-len 0)
-                   (cond
-                     ((and (< pos len)
-                           (not have-turn)
-                           (<= (+ spill-bytes out-len) +worker-spill-limit+))
-                      (let ((seg (make-array out-len
-                                             :element-type '(unsigned-byte 8))))
-                        (sb-kernel:copy-ub8-from-system-area
-                         (fmt-out fmt) 0 seg 0 out-len)
-                        (push seg spill-rev)
-                        (incf spill-bytes out-len)
-                        (setf (fmt-out-len fmt) 0)))
-                     (t
-                      (let ((status (acquire-turn)))
-                        (unless status
+  (let ((spill (make-spill))
+        (pos 0))
+    (declare (dynamic-extent spill)
+             (type fixnum pos))
+    (loop while (< pos len)
+          do (when (pjob-aborted job)
+               (return-from %format-and-write nil))
+             (setf pos (format-block fmt in pos len lookahead))
+             (let ((out-len (fmt-out-len fmt)))
+               (declare (type fixnum out-len))
+               (when (> out-len 0)
+                 (if (%spill-room-p spill out-len (< pos len))
+                     (%spill-output fmt spill out-len)
+                     (let ((status (%write-output job fmt spill k chunk-base)))
+                       (cond
+                         ((null status)
                           (return-from %format-and-write nil))
-                        (unless (eq status :reformat)
-                          (unless (flush-spill)
-                            (return-from %format-and-write nil))
-                          (let ((err (fmt-flush fmt (pjob-out-fd job))))
-                            (when err
-                              (pjob-fail job :write err)
-                              (return-from %format-and-write nil))))))))))
-      (when spill-rev
-        (let ((status (acquire-turn)))
-          (unless status
-            (return-from %format-and-write nil))
-          (if (eq status :reformat)
-              ;; Re-enter loop from pos = 0 with have-turn = t.
-              (loop while (< pos len)
-                    do (setf pos (format-block fmt in pos len lookahead))
-                       (let ((err (fmt-flush fmt (pjob-out-fd job))))
-                         (when err
-                           (pjob-fail job :write err)
-                           (return-from %format-and-write nil))))
-              (unless (flush-spill)
-                (return-from %format-and-write nil)))))
-      t)))
+                         ((eq status :reformat)
+                          (setf pos 0))))))))
+    (or (null (spill-segments spill))
+        (%write-held-back job fmt in len lookahead k chunk-base spill))))
 
 (defun %pass-turn (job fmt k len)
   "Let the chunk after K write; return false when the job was aborted."
