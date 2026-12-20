@@ -87,14 +87,15 @@
 ;;; The output buffer
 
 (defconstant +output-size+ (* 128 1024)
-  "How many bytes the output buffer holds before it is written.")
+  "How many bytes the output buffer holds at first, before it is written.")
 
 (defstruct (outbuf (:copier nil)
                    (:constructor make-outbuf (fd)))
   "Bytes that wait to be written to the descriptor FD. SAP points at the buffer,
-and the first FILL bytes are waiting. ERROR is the errno of the first write that
-failed. After that nothing more is written."
+which holds SIZE bytes, and the first FILL bytes are waiting. ERROR is the errno
+of the first write that failed. After that nothing more is written."
   (fd 1 :type fixnum)
+  (size +output-size+ :type fixnum)
   (sap (alloc-pages +output-size+) :type sb-sys:system-area-pointer)
   (fill 0 :type fixnum)
   (error nil :type (or null fixnum)))
@@ -108,26 +109,37 @@ failed. After that nothing more is written."
   (setf (outbuf-fill out) 0)
   (outbuf-error out))
 
+(defun outbuf-reserve (out n)
+  "Make room in OUT for N more bytes: write what it holds, and make the buffer
+bigger if N is more than it can hold."
+  (declare (type outbuf out)
+           (type fixnum n))
+  (outbuf-flush out)
+  (when (> n (outbuf-size out))
+    (let ((size (* 4096 (ceiling n 4096))))
+      (declare (type fixnum size))
+      (%free (outbuf-sap out))
+      (setf (outbuf-sap out) (alloc-pages size)
+            (outbuf-size out) size)))
+  nil)
+
 (declaim (inline outbuf-put-byte))
 (defun outbuf-put-byte (out byte)
   "Add BYTE to OUT."
   (declare (type outbuf out)
            (type (unsigned-byte 8) byte))
-  (when (= (outbuf-fill out) +output-size+)
+  (when (= (outbuf-fill out) (outbuf-size out))
     (outbuf-flush out))
   (setf (sb-sys:sap-ref-8 (outbuf-sap out) (outbuf-fill out)) byte)
   (incf (outbuf-fill out)))
 
-(declaim (inline %copy-bytes))
-(defun %copy-bytes (from from-offset to to-offset n)
-  "Copy N bytes from FROM at FROM-OFFSET to TO at TO-OFFSET.  Spans of under 16
-bytes, which are most of them, are copied with one or two loads and stores, and
-longer ones with memcpy."
+(declaim (inline %copy-small))
+(defun %copy-small (from from-offset to to-offset n)
+  "Copy N bytes, under 16 of them, from FROM at FROM-OFFSET to TO at TO-OFFSET
+with one or two loads and stores."
   (declare (type sb-sys:system-area-pointer from to)
            (type fixnum from-offset to-offset n))
   (cond
-    ((>= n 16)
-     (%memcpy (sb-sys:sap+ to to-offset) (sb-sys:sap+ from from-offset) n))
     ((>= n 8)
      (let ((head (sb-sys:sap-ref-64 from from-offset))
            (tail (sb-sys:sap-ref-64 from (+ from-offset (- n 8)))))
@@ -144,26 +156,30 @@ longer ones with memcpy."
                     (sb-sys:sap-ref-8 from (+ from-offset i))))))
   nil)
 
+(declaim (inline %copy-bytes))
+(defun %copy-bytes (from from-offset to to-offset n)
+  "Copy N bytes from FROM at FROM-OFFSET to TO at TO-OFFSET.  Spans of under 16
+bytes, which are most of them, are copied with one or two loads and stores, and
+longer ones with memcpy."
+  (declare (type sb-sys:system-area-pointer from to)
+           (type fixnum from-offset to-offset n))
+  (if (>= n 16)
+      (%memcpy (sb-sys:sap+ to to-offset) (sb-sys:sap+ from from-offset) n)
+      (%copy-small from from-offset to to-offset n))
+  nil)
+
 (defun %put-span-slow (out sap start end)
   "Add the bytes SAP[START..END) to OUT when they do not fit in what is left of
-its buffer: write the buffer first, and the bytes straight from SAP if they
-are more than the buffer holds."
+its buffer: write the buffer first, and make it bigger if they are more than it
+holds."
   (declare (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (let ((n (- end start)))
     (declare (type fixnum n))
-    ;; The pointer gets boxed, because full-write is not inline.
-    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-    (outbuf-flush out)
-    (cond
-      ((> n +output-size+)
-       (unless (outbuf-error out)
-         (setf (outbuf-error out)
-               (full-write (outbuf-fd out) (sb-sys:sap+ sap start) n))))
-      (t
-       (%copy-bytes sap start (outbuf-sap out) 0 n)
-       (setf (outbuf-fill out) n)))))
+    (outbuf-reserve out n)
+    (%copy-bytes sap start (outbuf-sap out) 0 n)
+    (setf (outbuf-fill out) n)))
 
 (declaim (inline outbuf-put-span))
 (defun outbuf-put-span (out sap start end)
@@ -174,10 +190,25 @@ are more than the buffer holds."
   (let ((n (- end start)))
     (declare (type fixnum n))
     (cond
-      ((<= n (- +output-size+ (outbuf-fill out)))
+      ((<= n (- (outbuf-size out) (outbuf-fill out)))
        (%copy-bytes sap start (outbuf-sap out) (outbuf-fill out) n)
        (incf (outbuf-fill out) n))
       (t (%put-span-slow out sap start end)))))
+
+(declaim (inline %copy-inline))
+(defun %copy-inline (from from-offset to to-offset n)
+  "Copy N bytes like %COPY-BYTES, but without any call: eight bytes at a time
+for 16 or more."
+  (declare (type sb-sys:system-area-pointer from to)
+           (type fixnum from-offset to-offset n))
+  (if (>= n 16)
+      (loop for i of-type fixnum from 0 below (- n 8) by 8
+            do (setf (sb-sys:sap-ref-64 to (+ to-offset i))
+                     (sb-sys:sap-ref-64 from (+ from-offset i)))
+            finally (setf (sb-sys:sap-ref-64 to (+ to-offset (- n 8)))
+                          (sb-sys:sap-ref-64 from (+ from-offset (- n 8)))))
+      (%copy-small from from-offset to to-offset n))
+  nil)
 
 (defun outbuf-put-octets (out octets)
   "Add the bytes in the vector OCTETS to OUT."

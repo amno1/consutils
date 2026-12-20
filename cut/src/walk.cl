@@ -46,6 +46,35 @@ or 0 if there are none."
   (pending-end 0 :type fixnum)
   (pending-index 0 :type fixnum))
 
+;;; Writing without a check that there is room.  The walk makes room for a
+;;; whole block of bytes before it starts on it, so that none of this has to
+;;; call anything.
+
+(declaim (inline %put-byte-inline))
+(defun %put-byte-inline (out byte)
+  "Add BYTE to OUT, which has room for it."
+  (declare (type outbuf out)
+           (type (unsigned-byte 8) byte))
+  (setf (sb-sys:sap-ref-8 (outbuf-sap out) (outbuf-fill out)) byte)
+  (incf (outbuf-fill out)))
+
+(declaim (inline %put-span-inline))
+(defun %put-span-inline (out sap start end)
+  "Add the bytes SAP[START..END) to OUT, which has room for them."
+  (declare (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (%copy-inline sap start (outbuf-sap out) (outbuf-fill out) (- end start))
+  (incf (outbuf-fill out) (- end start)))
+
+(declaim (inline %put-octets-inline))
+(defun %put-octets-inline (out octets)
+  "Add the bytes in the vector OCTETS to OUT, which has room for them."
+  (declare (type outbuf out)
+           (type (simple-array (unsigned-byte 8) (*)) octets))
+  (loop for byte across octets
+        do (%put-byte-inline out byte)))
+
 (declaim (inline %flush-pending))
 (defun %flush-pending (plan out walk sap)
   "Write the selected fields that WALK is holding back."
@@ -55,9 +84,10 @@ or 0 if there are none."
            (type sb-sys:system-area-pointer sap))
   (when (plusp (walk-pending-index walk))
     (when (walk-printed walk)
-      (outbuf-put-octets out (the (simple-array (unsigned-byte 8) (*))
-                                  (cut-plan-out-delim plan))))
-    (outbuf-put-span out sap (walk-pending-start walk) (walk-pending-end walk))
+      (%put-octets-inline out (the (simple-array (unsigned-byte 8) (*))
+                                   (cut-plan-out-delim plan))))
+    (%put-span-inline out sap (walk-pending-start walk)
+                      (walk-pending-end walk))
     (setf (walk-printed walk) t
           (walk-pending-index walk) 0)))
 
@@ -108,10 +138,10 @@ the plan suppresses those. Then a new line starts."
      (unless (walk-done walk)
        (%emit-field plan out walk sap position))
      (%flush-pending plan out walk sap)
-     (outbuf-put-byte out (cut-plan-line-delim plan)))
+     (%put-byte-inline out (cut-plan-line-delim plan)))
     ((not (cut-plan-suppress plan))
-     (outbuf-put-span out sap (walk-line-start walk) position)
-     (outbuf-put-byte out (cut-plan-line-delim plan))))
+     (%put-span-inline out sap (walk-line-start walk) position)
+     (%put-byte-inline out (cut-plan-line-delim plan))))
   (setf (walk-line-start walk) (1+ position)
         (walk-field-start walk) (1+ position)
         (walk-index walk) 1
@@ -160,6 +190,47 @@ selected fields, its field delimiters are skipped."
                   (setf (walk-done walk) t
                         events (logand events nl))))))))
 
+(declaim (inline %block-need))
+(defun %block-need (plan walk base)
+  "How many bytes the walk may write while it handles the 64 bytes from BASE
+on, which is more than it does.  It writes only what is in the line it is in
+and the ones after it, and a delimiter of the line makes at most as many bytes
+as the output delimiter has."
+  (declare (type cut-plan plan)
+           (type walk walk)
+           (type fixnum base))
+  (let ((out-delim (cut-plan-out-delim plan)))
+    (declare (type (simple-array (unsigned-byte 8) (*)) out-delim))
+    (1+ (* (the (unsigned-byte 40) (- (+ base 64) (walk-line-start walk)))
+           (the (unsigned-byte 20) (max 1 (length out-delim)))))))
+
+(defun %walk-words (plan out walk sap words nl-bits dl-bits first)
+  "Handle the delimiters of the words of the masks from the word FIRST on.
+Returns the number of the word it stopped at, and how many bytes of room the
+output needs before it can go on.  It stops before a word if OUT has no room
+for what that word may write, and at the end it returns WORDS.  It makes no
+call, so that the compiler can use all the registers."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum words first)
+           (type (simple-array (unsigned-byte 64) (*)) nl-bits dl-bits)
+           ;; Let the compiler use the registers of NIL and of the thread, if
+           ;; this SBCL can free them.
+           #+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT") '(and) '(or))
+           (sb-ext:unpin-nil)
+           #+#.(cl:if (cl:find-symbol "UNPIN-THREAD" "SB-EXT") '(and) '(or))
+           (sb-ext:unpin-thread))
+  (loop for word of-type fixnum from first below words
+        for base of-type fixnum = (ash word 6)
+        for need of-type fixnum = (%block-need plan walk base)
+        do (when (> need (- (outbuf-size out) (outbuf-fill out)))
+             (return-from %walk-words (values word need)))
+           (%walk-word plan out walk sap base
+                       (aref nl-bits word) (aref dl-bits word))
+        finally (return (values words 0))))
+
 (defun walk-region (plan out sap n nl-bits dl-bits)
   "Cut the N bytes at SAP, which end with a line delimiter, using the masks
 NL-BITS and DL-BITS that FILL-MASKS made for them."
@@ -169,8 +240,14 @@ NL-BITS and DL-BITS that FILL-MASKS made for them."
            (type fixnum n)
            (type (simple-array (unsigned-byte 64) (*)) nl-bits dl-bits))
   (loop with walk = (make-walk)
-        for word of-type fixnum from 0 below (ceiling n 64)
-        do (%walk-word plan out walk sap (ash word 6)
-                       (aref nl-bits word) (aref dl-bits word))))
+        with words of-type fixnum = (ceiling n 64)
+        with word of-type fixnum = 0
+        while (< word words)
+        do (multiple-value-bind (stopped need)
+               (%walk-words plan out walk sap words nl-bits dl-bits word)
+             (declare (type fixnum stopped need))
+             (setf word stopped)
+             (when (< word words)
+               (outbuf-reserve out need)))))
 
 ;;; walk.cl ends here

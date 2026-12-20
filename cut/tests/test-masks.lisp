@@ -53,6 +53,8 @@
                                           sb-posix:o-trunc)
                               #o600)))
       (let ((buf (make-outbuf ofd)))
+        ;; A small buffer makes the walk stop for room, and grow it, often.
+        (setf (outbuf-size buf) (+ 64 (random 200)))
         (cut-fd plan ifd buf)
         (outbuf-flush buf))
       (sb-posix:close ifd)
