@@ -188,6 +188,168 @@ when NEWROOT is `/'. Returns the child exit status."
                                  :wait t)
       (or status code))))
 
+(defun %cut-octets (value)
+  "Convert a delimiter designator (string, char, or octet vector) to a
+simple octet vector."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((typep value '(simple-array (unsigned-byte 8) (*))) value)
+    ((typep value '(array (unsigned-byte 8) (*)))
+     (make-array (length value) :element-type '(unsigned-byte 8)
+                                :initial-contents value))
+    ((characterp value)
+     (let ((s (string value)))
+       (if (< (char-code value) 256)
+           (conslib.common:string-bytes s)
+           (conslib.common:to-octets s))))
+    ((stringp value)
+     (if (every (lambda (c) (< (char-code c) 256)) value)
+         (conslib.common:string-bytes value)
+         (conslib.common:to-octets value)))
+    (t (error "cut: invalid delimiter designator ~s" value))))
+
+(defun %cut-whitespace-mode (whitespace)
+  "Normalize WHITESPACE option to NIL, :UNTRIMMED, or :TRIMMED."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((null whitespace) nil)
+    ((or (eq whitespace t) (eq whitespace :untrimmed)) :untrimmed)
+    ((eq whitespace :trimmed) :trimmed)
+    ((and (stringp whitespace) (string-equal whitespace "trimmed")) :trimmed)
+    (t (error "cut: invalid whitespace mode ~s (expected NIL, T, :UNTRIMMED, or :TRIMMED)"
+              whitespace))))
+
+(defun %cut-build-plan (bytes chars fields delimiter output-delimiter
+                        only-delimited complement zero whitespace no-partial)
+  "Build a CUT.API:CUT-PLAN from keyword options, signaling ERROR on invalid
+combinations or range lists."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((count (+ (if bytes 1 0) (if chars 1 0) (if fields 1 0)))
+         (mode (cond
+                 ((zerop count)
+                  (error "cut: you must specify a list of bytes, characters, or fields"))
+                 ((> count 1)
+                  (error "cut: only one list may be specified"))
+                 (bytes :bytes)
+                 (chars :chars)
+                 (t :fields)))
+         (list-spec (or bytes chars fields))
+         (fields-p (eq mode :fields))
+         (utf8-p (conslib.common:utf8-locale-p))
+         (chars-p (and utf8-p (eq mode :chars)))
+         (no-partial-p (and utf8-p (eq mode :bytes) (not (null no-partial))))
+         (ws-mode (%cut-whitespace-mode whitespace))
+         (delim-vec (when delimiter
+                      (let ((b (%cut-octets delimiter)))
+                        (unless (cut.api:single-char-bytes-p b utf8-p)
+                          (error "cut: the delimiter must be a single character"))
+                        (if (zerop (length b))
+                            (make-array 1 :element-type '(unsigned-byte 8)
+                                          :initial-element 0)
+                            b))))
+         (delim-bytes (and delim-vec (> (length delim-vec) 1) delim-vec))
+         (delim (cond (delim-bytes 0)
+                      (delim-vec (aref delim-vec 0))
+                      (t 9)))
+         (line-delim (if zero 0 10))
+         (out-delim (cond
+                      (output-delimiter
+                       (let ((b (%cut-octets output-delimiter)))
+                         (if (zerop (length b))
+                             (make-array 1 :element-type '(unsigned-byte 8)
+                                           :initial-element 0)
+                             b)))
+                      (fields-p
+                       (or delim-bytes
+                           (make-array 1 :element-type '(unsigned-byte 8)
+                                         :initial-element delim))))))
+    (when (and delim-vec ws-mode)
+      (error "cut: delimiter and whitespace are mutually exclusive"))
+    (when (and (or delim-vec ws-mode) (not fields-p))
+      (error "cut: an input delimiter makes sense only when operating on fields"))
+    (when (and only-delimited (not fields-p))
+      (error "cut: only-delimited makes sense only when operating on fields"))
+    (let ((ranges (handler-case
+                      (cut.api:parse-range-list
+                       (conslib.common:cstr (string list-spec)) fields-p)
+                    (cut.api:list-error (e)
+                      (error "cut: ~a" (cut.api:list-error-text e))))))
+      (cut.api:make-cut-plan
+       :ranges (if complement (cut.api:complement-ranges ranges) ranges)
+       :fields-p fields-p
+       :chars-p chars-p
+       :no-partial no-partial-p
+       :utf8 utf8-p
+       :delim delim
+       :delim-bytes delim-bytes
+       :delim-simd-p (and delim-bytes (cut.api:cons-re-simd-safe-p) t)
+       :out-delim out-delim
+       :suppress (not (null only-delimited))
+       :line-delim line-delim
+       :whitespace ws-mode
+       :merge (and fields-p
+                   (null ws-mode)
+                   (if delim-bytes
+                       (equalp out-delim delim-bytes)
+                       (and (= (length out-delim) 1)
+                            (= (aref out-delim 0) delim))))
+       :scanner (and (null ws-mode)
+                     (null delim-bytes)
+                     (or (not fields-p)
+                         (and (/= delim line-delim)
+                              (or (not utf8-p) (< delim 128))))
+                     (cut.api:simd-tier))))))
+
+(defun cut (files &key bytes chars fields delimiter output-delimiter
+                       only-delimited complement zero whitespace
+                       no-partial threads (stream *standard-output*))
+  "Select bytes, characters, or fields from each line of FILES (a path, list of
+paths, or NIL / \"-\" for stdin) and write to STREAM. Returns exit status (0 or
+1). Signals ERROR on invalid options or range lists.
+
+Specify exactly one of :BYTES, :CHARS, or :FIELDS (e.g. \"2,4\", \"1-3\").
+:WHITESPACE may be NIL, T / :UNTRIMMED, or :TRIMMED (GNU -w / -w=trimmed).
+Uses cut's streaming SIMD/SWAR/parallel engine."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((plan (%cut-build-plan bytes chars fields delimiter output-delimiter
+                               only-delimited complement zero whitespace
+                               no-partial))
+        (file-list (or (%ensure-list files) '("-"))))
+    (call-with-output-fd
+     stream
+     (lambda (out-fd)
+       (cut.api:with-outbuf (out out-fd)
+         (let ((ok t))
+           (dolist (item file-list)
+             (let* ((name (if (pathnamep item) (namestring item) (string item)))
+                    (fd (if (string= name "-")
+                            0
+                            (handler-case (sb-posix:open name sb-posix:o-rdonly)
+                              (sb-posix:syscall-error (e)
+                                (format *error-output* "cut: ~a: ~a~%"
+                                        name (strerror (sb-posix:syscall-errno e)))
+                                (setf ok nil)
+                                nil)))))
+               (when fd
+                 (unwind-protect
+                      (let ((errno (cut.api:cut-fd plan fd out :threads threads)))
+                        (when errno
+                          (format *error-output* "cut: ~a: ~a~%"
+                                  name (strerror errno))
+                          (setf ok nil)))
+                   (unless (zerop fd)
+                     (sb-posix:close fd))))))
+           (let ((werr (cut.api:outbuf-flush out)))
+             (when werr
+               (format *error-output* "cut: write error: ~a~%" (strerror werr))
+               (setf ok nil)))
+           (if ok 0 1))))
+     file-list)))
+
 (defun %date-spec (name specs)
   "Return the format that NAME, a string or symbol, stands for in SPECS."
   ;; Public Lisp API: arguments are whatever the caller passes.
