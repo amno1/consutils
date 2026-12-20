@@ -33,6 +33,7 @@
    #:cat
    #:chroot
    #:cut
+   #:cut-string
    #:date
    #:dirname
    #:du
