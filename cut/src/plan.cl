@@ -38,13 +38,53 @@ selected fields that follow each other are written as one span."
   (ranges (make-array 0 :element-type 'fixnum)
    :type (simple-array fixnum (*)))
   (fields-p nil :type boolean)
+  (chars-p nil :type boolean)
+  (no-partial nil :type boolean)
+  (utf8 nil :type boolean)
   (delim 9 :type (unsigned-byte 8))
+  (delim-bytes nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (out-delim nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (suppress nil :type boolean)
   (line-delim 10 :type (unsigned-byte 8))
   (whitespace nil :type (member nil :untrimmed :trimmed))
   (scanner nil :type boolean)
   (merge nil :type boolean))
+
+(declaim (inline %blank-p %field-selected-p))
+(defun %blank-p (byte)
+  "True if BYTE is a space or a tab."
+  (declare (type (unsigned-byte 8) byte))
+  (or (= byte 32) (= byte 9)))
+
+(defun %field-selected-p (ranges index range)
+  "True if field INDEX is selected by RANGES. RANGE is the place in the vector
+to start looking from. Returns that, and the place to start from for the next
+field."
+  (declare (type (simple-array fixnum (*)) ranges)
+           (type fixnum index range))
+  (loop while (and (< range (length ranges))
+                   (< (aref ranges (1+ range)) index))
+        do (incf range 2)
+        finally (return (values (and (< range (length ranges))
+                                     (<= (aref ranges range) index))
+                                range))))
+
+(defun single-char-bytes-p (bytes utf8-p)
+  "True if BYTES holds at most one character: 0..1 bytes in C locale, or one
+valid UTF-8 sequence (1..4 bytes) / single raw byte in UTF-8."
+  (declare (type (simple-array (unsigned-byte 8) (*)) bytes))
+  (let ((len (length bytes)))
+    (declare (type fixnum len))
+    (cond
+      ((<= len 1) t)
+      ((not utf8-p) nil)
+      ((> len 4) nil)
+      (t (sb-sys:with-pinned-objects (bytes)
+           (multiple-value-bind (cp next)
+               (utf8-decode-sap (sb-sys:vector-sap bytes) 0 len)
+             (declare (ignore cp)
+                      (type fixnum next))
+             (= next len)))))))
 
 ;;; Bytes
 
@@ -69,93 +109,543 @@ the ranges."
                                                       len))))
            (setf printed t)))
 
+;;; SWAR helpers (8 bytes per step)
+
+(defmacro %swar-eq-mask (chunk byte-val)
+  "Set bit 7 of each byte lane in 64-bit CHUNK equal to BYTE-VAL."
+  (let ((c (gensym "C"))
+        (x (gensym "X"))
+        (sub (gensym "SUB"))
+        (splat (* (the (unsigned-byte 8) byte-val) #x0101010101010101)))
+    `(let* ((,c ,chunk)
+            (,x (logxor ,c ,splat))
+            (,sub (ldb (byte 64 0)
+                       (- (logior ,x #x8080808080808080) #x0101010101010101))))
+       (declare (type (unsigned-byte 64) ,c ,x ,sub))
+       (logandc2 #x8080808080808080 (logior ,sub ,x)))))
+
+(defmacro %swar-ge-hi-mask (lo hi threshold)
+  "Bit 7 set in each lane of high-bit word (LO, HI) with byte >= THRESHOLD."
+  (let ((add-const (* (- 256 (the (integer 128 255) threshold))
+                      #x0101010101010101)))
+    `(logand ,hi (ldb (byte 64 0) (+ ,lo ,add-const)))))
+
+(declaim (inline %swar-blank-mask %swar-e1-e3-mask
+                 %swar-first-lane %utf8-blank-3-p))
+
+(defun %swar-blank-mask (chunk)
+  "Bit 7 set in each lane of CHUNK that is ASCII space (32) or tab (9)."
+  (declare (type (unsigned-byte 64) chunk))
+  (logior (%swar-eq-mask chunk 32)
+          (%swar-eq-mask chunk 9)))
+
+(defun %swar-e1-e3-mask (chunk)
+  "Bit 7 set in each lane of CHUNK in 0xE1..0xE3 (lead bytes of all 13
+non-ASCII glibc iswblank characters)."
+  (declare (type (unsigned-byte 64) chunk))
+  (let* ((lo (logand chunk #x7F7F7F7F7F7F7F7F))
+         (ge-e1 (ldb (byte 64 0) (+ lo #x1F1F1F1F1F1F1F1F)))
+         (ge-e4 (ldb (byte 64 0) (+ lo #x1C1C1C1C1C1C1C1C))))
+    (declare (type (unsigned-byte 64) lo ge-e1 ge-e4))
+    (logand (logandc2 ge-e1 ge-e4) chunk #x8080808080808080)))
+
+(defun %swar-first-lane (mask)
+  "Byte index (0..7) of the lowest set lane bit in non-zero SWAR MASK."
+  (declare (type (unsigned-byte 64) mask))
+  (ash (ftzcnt mask) -3))
+
+(defun %utf8-blank-3-p (b0 b1 b2)
+  "True if 3-byte UTF-8 sequence (B0 B1 B2) is a non-ASCII glibc [:blank:]
+character (Unicode Zs excluding U+00A0, U+2007, U+202F)."
+  (declare (type (unsigned-byte 8) b0 b1 b2))
+  (cond
+    ((= b0 #xe2)
+     (if (= b1 #x80)
+         (and (<= #x80 b2 #x8a) (/= b2 #x87))
+         (and (= b1 #x81) (= b2 #x9f))))
+    ((= b0 #xe3) (and (= b1 #x80) (= b2 #x80)))
+    ((= b0 #xe1) (and (= b1 #x9a) (= b2 #x80)))
+    (t nil)))
+
+;;; UTF-8 characters (-c) and no-partial bytes (-b -n)
+
+(declaim (inline %swar-utf8-valid-end))
+(defun %swar-utf8-valid-end (c)
+  "For 64-bit word C starting at a character boundary, return (VALUES VALID-END
+NCHARS SPAN-BYTES) for the longest complete valid UTF-8 prefix if it has zero
+invalid bytes, else (VALUES 0 0 0)."
+  (declare (type (unsigned-byte 64) c))
+  (let ((hi (logand c #x8080808080808080)))
+    (declare (type (unsigned-byte 64) hi))
+    (when (zerop hi)
+      (return-from %swar-utf8-valid-end (values #x8080808080808080 8 8)))
+    (let* ((lo (logand c #x7F7F7F7F7F7F7F7F))
+           (m-ascii (logxor hi #x8080808080808080))
+           (m-ge-c0 (%swar-ge-hi-mask lo hi #xC0))
+           (m-ge-c2 (%swar-ge-hi-mask lo hi #xC2))
+           (m-ge-e0 (%swar-ge-hi-mask lo hi #xE0))
+           (m-cont  (logxor hi m-ge-c0))
+           (m-lead2 (logxor m-ge-c2 m-ge-e0))
+           (end2    (logand m-cont (ldb (byte 64 0) (ash m-lead2 8))))
+           (end3 0)
+           (end4 0))
+      (declare (type (unsigned-byte 64)
+                     lo m-ascii m-ge-c0 m-ge-c2 m-ge-e0 m-cont m-lead2
+                     end2 end3 end4))
+      (unless (zerop m-ge-e0)
+        (let* ((m-ge-f0 (%swar-ge-hi-mask lo hi #xF0))
+               (m-lead3 (logxor m-ge-e0 m-ge-f0)))
+          (declare (type (unsigned-byte 64) m-ge-f0 m-lead3))
+          (unless (zerop m-lead3)
+            (let* ((m-e0 (logandc2 m-lead3 (%swar-ge-hi-mask lo hi #xE1)))
+                   (m-ed (%swar-eq-mask c #xED))
+                   (sh-l3 (ldb (byte 64 0) (ash m-lead3 8)))
+                   (sh-e0 (ldb (byte 64 0) (ash m-e0 8)))
+                   (sh-ed (ldb (byte 64 0) (ash m-ed 8)))
+                   (ok3-2nd
+                     (if (zerop (logior sh-e0 sh-ed))
+                         (logand sh-l3 m-cont)
+                         (let* ((m809f (logandc2 hi (%swar-ge-hi-mask lo hi #xA0)))
+                                (m-a0-bf (logandc2 m-cont m809f))
+                                (sh-plain (logandc2 sh-l3 (logior sh-e0 sh-ed))))
+                           (declare (type (unsigned-byte 64) m809f m-a0-bf sh-plain))
+                           (logior (logand sh-e0 m-a0-bf)
+                                   (logand sh-ed m809f)
+                                   (logand sh-plain m-cont))))))
+              (declare (type (unsigned-byte 64) m-e0 m-ed sh-l3 sh-e0 sh-ed ok3-2nd))
+              (setf end3 (logand m-cont (ldb (byte 64 0) (ash ok3-2nd 8))))))
+          (unless (zerop m-ge-f0)
+            (let* ((m-ge-f5 (%swar-ge-hi-mask lo hi #xF5))
+                   (m-lead4 (logxor m-ge-f0 m-ge-f5)))
+              (declare (type (unsigned-byte 64) m-ge-f5 m-lead4))
+              (unless (zerop m-lead4)
+                (let* ((m-f0 (logandc2 m-lead4 (%swar-ge-hi-mask lo hi #xF1)))
+                       (m-f4 (logand m-lead4 (%swar-ge-hi-mask lo hi #xF4)))
+                       (sh-l4 (ldb (byte 64 0) (ash m-lead4 8)))
+                       (sh-f0 (ldb (byte 64 0) (ash m-f0 8)))
+                       (sh-f4 (ldb (byte 64 0) (ash m-f4 8)))
+                       (m808f (logandc2 hi (%swar-ge-hi-mask lo hi #x90)))
+                       (m-90-bf (logandc2 m-cont m808f))
+                       (sh-plain (logandc2 sh-l4 (logior sh-f0 sh-f4)))
+                       (ok4-2nd (logior (logand sh-f0 m-90-bf)
+                                        (logand sh-f4 m808f)
+                                        (logand sh-plain m-cont)))
+                       (ok4-3rd (logand m-cont (ldb (byte 64 0) (ash ok4-2nd 8)))))
+                  (declare (type (unsigned-byte 64)
+                                 m-f0 m-f4 sh-l4 sh-f0 sh-f4 m808f m-90-bf
+                                 sh-plain ok4-2nd ok4-3rd))
+                  (setf end4 (logand m-cont (ldb (byte 64 0) (ash ok4-3rd 8))))))))))
+      (let ((valid-end (logior m-ascii end2 end3 end4)))
+        (declare (type (unsigned-byte 64) valid-end))
+        (when (zerop valid-end)
+          (return-from %swar-utf8-valid-end (values 0 0 0)))
+        (let* ((span-bytes (1+ (ash (the (integer 0 63)
+                                         (1- (integer-length valid-end)))
+                                    -3)))
+               (c1 (fpopcount m-ascii))
+               (c2 (fpopcount end2))
+               (c3 (fpopcount end3))
+               (c4 (fpopcount end4))
+               (covered (the fixnum (+ c1 (ash c2 1) (* 3 c3) (ash c4 2)))))
+          (declare (type fixnum span-bytes c1 c2 c3 c4 covered))
+          (if (= covered span-bytes)
+              (values valid-end (the fixnum (+ c1 c2 c3 c4)) span-bytes)
+              (values 0 0 0)))))))
+
+(declaim (inline %advance-utf8-chars))
+(defun %advance-utf8-chars (sap pos end count)
+  "Advance POS forward by COUNT UTF-8 characters (or invalid raw bytes) within
+SAP[POS..END). Returns the new byte offset (<= END)."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum pos end count))
+  (loop while (and (>= count 4) (<= (the fixnum (+ pos 8)) end))
+        do (multiple-value-bind (ve nc nb)
+               (%swar-utf8-valid-end (sb-sys:sap-ref-64 sap pos))
+             (declare (type (unsigned-byte 64) ve)
+                      (type fixnum nc nb))
+             (cond
+               ((zerop nb)
+                (setf pos (nth-value 1 (utf8-decode-sap sap pos end)))
+                (decf count))
+               ((<= nc count)
+                (incf pos nb)
+                (decf count nc))
+               (t
+                (let ((m ve))
+                  (declare (type (unsigned-byte 64) m))
+                  (loop repeat (1- count)
+                        do (setf m (logand m (1- m))))
+                  (return-from %advance-utf8-chars
+                    (the fixnum (+ pos 1 (ash (the (integer 0 63) (ftzcnt m)) -3)))))))))
+  (loop while (and (plusp count) (< pos end))
+        do (let ((b (sb-sys:sap-ref-8 sap pos)))
+             (declare (type (unsigned-byte 8) b))
+             (setf pos (if (< b 128)
+                           (1+ pos)
+                           (nth-value 1 (utf8-decode-sap sap pos end)))))
+           (decf count))
+  pos)
+
+(defun %put-selected-chars (plan out sap start end)
+  "Write the selected UTF-8 characters of SAP[START..END), with OUT-DELIM
+between distinct ranges. Invalid UTF-8 bytes count as 1-byte characters."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (let* ((ranges (cut-plan-ranges plan))
+         (size (length ranges)))
+    (declare (type fixnum size))
+    (when (zerop size)
+      (return-from %put-selected-chars nil))
+    (let ((out-delim (cut-plan-out-delim plan))
+          (pos start)
+          (cur-idx 1)
+          (printed nil))
+      (declare (type fixnum pos cur-idx))
+      (loop for i of-type fixnum from 0 below size by 2
+            for lo of-type fixnum = (aref ranges i)
+            for hi of-type fixnum = (aref ranges (1+ i))
+            do (when (> lo cur-idx)
+                 (setf pos (%advance-utf8-chars sap pos end (- lo cur-idx))
+                       cur-idx lo))
+               (when (>= pos end)
+                 (return))
+               (when (and printed out-delim)
+                 (outbuf-put-octets out out-delim))
+               (when (= hi +open-end+)
+                 (outbuf-put-span out sap pos end)
+                 (return))
+               (let ((rstart pos))
+                 (declare (type fixnum rstart))
+                 (setf pos (%advance-utf8-chars sap pos end (1+ (- hi lo)))
+                       cur-idx (1+ hi))
+                 (outbuf-put-span out sap rstart pos)
+                 (setf printed t))))))
+
+(declaim (inline %utf8-char-span-at))
+(defun %utf8-char-span-at (sap base rel floor len)
+  "Return (VALUES C-START C-END) relative to BASE for the UTF-8 character (or
+invalid single byte) covering relative byte REL in [FLOOR..LEN)."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum base rel floor len))
+  (let* ((end (the fixnum (+ base len)))
+         (abs-pos (the fixnum (+ base rel)))
+         (b (sb-sys:sap-ref-8 sap abs-pos)))
+    (declare (type fixnum end abs-pos)
+             (type (unsigned-byte 8) b))
+    (cond
+      ((< b 128)
+       (values rel (1+ rel)))
+      ((/= (logand b #xc0) #x80)
+       (values rel (the fixnum (- (nth-value 1 (utf8-decode-sap sap abs-pos end))
+                                  base))))
+      (t
+       (let ((p (1- rel))
+             (limit (max floor (- rel 3))))
+         (declare (type fixnum p limit))
+         (loop while (and (> p limit)
+                          (= (logand (sb-sys:sap-ref-8 sap (+ base p)) #xc0) #x80))
+               do (decf p))
+         (when (>= p floor)
+           (let ((next-rel
+                   (the fixnum (- (nth-value 1 (utf8-decode-sap sap (+ base p) end))
+                                  base))))
+             (declare (type fixnum next-rel))
+             (when (> next-rel rel)
+               (return-from %utf8-char-span-at (values p next-rel)))))
+         (values rel (1+ rel)))))))
+
+(defun %put-selected-bytes-no-partial (plan out sap start end)
+  "Write the selected bytes of SAP[START..END) without splitting multibyte
+UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (let* ((ranges (cut-plan-ranges plan))
+         (size (length ranges))
+         (len (the fixnum (- end start))))
+    (declare (type fixnum size len))
+    (when (or (zerop size) (zerop len))
+      (return-from %put-selected-bytes-no-partial nil))
+    (let ((out-delim (cut-plan-out-delim plan))
+          (pos 0)
+          (last-range -1)
+          (printed nil))
+      (declare (type fixnum pos last-range))
+      (flet ((handle-one-char (c-start c-end r-hint)
+               (declare (type fixnum c-start c-end r-hint))
+               (let ((b-start (1+ c-start))
+                     (b-end c-end)
+                     (r-scan r-hint)
+                     (first-sel-range -1)
+                     (saw-sel nil)
+                     (gap-after-sel nil)
+                     (last-sel nil)
+                     (char-last-range -1))
+                 (declare (type fixnum b-start b-end r-scan
+                                first-sel-range char-last-range))
+                 (loop for bi of-type fixnum from b-start to b-end
+                       do (multiple-value-bind (sel where)
+                              (%field-selected-p ranges bi r-scan)
+                            (declare (type fixnum where))
+                            (setf r-scan where)
+                            (cond
+                              (sel
+                               (unless saw-sel
+                                 (setf first-sel-range where
+                                       saw-sel t))
+                               (setf char-last-range where)
+                               (when (= bi b-end)
+                                 (setf last-sel t)))
+                              (saw-sel
+                               (setf gap-after-sel t)))))
+                 (when saw-sel
+                   (when (and last-sel (not gap-after-sel))
+                     (when (and printed out-delim (>= last-range 0)
+                                (/= first-sel-range last-range))
+                       (outbuf-put-octets out out-delim))
+                     (outbuf-put-span out sap
+                                      (the fixnum (+ start c-start))
+                                      (the fixnum (+ start c-end)))
+                     (setf printed t))
+                   (setf last-range char-last-range)))))
+        (loop for r of-type fixnum from 0 below size by 2
+              for lo of-type fixnum = (aref ranges r)
+              for hi of-type fixnum = (aref ranges (1+ r))
+              while (<= lo len)
+              do (let ((hi-eff (min hi len))
+                       (lo0 (1- lo)))
+                   (declare (type fixnum hi-eff lo0))
+                   (when (< pos hi-eff)
+                     (when (< pos lo0)
+                       (multiple-value-bind (c-start c-end)
+                           (%utf8-char-span-at sap start lo0 pos len)
+                         (declare (type fixnum c-start c-end))
+                         (cond
+                           ((< c-start lo0)
+                            (handle-one-char c-start c-end r)
+                            (setf pos c-end))
+                           (t
+                            (setf pos c-start)))))
+                     (when (< pos hi-eff)
+                       (multiple-value-bind (lc-start lc-end)
+                           (%utf8-char-span-at sap start (1- hi-eff) pos len)
+                         (declare (type fixnum lc-start lc-end))
+                         (let ((bulk-end (if (= lc-end hi-eff) lc-end lc-start)))
+                           (declare (type fixnum bulk-end))
+                           (when (< pos bulk-end)
+                             (when (and printed out-delim (>= last-range 0)
+                                        (/= r last-range))
+                               (outbuf-put-octets out out-delim))
+                             (outbuf-put-span out sap
+                                              (the fixnum (+ start pos))
+                                              (the fixnum (+ start bulk-end)))
+                             (setf printed t
+                                   last-range r
+                                   pos bulk-end))
+                           (when (and (> lc-end hi-eff) (= pos lc-start))
+                             (handle-one-char lc-start lc-end r)
+                             (setf pos lc-end))))))))))))
+
+;;; UTF-8 blank scanning and multibyte delimiters
+
+(declaim (inline %find-blank-utf8 %skip-blanks-utf8))
+(defun %find-blank-utf8 (sap start end)
+  "Offset of the first ASCII or Unicode blank in SAP[START..END), or -1."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (let ((i start))
+    (declare (type fixnum i))
+    (loop while (<= (the fixnum (+ i 8)) end)
+          do (let* ((c (sb-sys:sap-ref-64 sap i))
+                    (m (logior (%swar-blank-mask c) (%swar-e1-e3-mask c))))
+               (declare (type (unsigned-byte 64) c m))
+               (cond
+                 ((zerop m) (incf i 8))
+                 (t
+                  (let* ((p (the fixnum (+ i (%swar-first-lane m))))
+                         (b0 (sb-sys:sap-ref-8 sap p)))
+                    (declare (type fixnum p)
+                             (type (unsigned-byte 8) b0))
+                    (when (< b0 128)
+                      (return-from %find-blank-utf8 p))
+                    (when (and (<= (the fixnum (+ p 3)) end)
+                               (%utf8-blank-3-p b0
+                                                (sb-sys:sap-ref-8 sap (1+ p))
+                                                (sb-sys:sap-ref-8 sap (+ p 2))))
+                      (return-from %find-blank-utf8 p))
+                    (setf i (1+ p)))))))
+    (loop while (< i end)
+          do (let ((b0 (sb-sys:sap-ref-8 sap i)))
+               (declare (type (unsigned-byte 8) b0))
+               (cond
+                 ((%blank-p b0) (return-from %find-blank-utf8 i))
+                 ((and (<= #xe1 b0 #xe3)
+                       (<= (the fixnum (+ i 3)) end)
+                       (%utf8-blank-3-p b0
+                                        (sb-sys:sap-ref-8 sap (1+ i))
+                                        (sb-sys:sap-ref-8 sap (+ i 2))))
+                  (return-from %find-blank-utf8 i)))
+               (incf i))
+          finally (return -1))))
+
+(defun %skip-blanks-utf8 (sap start end)
+  "Offset of the first non-blank in SAP[START..END) under UTF-8, or END."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (let ((i start))
+    (declare (type fixnum i))
+    (loop while (< i end)
+          do (let ((b0 (sb-sys:sap-ref-8 sap i)))
+               (declare (type (unsigned-byte 8) b0))
+               (cond
+                 ((%blank-p b0)
+                  (incf i)
+                  (when (and (< i end) (%blank-p (sb-sys:sap-ref-8 sap i)))
+                    (loop while (<= (the fixnum (+ i 8)) end)
+                          do (let ((non (logxor (%swar-blank-mask
+                                                 (sb-sys:sap-ref-64 sap i))
+                                                #x8080808080808080)))
+                               (declare (type (unsigned-byte 64) non))
+                               (cond
+                                 ((zerop non) (incf i 8))
+                                 (t (setf i (the fixnum (+ i (%swar-first-lane non))))
+                                    (return)))))))
+                 ((and (<= #xe1 b0 #xe3)
+                       (<= (the fixnum (+ i 3)) end)
+                       (%utf8-blank-3-p b0
+                                        (sb-sys:sap-ref-8 sap (1+ i))
+                                        (sb-sys:sap-ref-8 sap (+ i 2))))
+                  (incf i 3))
+                 (t (return-from %skip-blanks-utf8 i)))))
+    end))
+
+(defun %find-raw-byte-utf8 (sap start end target)
+  "Offset of an invalid UTF-8 byte TARGET (>= 128) in SAP[START..END) without
+matching bytes inside valid multibyte sequences, or -1."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end)
+           (type (unsigned-byte 8) target))
+  (loop with i of-type fixnum = start
+        while (< i end)
+        do (let ((b (sb-sys:sap-ref-8 sap i)))
+             (declare (type (unsigned-byte 8) b))
+             (cond
+               ((< b 128) (incf i))
+               (t
+                (multiple-value-bind (cp next) (utf8-decode-sap sap i end)
+                  (declare (ignore cp)
+                           (type fixnum next))
+                  (when (and (= next (1+ i)) (= b target))
+                    (return i))
+                  (setf i next)))))
+        finally (return -1)))
+
+(declaim (inline %find-delim-bytes))
+(defun %find-delim-bytes (sap start end literal)
+  "Offset of multibyte delimiter LITERAL in SAP[START..END), or -1."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end)
+           (type (simple-array (unsigned-byte 8) (*)) literal))
+  (let* ((dlen (length literal))
+         (limit (the fixnum (+ (- end dlen) 1))))
+    (declare (type fixnum dlen limit))
+    (if (<= limit start)
+        -1
+        (simd-find-literal-sap-forward sap start limit literal
+                                       0 (1- dlen) nil))))
+
 ;;; Blanks
 
-(declaim (inline %blank-p))
-(defun %blank-p (byte)
-  "True if BYTE is a space or a tab."
-  (declare (type (unsigned-byte 8) byte))
-  (or (= byte 32) (= byte 9)))
-
-(declaim (inline %find-blank))
+(declaim (inline %find-blank %skip-blanks))
 (defun %find-blank (sap start end)
   "The offset of the first space or tab in SAP[START..END), or -1."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
-  (loop for i of-type fixnum from start below end
-        when (%blank-p (sb-sys:sap-ref-8 sap i))
-          do (return i)
-        finally (return -1)))
+  (let ((i start))
+    (declare (type fixnum i))
+    (loop while (<= (the fixnum (+ i 8)) end)
+          do (let ((m (%swar-blank-mask (sb-sys:sap-ref-64 sap i))))
+               (declare (type (unsigned-byte 64) m))
+               (unless (zerop m)
+                 (return-from %find-blank
+                   (the fixnum (+ i (%swar-first-lane m))))))
+             (incf i 8))
+    (loop while (< i end)
+          when (%blank-p (sb-sys:sap-ref-8 sap i))
+            do (return i)
+          do (incf i)
+          finally (return -1))))
 
-(declaim (inline %skip-blanks))
 (defun %skip-blanks (sap start end)
   "The offset of the first byte in SAP[START..END) that is not a space or tab,
 or END if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
-  (loop for i of-type fixnum from start below end
-        unless (%blank-p (sb-sys:sap-ref-8 sap i))
-          do (return i)
-        finally (return end)))
-
-(declaim (inline %trim-line))
-(defun %trim-line (sap start end)
-  "The start and the end of the line SAP[START..END) with the blanks at both
-ends cut off."
-  (declare (type sb-sys:system-area-pointer sap)
-           (type fixnum start end))
-  (let ((first (%skip-blanks sap start end)))
-    (declare (type fixnum first))
-    (loop for last of-type fixnum downfrom end above first
-          unless (%blank-p (sb-sys:sap-ref-8 sap (1- last)))
-            do (return (values first last))
-          finally (return (values first first)))))
+  (let ((i start))
+    (declare (type fixnum i))
+    (loop while (<= (the fixnum (+ i 8)) end)
+          do (let ((non (logxor (%swar-blank-mask (sb-sys:sap-ref-64 sap i))
+                                #x8080808080808080)))
+               (declare (type (unsigned-byte 64) non))
+               (unless (zerop non)
+                 (return-from %skip-blanks
+                   (the fixnum (+ i (%swar-first-lane non))))))
+             (incf i 8))
+    (loop while (< i end)
+          unless (%blank-p (sb-sys:sap-ref-8 sap i))
+            do (return i)
+          do (incf i)
+          finally (return end))))
 
 (declaim (inline %next-delimiter))
 (defun %next-delimiter (plan sap start end)
-  "The offset of the next field delimiter in SAP[START..END), or -1. For a plan
-with WHITESPACE that is the next blank."
+  "The offset of the next field delimiter in SAP[START..END), or -1."
   (declare (type cut-plan plan)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
-  (if (cut-plan-whitespace plan)
-      (%find-blank sap start end)
-      (find-byte sap start end (cut-plan-delim plan))))
+  (let ((dbytes (cut-plan-delim-bytes plan)))
+    (cond
+      ((cut-plan-whitespace plan)
+       (if (cut-plan-utf8 plan)
+           (%find-blank-utf8 sap start end)
+           (%find-blank sap start end)))
+      (dbytes
+       (%find-delim-bytes sap start end dbytes))
+      ((and (cut-plan-utf8 plan) (>= (cut-plan-delim plan) 128))
+       (%find-raw-byte-utf8 sap start end (cut-plan-delim plan)))
+      (t
+       (find-byte sap start end (cut-plan-delim plan))))))
 
 (declaim (inline %after-delimiter))
 (defun %after-delimiter (plan sap delimiter end)
-  "Where the next field starts when a delimiter is at DELIMITER. A run of blanks
-counts as one delimiter."
+  "Where the next field starts when a delimiter is at DELIMITER."
   (declare (type cut-plan plan)
            (type sb-sys:system-area-pointer sap)
            (type fixnum delimiter end))
-  (if (cut-plan-whitespace plan)
-      (%skip-blanks sap delimiter end)
-      (1+ delimiter)))
+  (let ((dbytes (cut-plan-delim-bytes plan)))
+    (cond
+      ((cut-plan-whitespace plan)
+       (if (cut-plan-utf8 plan)
+           (%skip-blanks-utf8 sap delimiter end)
+           (%skip-blanks sap delimiter end)))
+      (dbytes
+       (the fixnum (+ delimiter (length dbytes))))
+      (t
+       (the fixnum (1+ delimiter))))))
 
 ;;; Fields
 
-(declaim (inline %field-selected-p))
-(defun %field-selected-p (ranges index range)
-  "True if field INDEX is selected by RANGES. RANGE is the place in the vector
-to start looking from. Returns that, and the place to start from for the next
-field."
-  (declare (type (simple-array fixnum (*)) ranges)
-           (type fixnum index range))
-  (loop while (and (< range (length ranges))
-                   (< (aref ranges (1+ range)) index))
-        do (incf range 2)
-        finally (return (values (and (< range (length ranges))
-                                     (<= (aref ranges range) index))
-                                range))))
-
-(defun %put-selected-fields (plan out sap start end first-delim)
+(defun %put-selected-fields (plan out sap start end first-delim second-start)
   "Write the selected fields of the line SAP[START..END), whose first delimiter
-is at FIRST-DELIM, with the output delimiter between them."
+is at FIRST-DELIM and whose second field starts at SECOND-START, with the
+output delimiter between them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
-           (type fixnum start end first-delim))
+           (type fixnum start end first-delim second-start))
   (let* ((ranges (cut-plan-ranges plan))
          (size (length ranges)))
     (declare (type fixnum size))
@@ -164,6 +654,7 @@ is at FIRST-DELIM, with the output delimiter between them."
     (loop with out-delim = (the (simple-array (unsigned-byte 8) (*))
                              (cut-plan-out-delim plan))
           with merge = (cut-plan-merge plan)
+          with trimmed-p = (eq (cut-plan-whitespace plan) :trimmed)
           with max-field of-type fixnum = (aref ranges (1- size))
           with field-start of-type fixnum = start
           with next of-type fixnum = first-delim
@@ -183,8 +674,14 @@ is at FIRST-DELIM, with the output delimiter between them."
                  (outbuf-put-span out sap field-start field-end)
                  (setf printed t)))
           until (or (< next 0) (>= index max-field))
-          do (setf field-start (%after-delimiter plan sap next end)
-                   next (%next-delimiter plan sap field-start end)))))
+          do (let ((next-start (if (= index 1)
+                                   second-start
+                                   (%after-delimiter plan sap next end))))
+               (declare (type fixnum next-start))
+               (when (and trimmed-p (= next-start end))
+                 (return nil))
+               (setf field-start next-start
+                     next (%next-delimiter plan sap next-start end))))))
 
 (defun %put-line (plan out sap start end)
   "Write the selected parts of the line SAP[START..END), then the line
@@ -194,20 +691,39 @@ the plan suppresses those."
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
-  (when (eq (cut-plan-whitespace plan) :trimmed)
-    (multiple-value-setq (start end) (%trim-line sap start end)))
-  (cond
-    ((not (cut-plan-fields-p plan))
-     (%put-selected-bytes plan out sap start end))
-    (t
-     (let ((first-delim (%next-delimiter plan sap start end)))
-       (declare (type fixnum first-delim))
+  (let ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed)))
+    (when trimmed-p
+      (setf start (if (cut-plan-utf8 plan)
+                      (%skip-blanks-utf8 sap start end)
+                      (%skip-blanks sap start end))))
+    (cond
+      ((not (cut-plan-fields-p plan))
        (cond
-         ((< first-delim 0)
-          (when (cut-plan-suppress plan)
-            (return-from %put-line nil))
-          (outbuf-put-span out sap start end))
-         (t (%put-selected-fields plan out sap start end first-delim))))))
+         ((cut-plan-chars-p plan)
+          (%put-selected-chars plan out sap start end))
+         ((cut-plan-no-partial plan)
+          (%put-selected-bytes-no-partial plan out sap start end))
+         (t
+          (%put-selected-bytes plan out sap start end))))
+      (t
+       (let ((first-delim (%next-delimiter plan sap start end)))
+         (declare (type fixnum first-delim))
+         (cond
+           ((< first-delim 0)
+            (when (cut-plan-suppress plan)
+              (return-from %put-line nil))
+            (outbuf-put-span out sap start end))
+           (t
+            (let ((second-start (%after-delimiter plan sap first-delim end)))
+              (declare (type fixnum second-start))
+              (cond
+                ((and trimmed-p (= second-start end))
+                 (when (cut-plan-suppress plan)
+                   (return-from %put-line nil))
+                 (outbuf-put-span out sap start first-delim))
+                (t
+                 (%put-selected-fields
+                  plan out sap start end first-delim second-start))))))))))
   (outbuf-put-byte out (cut-plan-line-delim plan)))
 
 ;;; plan.cl ends here
