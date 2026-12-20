@@ -62,6 +62,7 @@
      :utf8 utf8-p
      :delim delim
      :delim-bytes delim-bytes
+     :delim-simd-p (and delim-bytes (cons-re-simd-safe-p) t)
      :out-delim out-delim
      :suppress (cut-config-suppress config)
      :line-delim line-delim
@@ -77,7 +78,7 @@
                    (or (not fields-p)
                        (and (/= delim line-delim)
                             (or (not utf8-p) (< delim 128))))
-                   (simd-available-p)))))
+                   (simd-tier)))))
 
 (defun %open-input (name)
   "Open the input NAME and return its descriptor. If that fails, print a message
