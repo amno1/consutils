@@ -145,7 +145,8 @@ the errno of a failed read."
     for n of-type fixnum
       = (%read (reader-fd reader)
                (sb-sys:sap+ (reader-sap reader) (reader-fill reader))
-               (- (reader-size reader) (reader-fill reader))) do
+               (- (reader-size reader) (reader-fill reader)))
+    do
     (cond ((>= n 0)
            (incf (reader-fill reader) n)
            (return n))

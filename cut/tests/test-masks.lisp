@@ -78,10 +78,14 @@
                                      ranges)
                               ranges))
                   (suppress (zerop (random 2)))
+                  (merge-p (zerop (random 2)))
                   (args (list :ranges ranges :fields-p t :delim 44
-                              :out-delim (coerce '(124 124) '(simple-array (unsigned-byte 8) (*)))
+                              :out-delim (coerce (if merge-p '(44) '(124 124))
+                                                 '(simple-array (unsigned-byte 8) (*)))
                               :suppress suppress))
-                  (scanned (cut-bytes (apply #'make-cut-plan :scanner t args) data))
+                  (scanned (cut-bytes (apply #'make-cut-plan :scanner t
+                                             :merge merge-p args)
+                                      data))
                   (plain (cut-bytes (apply #'make-cut-plan :scanner nil args) data)))
              (unless (equalp scanned plain)
                (error "output differs for ranges ~a on ~a bytes" ranges (length data)))))

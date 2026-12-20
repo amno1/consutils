@@ -33,7 +33,9 @@ SUPPRESS a line without DELIM is not written.  LINE-DELIM ends a line.  If
 WHITESPACE is :UNTRIMMED or :TRIMMED, a run of blanks ends a field instead of
 DELIM, and :TRIMMED ignores the blanks at both ends of a line.  With SCANNER
 the fields of whole blocks are found from bit masks, which is for a plan for
-fields with a DELIM that is not LINE-DELIM, and no WHITESPACE."
+fields with a DELIM that is not LINE-DELIM, and no WHITESPACE.  With MERGE,
+OUT-DELIM is DELIM, so that fields that follow each other are written as one
+span."
   (ranges (make-array 0 :element-type 'fixnum)
    :type (simple-array fixnum (*)))
   (fields-p nil :type boolean)
@@ -42,7 +44,8 @@ fields with a DELIM that is not LINE-DELIM, and no WHITESPACE."
   (suppress nil :type boolean)
   (line-delim 10 :type (unsigned-byte 8))
   (whitespace nil :type (member nil :untrimmed :trimmed))
-  (scanner nil :type boolean))
+  (scanner nil :type boolean)
+  (merge nil :type boolean))
 
 ;;; Bytes
 

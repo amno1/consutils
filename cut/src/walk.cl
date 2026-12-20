@@ -29,13 +29,33 @@
   "Where a walk over a block is in its line: the offsets of the line and of the
 field it is in, the number of the field, the range of the plan that the field
 is looked up from, whether a field was written, and whether the line has a
-delimiter yet."
+delimiter yet.  The field or the fields that are selected and not written yet
+are the bytes from PENDING-START to PENDING-END, the last of them the field
+number PENDING-INDEX, which is 0 if there is none."
   (line-start 0 :type fixnum)
   (field-start 0 :type fixnum)
   (index 1 :type fixnum)
   (range 0 :type fixnum)
   (printed nil :type boolean)
-  (delimited nil :type boolean))
+  (delimited nil :type boolean)
+  (pending-start 0 :type fixnum)
+  (pending-end 0 :type fixnum)
+  (pending-index 0 :type fixnum))
+
+(declaim (inline %flush-pending))
+(defun %flush-pending (plan out walk sap)
+  "Write the selected fields that WALK holds back."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap))
+  (when (plusp (walk-pending-index walk))
+    (when (walk-printed walk)
+      (outbuf-put-octets out (the (simple-array (unsigned-byte 8) (*))
+                                  (cut-plan-out-delim plan))))
+    (outbuf-put-span out sap (walk-pending-start walk) (walk-pending-end walk))
+    (setf (walk-printed walk) t
+          (walk-pending-index walk) 0)))
 
 (declaim (inline %emit-field))
 (defun %emit-field (plan out walk sap end)
@@ -51,11 +71,15 @@ delimiter yet."
     (declare (type fixnum where))
     (setf (walk-range walk) where)
     (when selected
-      (when (walk-printed walk)
-        (outbuf-put-octets out (the (simple-array (unsigned-byte 8) (*))
-                                    (cut-plan-out-delim plan))))
-      (outbuf-put-span out sap (walk-field-start walk) end)
-      (setf (walk-printed walk) t))))
+      ;; The field after one that is held back is the same span, with the
+      ;; delimiter between them, if that is what the plan writes there.
+      (unless (and (cut-plan-merge plan)
+                   (plusp (walk-pending-index walk))
+                   (= (walk-pending-index walk) (1- (walk-index walk))))
+        (%flush-pending plan out walk sap)
+        (setf (walk-pending-start walk) (walk-field-start walk)))
+      (setf (walk-pending-end walk) end
+            (walk-pending-index walk) (walk-index walk)))))
 
 (declaim (inline %end-field))
 (defun %end-field (plan out walk sap position)
@@ -76,6 +100,7 @@ suppresses those."
   (cond
     ((walk-delimited walk)
      (%emit-field plan out walk sap position)
+     (%flush-pending plan out walk sap)
      (outbuf-put-byte out (cut-plan-line-delim plan)))
     ((not (cut-plan-suppress plan))
      (outbuf-put-span out sap (walk-line-start walk) position)

@@ -54,6 +54,9 @@
      :suppress (cut-config-suppress config)
      :line-delim (if (cut-config-zero config) 0 10)
      :whitespace (cut-config-whitespace config)
+     :merge (and fields-p
+                 (not (cut-config-out-delim config))
+                 (null (cut-config-whitespace config)))
      :scanner (and fields-p
                    (null (cut-config-whitespace config))
                    (/= delim (if (cut-config-zero config) 0 10))
@@ -62,8 +65,8 @@
 (defun %open-input (name)
   "Return a descriptor for the input NAME, or NIL, diagnosed."
   ;; Names are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (string= name "-")
+  (declare (type string name))
+  (if (string= (as-text name) "-")
       0
       (handler-case (sb-posix:open name sb-posix:o-rdonly)
         (sb-posix:syscall-error (e)
