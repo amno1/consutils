@@ -15,6 +15,7 @@ wc/tests/plato1g.txt
 wc/tests/plato100.txt
 basenc/tests/bench/data/
 wc/tests/bench/data/
+cut/tests/bench/data/
 
 # Python caches
 __pycache__/

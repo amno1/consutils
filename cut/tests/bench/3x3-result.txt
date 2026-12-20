@@ -1,0 +1,37 @@
+cut CLI, 3 sets x 3 runs: median of per-set best (MB/s)
+(MB/s = 10^6 bytes/s of input; LC_ALL=C)
+gnu:     /usr/bin/cut (cut (GNU coreutils) 9.12)
+generic: /home/arthur/repos/cl/consutils/bin/cut (CUT_NO_SIMD=1)
+avx512:  /home/arthur/repos/cl/consutils/bin/cut
+lisp:    /home/arthur/repos/sbcl-512/run-sbcl.sh
+
+case                         gnu       generic   avx512    a512/gnu  a512/gen  spread%
+csv   256M -d, -f1              4123.1   14031.5   15151.3     3.67x     1.08x    24.6
+csv   256M -d, -f2,9            1485.6    6833.4    9832.8     6.62x     1.44x    12.1
+csv   256M -d, -f1,2,3          2080.4    8356.2   12148.6     5.84x     1.45x    13.6
+csv   256M -d, -f3-              674.4   11462.8   14334.9    21.26x     1.25x    15.9
+csv   256M -d, -f1,3- -O,        653.6   10498.5   11799.9    18.05x     1.12x    15.3
+csv   256M -d, -f2,5,9 -O|      1316.2    6373.0    9240.2     7.02x     1.45x    15.8
+csv   256M -d, -f2,5 --comp      690.6    6986.9    9781.6    14.16x     1.40x    13.9
+csv   256M -d, -s -f2,9         1558.0    6789.1   10307.4     6.62x     1.52x     4.7
+short 128M -d, -f2,6             566.2    2739.6    4578.1     8.09x     1.67x     9.1
+wide  256M -f2,6 (tab)          2990.7   11608.5   15043.5     5.03x     1.30x    17.6
+wide  256M -f3-  (tab)          1756.9   15916.7   17532.2     9.98x     1.10x    14.8
+bytes 256M -b1-20               4446.0   13237.8   19925.5     4.48x     1.51x    11.8
+bytes 256M -b10-30,50-80        3443.4   12127.8   17684.7     5.14x     1.46x    19.6
+long  128M -d, -f1 -O10        11564.6   11093.4   14316.7     1.24x     1.29x    14.0
+long  128M -d, -f2-              780.3   10414.2   13858.4    17.76x     1.33x    23.6
+zero  128M -z -d: -f2,4         1577.7    6808.3    9260.3     5.87x     1.36x    20.8
+
+a512/gnu = avx512 / gnu; a512/gen = avx512 / generic (above 1: faster).
+spread%  = largest difference between 3 set bests relative to median (noisiest column).
+
+--------------------------------------------------------------------------------------
+BENCHMARK LIMITS (read before citing any ratio):
+  * CPU: AMD Ryzen AI 9 365 w/ Radeon 880M (governor: powersave, pin: none)
+  * Input scale: 4x (64M -> 256M, 32M -> 128M), rounds/pass: 1
+  * Measurement: full cold CLI subprocess wall time (includes SBCL image startup
+    vs ~0.4 ms for GNU cut, which compresses ratios on fast runs).
+  * Cache: warm OS page cache, output redirected to /dev/null.
+  * Verification: exact md5sum stdout parity checked once before timed sets.
+--------------------------------------------------------------------------------------

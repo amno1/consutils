@@ -31,6 +31,14 @@ yes 'field1,field2,field3,field4 and then a longer text' \
     | head -c 3000000 > "$WORK/in/csv"
 head -c 700000 /dev/zero | tr '\0' 'x' > "$WORK/in/longline"
 printf '\nshort\n' >> "$WORK/in/longline"
+{
+    printf 'a,b,'
+    yes 'cccc,dddd,eeee,ffff' | head -c 600000 | tr '\n' ','
+    printf '\nfirst,'
+    head -c 300000 /dev/zero | tr '\0' 'y'
+    printf ',last'
+} > "$WORK/in/longdelim"
+head -c 600000 /dev/zero | tr '\0' 'z' > "$WORK/in/longnodelim"
 
 pass=0
 fail=0
@@ -191,6 +199,79 @@ for opt in --help --version; do
 done
 check "double dash end" - -b1 -- "$WORK/in/lines"
 check "dash operand" lines -b1 -- -
+check "empty out delim fields" colon -d: -f1,3 -O ''
+check "empty out delim bytes" lines -b1,3 -O ''
+check "matching out delim merge" colon -d: -f1,2,3- -O :
+# GNU C-escapes the newline as '\n3' in its diagnostic; ours prints it raw.
+"$OURS" -b "$(printf '1\n3')" < "$WORK/in/lines" > "$WORK/ours/out" 2> "$WORK/ours/err"
+ours_rc=$?
+"$GNU" -b "$(printf '1\n3')" < "$WORK/in/lines" > "$WORK/gnu/out" 2> "$WORK/gnu/err"
+gnu_rc=$?
+if [ $ours_rc = $gnu_rc ] && [ ! -s "$WORK/ours/out" ] && [ -s "$WORK/ours/err" ]; then
+    pass=$((pass + 1))
+else
+    fail=$((fail + 1)); echo "FAIL: newline in list"
+fi
+check "decreasing large range" lines -b 18446744073709551614-18446744073709551613
+check "decreasing large field range" colon -f 18446744073709551614-18446744073709551613
+check "multibyte delim rejected" colon -d '—' -f1
+check "latin1 utf8 delim rejected" colon -d 'é' -f1
+
+# Large -O under Linux MAX_ARG_STRLEN (128 KiB) that forces outbuf growth
+bigO=$(head -c 65536 /dev/zero | tr '\0' '-')
+check "large out delim fields" colon -d: -f1,3 -O "$bigO"
+check "large out delim bytes" lines -b1,3 -O "$bigO"
+
+# > 256 KiB (+input-size+) delimited, mid-field, and undelimited lines (with no-NL EOF)
+check "longdelim f1" longdelim -d, -f1
+check "longdelim f2-" longdelim -d, -f2-
+check "longdelim f1,3" longdelim -d, -f1,3
+check "longdelim f2- custom O" longdelim -d, -f2- -O '|'
+check "longdelim f1 suppress" longdelim -d, -s -f1
+check "longnodelim f1" longnodelim -d, -f1
+check "longnodelim suppress" longnodelim -d, -s -f1
+check "longnodelim bytes" longnodelim -b1-20
+
+# Write-error early exit on /dev/full (plain and scanned paths)
+if [ -w /dev/full ]; then
+    for mode in "-b1-5" "-d, -f1,3"; do
+        # shellcheck disable=SC2086
+        "$OURS" $mode < "$WORK/in/csv" > /dev/full 2> "$WORK/ours/err"; ours_rc=$?
+        "$GNU" $mode < "$WORK/in/csv" > /dev/full 2> "$WORK/gnu/err"; gnu_rc=$?
+        if [ "$ours_rc" = "$gnu_rc" ] && [ "$ours_rc" != 0 ] && [ -s "$WORK/ours/err" ]; then
+            pass=$((pass + 1))
+        else
+            fail=$((fail + 1)); echo "FAIL: write error /dev/full: cut $mode"
+        fi
+    done
+fi
+
+# Short pipe reads exercising reader-probe and cross-read line carries
+check_pipe () {
+    name=$1; infile=$2; bs=$3; shift 3
+    for who in gnu ours; do
+        if [ $who = gnu ]; then prog=$GNU; else prog=$OURS; fi
+        ( cd "$WORK/$who" || exit 99
+          dd if="$WORK/in/$infile" bs="$bs" 2>/dev/null | "$prog" "$@" > stdout 2> stderr
+          echo $? > rc
+          sed "s|$prog|cut|g" stderr > stderr.n )
+    done
+    if cmp -s "$WORK/gnu/stdout" "$WORK/ours/stdout" \
+       && cmp -s "$WORK/gnu/stderr.n" "$WORK/ours/stderr.n" \
+       && cmp -s "$WORK/gnu/rc" "$WORK/ours/rc"; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        echo "FAIL: $name: cut $*"
+    fi
+}
+
+check_pipe "pipe colon f2,3" colon 7 -d: -f2,3
+check_pipe "pipe csv f2,4" csv 53 -d, -f2,4
+check_pipe "pipe longdelim f1" longdelim 37 -d, -f1
+check_pipe "pipe longdelim f2-" longdelim 37 -d, -f2-
+check_pipe "pipe longline bytes" longline 63 -b1-20
+check_pipe "pipe ws f2" ws 5 -w -f2
 
 echo "cut: $pass passed, $fail failed"
 [ "$fail" = 0 ]
