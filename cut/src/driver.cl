@@ -26,7 +26,8 @@
 
 (defun %octets (string)
   "The bytes of STRING, a string of bytes."
-  (loop with text of-type text = (as-text string)
+  (declare (type cstring string))
+  (loop with text of-type cstring = string
         with octets = (make-array (length text)
                                   :element-type '(unsigned-byte 8))
         for char across text
@@ -64,9 +65,8 @@
 
 (defun %open-input (name)
   "Return a descriptor for the input NAME, or NIL, diagnosed."
-  ;; Names are strings of any kind.
-  (declare (type string name))
-  (if (string= (as-text name) "-")
+  (declare (type cstring name))
+  (if (string= name "-")
       0
       (handler-case (sb-posix:open name sb-posix:o-rdonly)
         (sb-posix:syscall-error (e)
@@ -76,6 +76,7 @@
 
 (defun %cut-input (plan out name)
   "Cut the input NAME to OUT.  Return true if it was cut without an error."
+  (declare (type cstring name))
   (let ((fd (%open-input name)))
     (when fd
       (let ((errno (cut-fd plan fd out)))
@@ -90,7 +91,9 @@
   (let* ((plan (%config-plan config))
          (out (make-outbuf 1))
          (ok (loop with ok = t
-                   for name in (or (cut-config-files config) '("-"))
+                   for name of-type cstring
+                     in (mapcar #'cstr (or (cut-config-files config)
+                                           '("-")))
                    unless (%cut-input plan out name)
                      do (setf ok nil)
                    finally (return ok)))

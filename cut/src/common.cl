@@ -39,19 +39,6 @@
     (from sb-sys:system-area-pointer)
     (n sb-alien:unsigned-long)))
 
-(deftype text ()
-  "A string that the functions of this system can take apart fast."
-  '(simple-array character (*)))
-
-(declaim (ftype (function (t) (values text &optional)) as-text))
-(defun as-text (string)
-  "STRING as a TEXT, which it is already unless it is a string of bytes."
-  ;; The string is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (if (typep string 'text)
-      string
-      (coerce string 'text)))
-
 (declaim (inline %memrchr))
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-alien:define-alien-routine ("memrchr" %memrchr)

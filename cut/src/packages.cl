@@ -20,6 +20,8 @@
   (:nicknames #:cut)
   (:use #:cl #:cut.api)
   (:import-from #:conslib.common
+   #:cstring
+   #:cstr
    #:program-usage-failure
    #:argmatch
    #:argmatch-message

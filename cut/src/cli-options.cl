@@ -28,7 +28,7 @@
   "What the command line asks for."
   (files nil :type list)
   (mode nil :type (member nil :bytes :fields))
-  (list nil :type (or null text))
+  (list nil :type (or null cstring))
   (delim nil :type (or null (unsigned-byte 8)))
   (out-delim nil :type (or null string))
   (suppress nil :type boolean)
@@ -113,18 +113,19 @@ Each range is one of:
 
 (defun %set-list (config mode text)
   "Make TEXT the LIST of CONFIG, for MODE."
+  (declare (type cstring text))
   (when (cut-config-mode config)
     (program-usage-failure "only one list may be specified"))
   (setf (cut-config-mode config) mode
-        (cut-config-list config) (as-text text)))
+        (cut-config-list config) text))
 
 (defun %set-delimiter (config text)
   "Make TEXT, one byte, the input delimiter of CONFIG.  An empty one is NUL."
-  (let ((text (as-text text)))
-    (when (> (length text) 1)
-      (program-usage-failure "the delimiter must be a single character"))
-    (setf (cut-config-delim config)
-          (if (zerop (length text)) 0 (char-code (char text 0))))))
+  (declare (type cstring text))
+  (when (> (length text) 1)
+    (program-usage-failure "the delimiter must be a single character"))
+  (setf (cut-config-delim config)
+        (if (zerop (length text)) 0 (char-code (char text 0)))))
 
 (defun %whitespace-mode (value)
   "What the argument VALUE of -w asks for: :TRIMMED if it is 'trimmed' or an

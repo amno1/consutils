@@ -62,7 +62,7 @@ or -1 for one that is not given, and whether there is a dash."
   "The number in TEXT at START and the index where its digits end.  A number
 that does not fit in 64 bits is an error.  One that is too large to count is
 the open end."
-  (declare (type text text)
+  (declare (type cstring text)
            (type fixnum start))
   (loop with limit of-type (unsigned-byte 64) = (floor +largest-position+ 10)
         with value of-type (unsigned-byte 64) = 0
@@ -84,7 +84,7 @@ the open end."
 
 (defun %end-of-item-p (text pos)
   "True if POS is the end of an item of TEXT: the end, a comma or a blank."
-  (declare (type text text)
+  (declare (type cstring text)
            (type fixnum pos))
   (or (>= pos (length text))
       (member (char text pos) '(#\, #\Space #\Tab #\Newline))))
@@ -108,7 +108,7 @@ the open end."
 
 (defun %read-item (text start fields-p)
   "The item of TEXT at START as (LO . HI), and where it ends."
-  (declare (type text text)
+  (declare (type cstring text)
            (type fixnum start))
   (multiple-value-bind (invalid numbered large range) (%number-words fields-p)
     (declare (ignore numbered large))
@@ -176,7 +176,7 @@ them."
   "The sorted ranges that the LIST TEXT of cut names, as a vector of LO, HI,
 LO, HI, and so on, from 1.  FIELDS-P says the positions are fields, for the
 words of the diagnostics.  Signal a LIST-ERROR if TEXT is not valid."
-  (declare (type text text))
+  (declare (type cstring text))
   (loop with pos of-type fixnum = 0
         with ranges = '()
         do (multiple-value-bind (range end) (%read-item text pos fields-p)

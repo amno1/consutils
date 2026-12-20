@@ -19,6 +19,7 @@
 (defpackage #:cut.api
   (:use #:cl)
   (:import-from #:conslib.common
+   #:cstring
    #:errno
    #:%read
    #:%free)
@@ -32,7 +33,6 @@
    #:full-write)
   (:export
    #:text
-   #:as-text
    #:list-error
    #:list-error-text
    #:parse-range-list
