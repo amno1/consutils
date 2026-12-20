@@ -34,21 +34,27 @@
 
 (deftype mode-type () '(member :control :input :output :local :combination))
 
-(defstruct mode-entry
-  (name "" :type cstring)
-  (type :control :type mode-type)
-  (flags 0 :type fixnum)
-  (bits 0 :type (unsigned-byte 32))
-  (mask 0 :type (unsigned-byte 32)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defstruct mode-entry
+    (name "" :type cstring)
+    (type :control :type mode-type)
+    (flags 0 :type fixnum)
+    (bits 0 :type (unsigned-byte 32))
+    (mask 0 :type (unsigned-byte 32)))
 
-;; TODO: couldn't we generate *mode-info* and *control-info* data at compile time?
+  (defmethod make-load-form ((entry mode-entry) &optional environment)
+    (make-load-form-saving-slots entry :environment environment))
 
-(declaim (inline %m))
-(defun %m (name type flags bits mask)
-  (make-mode-entry :name name :type type :flags flags :bits bits :mask mask))
+  (defun %m (name type flags bits mask)
+    (make-mode-entry :name name :type type :flags flags :bits bits :mask mask)))
+
+(defmacro compile-time-list (&rest forms)
+  "A list of the values of FORMS, which are evaluated while compiling.  The
+list is stored in the compiled file, so building it costs nothing at startup."
+  `(quote ,(mapcar #'eval forms)))
 
 (defparameter *mode-info*
-  (list
+  (compile-time-list
    (%m "parenb"   :control +rev+ +parenb+ 0)
    (%m "parodd"   :control +rev+ +parodd+ 0)
    (%m "cmspar"   :control +rev+ +cmspar+ 0)
@@ -143,17 +149,20 @@
    (%m "crt"      :combination +omit+ 0 0)
    (%m "dec"      :combination +omit+ 0 0)))
 
-(defstruct control-entry
-  (name "" :type cstring)
-  (saneval 0 :type (unsigned-byte 8))
-  (offset 0 :type fixnum))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defstruct control-entry
+    (name "" :type cstring)
+    (saneval 0 :type (unsigned-byte 8))
+    (offset 0 :type fixnum))
 
-(declaim (inline %c))
-(defun %c (name saneval offset)
-  (make-control-entry :name name :saneval saneval :offset offset))
+  (defmethod make-load-form ((entry control-entry) &optional environment)
+    (make-load-form-saving-slots entry :environment environment))
+
+  (defun %c (name saneval offset)
+    (make-control-entry :name name :saneval saneval :offset offset)))
 
 (defparameter *control-info*
-  (list
+  (compile-time-list
    (%c "intr"    +cintr+    +vintr+)
    (%c "quit"    +cquit+    +vquit+)
    (%c "erase"   +cerase+   +verase+)
