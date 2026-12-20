@@ -58,6 +58,7 @@
    #:cons-re-simd-safe-p
    #:simd-available-p
    #:cut-fd
-   #:cut-fd-parallel))
+   #:cut-fd-parallel
+   #:cut-octets))
 
 ;;; packages-api.cl ends here
