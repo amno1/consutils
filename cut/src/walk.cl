@@ -586,6 +586,9 @@ scanning from (MAX START PROBE) through the last full 64-byte block. Returns
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index start probe fill))
+  (when (or (cut-plan-chars-p plan) (cut-plan-no-partial plan))
+    (return-from walk-bytes-chunk
+      (walk-utf8-bytes-chunk plan out sap start probe fill)))
   (let* ((first (max start probe))
          (full-end (the buffer-index
                         (+ first (logand (the fixnum (- fill first)) -64)))))
@@ -601,6 +604,137 @@ scanning from (MAX START PROBE) through the last full 64-byte block. Returns
                      pos stopped)
                (when (< pos full-end)
                  (outbuf-reserve out need)))
+          finally (return (values line-start pos)))))
+
+(defmacro %fused-utf8-bytes-loop ()
+  "ASCII-fast-path SIMD newline scan for UTF-8 -c / -b -n over SAP[FIRST..FULL-END).
+Returns (VALUES LINE-START STOPPED NEED). NEED = -1 signals a non-ASCII byte at
+STOPPED so the caller processes that line with %PUT-LINE."
+  (if (plusp (the fixnum (regex-simd-width 1)))
+      `(locally (declare (optimize (speed 3) (safety 0)))
+         (let ((cn (%broadcast-8 line-delim))
+               (base first))
+           (declare (type buffer-index base))
+           (loop while (< base full-end)
+                 do (%with-loaded-word (v0 v1 sap base)
+                      (unless (zerop (%loaded-nonascii-mask v0 v1))
+                        (setf (outbuf-fill out) out-fill)
+                        (return-from %walk-utf8-bytes-words
+                          (values line-start base -1)))
+                      (let ((nl (%loaded-mask v0 v1 cn)))
+                        (declare (type (unsigned-byte 64) nl))
+                        (unless (zerop nl)
+                          (let* ((pre (min (the fixnum (- base line-start)) max-byte))
+                                 (extra (if (zerop per-line-extra)
+                                            0
+                                            (the fixnum (* (fpopcount nl)
+                                                           per-line-extra))))
+                                 (need (the fixnum (+ pre 64 extra))))
+                            (declare (type fixnum pre extra need))
+                            (when (> need (the fixnum (- out-size out-fill)))
+                              (setf (outbuf-fill out) out-fill)
+                              (return-from %walk-utf8-bytes-words
+                                (values line-start base need))))
+                          (loop until (zerop nl)
+                                do (let* ((low (logand nl (ldb (byte 64 0) (- nl))))
+                                          (bit (1- (integer-length low)))
+                                          (nl-pos (the buffer-index (+ base bit))))
+                                     (declare (type (unsigned-byte 64) low)
+                                              (type (integer -1 63) bit))
+                                     (setf nl (logand nl (1- nl))
+                                           out-fill
+                                           (%put-bytes-line-inline
+                                            sap out-sap out-fill line-start nl-pos
+                                            ranges ranges-len out-delim line-delim)
+                                           line-start
+                                           (the buffer-index (1+ nl-pos))))))))
+                    (setf base (the buffer-index (+ base 64))))
+           (setf (outbuf-fill out) out-fill)
+           (values line-start full-end 0)))
+      `(values line-start first 0)))
+
+(defun %walk-utf8-bytes-words (plan out sap line-start first full-end)
+  "ASCII-fast-path SIMD walker for UTF-8 -c / -b -n."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index line-start first full-end)
+           #+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT") '(and) '(or))
+           (sb-ext:unpin-nil)
+           #+#.(cl:if (cl:find-symbol "UNPIN-THREAD" "SB-EXT") '(and) '(or))
+           (sb-ext:unpin-thread))
+  (let* ((out-sap (outbuf-sap out))
+         (out-fill (outbuf-fill out))
+         (out-size (outbuf-size out))
+         (ranges (cut-plan-ranges plan))
+         (ranges-len (length ranges))
+         (max-byte (if (zerop ranges-len) 0 (aref ranges (1- ranges-len))))
+         (out-delim (cut-plan-out-delim plan))
+         (per-line-extra (if (and out-delim (> ranges-len 2))
+                             (the fixnum (* (the fixnum (1- (ash ranges-len -1)))
+                                            (length out-delim)))
+                             0))
+         (line-delim (cut-plan-line-delim plan)))
+    (declare (type sb-sys:system-area-pointer out-sap)
+             (type fixnum out-fill out-size ranges-len max-byte per-line-extra)
+             (type (simple-array fixnum (*)) ranges)
+             (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
+             (type (unsigned-byte 8) line-delim)
+             (ignorable max-byte per-line-extra))
+    (%fused-utf8-bytes-loop)))
+
+(defun walk-utf8-bytes-chunk (plan out sap start probe fill)
+  "Cut complete lines for UTF-8 -c / -b -n from SAP[START..FILL). Pure-ASCII
+lines stay on SIMD; non-ASCII lines fall back to %PUT-LINE."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index start probe fill))
+  (let ((line-delim (cut-plan-line-delim plan))
+        (line-start start))
+    (declare (type (unsigned-byte 8) line-delim)
+             (type buffer-index line-start))
+    ;; If a partial line carried over from an earlier read, finish it first
+    ;; because its prefix [START..PROBE) may contain non-ASCII bytes.
+    (when (> probe start)
+      (let ((nl (find-byte sap probe fill line-delim)))
+        (declare (type fixnum nl))
+        (when (< nl 0)
+          (return-from walk-utf8-bytes-chunk (values start fill)))
+        (%put-line plan out sap start nl)
+        (setf line-start (the buffer-index (1+ nl)))))
+    (loop with pos of-type buffer-index = line-start
+          with utf8-streak of-type fixnum = 0
+          for full-end of-type buffer-index
+            = (the buffer-index (+ pos (logand (the fixnum (- fill pos)) -64)))
+          while (and (< pos full-end) (null (outbuf-error out)))
+          do (multiple-value-bind (new-start stopped need)
+                 (%walk-utf8-bytes-words plan out sap line-start pos full-end)
+               (declare (type buffer-index new-start stopped)
+                        (type fixnum need))
+               (when (> stopped pos)
+                 (setf utf8-streak 0))
+               (setf line-start new-start
+                     pos stopped)
+               (when (< pos full-end)
+                 (cond
+                   ((< need 0)
+                    (let ((nl (find-byte sap pos fill line-delim)))
+                      (declare (type fixnum nl))
+                      (when (< nl 0)
+                        (return-from walk-utf8-bytes-chunk
+                          (values line-start fill)))
+                      (%put-line plan out sap line-start nl)
+                      (setf line-start (the buffer-index (1+ nl))
+                            pos line-start)
+                      (incf utf8-streak)
+                      ;; Stop ping-ponging on UTF-8-dense chunks; let
+                      ;; %CUT-PLAIN-LINES finish the rest of the buffer.
+                      (when (>= utf8-streak 4)
+                        (return-from walk-utf8-bytes-chunk
+                          (values line-start line-start)))))
+                   (t
+                    (outbuf-reserve out need)))))
           finally (return (values line-start pos)))))
 
 ;;; walk.cl ends here
