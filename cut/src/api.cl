@@ -29,14 +29,17 @@
 from 1, of the bytes, or with FIELDS-P of the fields, that are written.  DELIM
 ends a field in the input, and OUT-DELIM, bytes or NIL, is written between
 ranges of bytes or between fields, and a plan for fields has one.  With
-SUPPRESS a line without DELIM is not written.  LINE-DELIM ends a line."
+SUPPRESS a line without DELIM is not written.  LINE-DELIM ends a line.  If
+WHITESPACE is :UNTRIMMED or :TRIMMED, a run of blanks ends a field instead of
+DELIM, and :TRIMMED ignores the blanks at both ends of a line."
   (ranges (make-array 0 :element-type 'fixnum)
    :type (simple-array fixnum (*)))
   (fields-p nil :type boolean)
   (delim 9 :type (unsigned-byte 8))
   (out-delim nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (suppress nil :type boolean)
-  (line-delim 10 :type (unsigned-byte 8)))
+  (line-delim 10 :type (unsigned-byte 8))
+  (whitespace nil :type (member nil :untrimmed :trimmed)))
 
 ;;; Bytes
 
@@ -60,6 +63,66 @@ SUPPRESS a line without DELIM is not written.  LINE-DELIM ends a line."
                                                       len))))
            (setf printed t)))
 
+;;; Blanks
+
+(declaim (inline %find-blank))
+(defun %find-blank (sap start end)
+  "The offset of the first space or tab in SAP[START..END), or -1."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (loop for i of-type fixnum from start below end
+        for byte = (sb-sys:sap-ref-8 sap i)
+        when (or (= byte 32) (= byte 9))
+          do (return i)
+        finally (return -1)))
+
+(declaim (inline %skip-blanks))
+(defun %skip-blanks (sap start end)
+  "The offset of the first byte of SAP[START..END) that is not a space or a
+tab, or END."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (loop for i of-type fixnum from start below end
+        for byte = (sb-sys:sap-ref-8 sap i)
+        unless (or (= byte 32) (= byte 9))
+          do (return i)
+        finally (return end)))
+
+(declaim (inline %trim-line))
+(defun %trim-line (sap start end)
+  "The start and the end of the line SAP[START..END) without the blanks at
+both of its ends."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (let ((first (%skip-blanks sap start end)))
+    (declare (type fixnum first))
+    (loop for last of-type fixnum downfrom end above first
+          for byte = (sb-sys:sap-ref-8 sap (1- last))
+          unless (or (= byte 32) (= byte 9))
+            do (return (values first last))
+          finally (return (values first first)))))
+
+(declaim (inline %next-delimiter))
+(defun %next-delimiter (plan sap start end)
+  "The offset of the next delimiter of PLAN in SAP[START..END), or -1."
+  (declare (type cut-plan plan)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start end))
+  (if (cut-plan-whitespace plan)
+      (%find-blank sap start end)
+      (find-byte sap start end (cut-plan-delim plan))))
+
+(declaim (inline %after-delimiter))
+(defun %after-delimiter (plan sap delimiter end)
+  "Where the next field begins, given the DELIMITER found at that offset.  A
+run of blanks is one delimiter."
+  (declare (type cut-plan plan)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum delimiter end))
+  (if (cut-plan-whitespace plan)
+      (%skip-blanks sap delimiter end)
+      (1+ delimiter)))
+
 ;;; Fields
 
 (defun %field-selected-p (ranges index range)
@@ -82,14 +145,13 @@ delimiter, with the output delimiter between them."
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (loop with ranges = (cut-plan-ranges plan)
-        with delim = (cut-plan-delim plan)
         with out-delim = (the (simple-array (unsigned-byte 8) (*))
                              (cut-plan-out-delim plan))
         with field-start of-type fixnum = start
         with range of-type fixnum = 0
         with printed = nil
         for index of-type fixnum from 1
-        for next of-type fixnum = (find-byte sap field-start end delim)
+        for next of-type fixnum = (%next-delimiter plan sap field-start end)
         for field-end of-type fixnum = (if (< next 0) end next)
         do (multiple-value-bind (selected where)
                (%field-selected-p ranges index range)
@@ -100,7 +162,7 @@ delimiter, with the output delimiter between them."
                (outbuf-put-span out sap field-start field-end)
                (setf printed t)))
         until (or (< next 0) (>= range (length ranges)))
-        do (setf field-start (1+ next))))
+        do (setf field-start (%after-delimiter plan sap next end))))
 
 (defun %put-line (plan out sap start end)
   "Write the selected parts of the line SAP[START..END), and its end.  Write
@@ -109,10 +171,12 @@ nothing for a line without a delimiter if the plan suppresses those."
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
+  (when (eq (cut-plan-whitespace plan) :trimmed)
+    (multiple-value-setq (start end) (%trim-line sap start end)))
   (cond
     ((not (cut-plan-fields-p plan))
      (%put-selected-bytes plan out sap start end))
-    ((< (find-byte sap start end (cut-plan-delim plan)) 0)
+    ((< (%next-delimiter plan sap start end) 0)
      (when (cut-plan-suppress plan)
        (return-from %put-line nil))
      (outbuf-put-span out sap start end))

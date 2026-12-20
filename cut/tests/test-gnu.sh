@@ -23,6 +23,8 @@ printf 'a\tb\tc\n1\t2\t3\nx\n' > "$WORK/in/tabs"
 printf 'no newline:at end' > "$WORK/in/nonl"
 printf 'a\0b\0c:d\0' > "$WORK/in/zero"
 printf 'one\0two:2\0' > "$WORK/in/zero2"
+printf '  a  b \t c  \nx\n\n   \n one two\tthree\n a\nb  \n' > "$WORK/in/ws"
+printf 'a b\0 c  d \0e\0' > "$WORK/in/wsz"
 : > "$WORK/in/empty"
 head -c 2000000 /dev/urandom > "$WORK/in/random"
 yes 'field1,field2,field3,field4 and then a longer text' \
@@ -82,6 +84,40 @@ for f in lines colon tabs nonl zero empty random csv longline; do
     done
 done
 
+for f in ws wsz lines csv random; do
+    for list in 1 2 3 5 1,3 2- -2 1-3,5 4-5,1 9 1-; do
+        for w in -w --whitespace-delimited=trimmed --whitespace-delimited=tri \
+                 --whitespace-delimited; do
+            check "w $f" $f $w -f $list
+            check "w suppress $f" $f $w -s -f $list
+            # The complement of 1- is the case of the GNU quirk above.
+            [ "$list" = 1- ] ||
+                check "w complement $f" $f $w -f $list --complement
+            check "w out $f" $f $w -f $list -O,
+            check "w z $f" $f $w -z -f $list
+        done
+        check "F $f" $f -F $list
+        check "F suppress $f" $f -s -F $list
+        check "F out $f" $f -F $list -O:
+        check "F out first $f" $f -O: -F $list
+        check "F delim $f" $f -d: -F $list
+        check "F trimmed $f" $f -F $list --whitespace-delimited=trimmed
+        check "F w $f" $f -wF $list
+    done
+done
+
+check "w and d" ws -w -d: -f1
+check "d and w" ws -d: -w -f1
+check "w and d trimmed" ws --whitespace-delimited=trimmed -d: -f1
+check "w with bytes" ws -w -b1
+check "w without list" ws -w
+check "w bad argument" ws -w --whitespace-delimited=x -f1
+check "w equals short" ws -w=trimmed -f1
+check "F and f" ws -F1 -f1
+check "F and b" ws -F1 -b1
+check "F and F" ws -F1 -F2
+check "F without argument" ws -F
+check "w F combined" ws -wF1
 check "nul delimiter" zero -d '' -f 1,2
 check "empty delimiter" lines -d '' -f 1
 check "blank list" lines -b '1 3'

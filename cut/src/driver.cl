@@ -52,7 +52,8 @@
                        (%octets (cut-config-out-delim config)))
                       (fields-p (%octets (string (code-char delim)))))
      :suppress (cut-config-suppress config)
-     :line-delim (if (cut-config-zero config) 0 10))))
+     :line-delim (if (cut-config-zero config) 0 10)
+     :whitespace (cut-config-whitespace config))))
 
 (defun %open-input (name)
   "Return a descriptor for the input NAME, or NIL, diagnosed."

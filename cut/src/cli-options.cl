@@ -33,7 +33,9 @@
   (out-delim nil :type (or null string))
   (suppress nil :type boolean)
   (complement nil :type boolean)
-  (zero nil :type boolean))
+  (zero nil :type boolean)
+  (whitespace nil :type (member nil :untrimmed :trimmed))
+  (big-f nil :type boolean))
 
 (declaim (type list *long-options*))
 (defparameter *long-options*
@@ -47,10 +49,11 @@
     ("output-delimiter" :required #\O)
     ("complement"       nil       :complement)
     ("zero-terminated"  nil       #\z)
+    ("whitespace-delimited" :optional #\w)
     ("help"             nil       :help)
     ("version"          nil       :version)))
 
-(defparameter *short-options* "b:c:f:d:nsO:z")
+(defparameter *short-options* "b:c:f:F:d:nsO:wz")
 
 (defun print-help (&optional (stream *standard-output*))
   "Write the --help text to STREAM."
@@ -71,6 +74,8 @@ Mandatory arguments to long options are mandatory for short options too.
   -f, --fields=LIST
          select only these fields;  also print any line that contains no
          delimiter character, unless the -s option is specified
+  -F LIST
+         like -f, but also implies -w and -O ' '
   -n, --no-partial
          with -b, do not print partial multibyte characters
   -O, --output-delimiter=STRING
@@ -78,6 +83,9 @@ Mandatory arguments to long options are mandatory for short options too.
          the default is to use the input delimiter
   -s, --only-delimited
          do not print lines not containing delimiters
+  -w, --whitespace-delimited[=trimmed]
+         use a run of blank characters as the field delimiter;
+         with 'trimmed', ignore leading and trailing blanks
   -z, --zero-terminated
          line delimiter is NUL, not newline
       --help
@@ -85,7 +93,7 @@ Mandatory arguments to long options are mandatory for short options too.
       --version
          output version information and exit
 
-Use one, and only one of -b, -c or -f.  Each LIST is made up of one
+Use one, and only one of -b, -c, -f or -F.  Each LIST is made up of one
 range, or many ranges separated by commas.  Selected input is written
 in the same order that it is read, and is written exactly once.
 Each range is one of:
@@ -118,26 +126,54 @@ Each range is one of:
     (setf (cut-config-delim config)
           (if (zerop (length text)) 0 (char-code (char text 0))))))
 
+(defun %whitespace-mode (value)
+  "What the argument VALUE of -w asks for: :TRIMMED if it is 'trimmed' or an
+abbreviation of it, :UNTRIMMED if there is none.  Exit on any other."
+  (if (null value)
+      :untrimmed
+      (multiple-value-bind (mode problem)
+          (argmatch value '(("trimmed" . :trimmed)))
+        (if problem
+            (program-usage-failure
+             "~a" (argmatch-message problem value "--whitespace-delimited"
+                                    '("trimmed")))
+            mode))))
+
 (defun %apply-option (config key value)
   "Set what the option KEY, with the argument VALUE, asks for in CONFIG."
   (case key
     (#\b (%set-list config :bytes value))
     (#\c (%set-list config :bytes value))
     (#\f (%set-list config :fields value))
+    (#\F (%set-list config :fields value)
+         (setf (cut-config-big-f config) t))
+    (#\w (setf (cut-config-whitespace config) (%whitespace-mode value)))
     (#\d (%set-delimiter config value))
     (#\O (setf (cut-config-out-delim config) value))
     (#\s (setf (cut-config-suppress config) t))
     (#\z (setf (cut-config-zero config) t))
     (:complement (setf (cut-config-complement config) t))))
 
+(defun %imply-whitespace (config)
+  "Make what -F implies the setting of CONFIG: blanks as delimiter, unless
+there is a delimiter, and a space for the output delimiter."
+  (when (cut-config-big-f config)
+    (unless (or (cut-config-delim config) (cut-config-whitespace config))
+      (setf (cut-config-whitespace config) :untrimmed))
+    (unless (cut-config-out-delim config)
+      (setf (cut-config-out-delim config) " "))))
+
 (defun %check-config (config)
   "Exit with a usage error if CONFIG is not a valid combination."
   (let ((mode (cut-config-mode config)))
     (cond
+      ((and (cut-config-delim config) (cut-config-whitespace config))
+       (program-usage-failure "-d and -w are mutually exclusive"))
       ((null mode)
        (program-usage-failure
         "you must specify a list of bytes, characters, or fields"))
-      ((and (cut-config-delim config) (not (eq mode :fields)))
+      ((and (or (cut-config-delim config) (cut-config-whitespace config))
+            (not (eq mode :fields)))
        (program-usage-failure "an input delimiter makes sense~%~
                                ~aonly when operating on fields" #\Tab))
       ((and (cut-config-suppress config) (not (eq mode :fields)))
@@ -159,9 +195,10 @@ usage error."
                                :value value)
             ((:help :version)
              (return-from parse-cli-args (values config key)))
-            ((#\b #\c #\f #\d #\O #\n #\s #\z :complement)
+            ((#\b #\c #\f #\F #\d #\O #\n #\s #\w #\z :complement)
              (%apply-option config key value))))
     (%check-config config)
+    (%imply-whitespace config)
     (values config nil)))
 
 ;;; cli-options.cl ends here

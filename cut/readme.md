@@ -30,7 +30,8 @@ a-c
 
 This is a prototype.
 
-- `-F` and `-w` of GNU 9.12 are not implemented.
+- `-w` takes only spaces and tabs as blanks, as GNU does in the C locale.
+  GNU may count other blanks in a UTF-8 locale.
 - `-c` selects bytes, as `-b`, and `-n` is accepted and ignored. The program
   does not decode multibyte characters.
 - `cut -d: -f1- --complement`, with a line without delimiter in an input where

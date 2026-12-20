@@ -21,6 +21,8 @@
   (:use #:cl #:cut.api)
   (:import-from #:conslib.common
    #:program-usage-failure
+   #:argmatch
+   #:argmatch-message
    #:*help-header*
    #:define-main
    #:usage-failure
