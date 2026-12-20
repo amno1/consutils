@@ -81,6 +81,44 @@ package:
 ;; => #(98 10)
 ```
 
+The difference between `sh:cut` and `sh:cut-string`:
+
+- **`sh:cut`** ([shellutils.cl](../shellutils/src/shellutils.cl#L307-L352)) works on **files** (a path, a list of paths, or `nil`/`"-"` for stdin fd `0`) and writes to `:stream` (default `*standard-output*`). It returns an exit status (`0` or `1` on file open/read/write errors).
+- **`sh:cut-string`** ([shellutils.cl](../shellutils/src/shellutils.cl#L354-L381)) works strictly **in memory** on a `string` or octet vector (`(vector (unsigned-byte 8))`) and returns the same type (`string` or `(simple-array (unsigned-byte 8) (*))`).
+
+| | `sh:cut` | `sh:cut-string` |
+|---|---|---|
+| **Input** | File path(s), or `nil`/`"-"` (stdin fd `0`) | `string` or octet vector |
+| **Output** | Written to `:stream` (default `*standard-output*`; any Lisp output stream via `call-with-output-fd`, or `nil` for `/dev/null`) | Returned as a `string` or `(simple-array (unsigned-byte 8) (*))` |
+| **Return value** | Exit status (`0` or `1`) | Cut result |
+| **Engine** | `cut.api:cut-fd` (streaming, optional `:threads`) | `cut.api:cut-octets` (single-threaded, no files/FDs) |
+| **`:utf8` option** | Uses `conslib.common:utf8-locale-p` | Configurable `:utf8` (defaults to `utf8-locale-p`) |
+
+`sh:cut-string` never returns `nil`. On no results (empty input, all lines
+suppressed with `:only-delimited t`, or no matching field/byte on a line without
+a trailing newline), it returns an empty sequence matching the input type (`""`
+or `#()`).
+
+On invalid input or options, it signals an error:
+
+- **`TYPE-ERROR`** ([shellutils.cl](../shellutils/src/shellutils.cl#L369-L377)) if `input` is not a `string` or `(vector (unsigned-byte 8))` (e.g., `nil`, a pathname, or a stream).
+- **`SIMPLE-ERROR`** (`error`) from `%cut-build-plan` ([shellutils.cl](../shellutils/src/shellutils.cl#L224-L280), shared with `sh:cut`) for:
+  - Missing or multiple mode specs (`:bytes`, `:chars`, `:fields`).
+  - Invalid range list (e.g., `"0"`, `"3-1"`, `"abc"`) — re-signals `cut.api:list-error` as `"cut: ~a"`.
+  - Invalid `:whitespace` mode (expected `nil`, `t`, `:untrimmed`, `:trimmed`, or `"trimmed"`).
+  - Invalid `:delimiter` / `:output-delimiter` designator, or a multi-character `:delimiter`.
+  - Conflicting options (`:delimiter` with `:whitespace`, or `:delimiter` / `:whitespace` / `:only-delimited` without `:fields`).
+
+Edge cases that do not error:
+
+- Invalid UTF-8 bytes (when `:utf8 t`): treated as 1-byte characters by `cut`; when returning a string, `%decode` ([streams.cl](../shellutils/src/streams.cl#L46-L52)) catches `sb-int:character-decoding-error` and falls back to `:latin-1`.
+- Wide characters (`char-code >= 256`) with `:utf8 nil`: `conslib.common:string-bytes` (`conslib/src/common.cl`) truncates each code to its low 8 bits instead of signaling.
+
+To capture `sh:cut` output as a string, wrap it in `with-output-to-string` and
+pass `:stream` (handled by `conslib.io:call-with-output-fd` in
+`conslib/src/io.cl`). To write `sh:cut-string` output to a stream, pass its
+return value to `write-string` (or `write-sequence` for octets).
+
 ## Details
 
 ### Architecture
