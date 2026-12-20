@@ -273,5 +273,47 @@ check_pipe "pipe longdelim f2-" longdelim 37 -d, -f2-
 check_pipe "pipe longline bytes" longline 63 -b1-20
 check_pipe "pipe ws f2" ws 5 -w -f2
 
+# UTF-8 locale parity tests against GNU cut
+if LC_ALL=C.UTF-8 true 2>/dev/null; then
+    export LC_ALL=C.UTF-8
+    printf 'åäö\naé😀z\na😀z\naa😀z\nASCII only line\n\xffa\xc3\x28b\n' > "$WORK/in/utf8"
+    printf 'a—b—c—d\nå—ä—ö\nnodelim\n—x—\n\n' > "$WORK/in/utf8delim"
+    printf '  a\xe3\x80\x80b\xe2\x80\x83c\xc2\xa0d  \n\xe3\x80\x80\xe3\x80\x80x\xe3\x80\x80\nplain\n' > "$WORK/in/utf8ws"
+    # Mixed ASCII + UTF-8 > 256 KiB to exercise SIMD fast-path + fallback + parallel
+    {
+        yes '0123456789abcdef0123456789abcdef' | head -c 200000
+        printf 'åäöé😀—line\n'
+        yes 'åäö,éèê,😀🎉,plain' | head -c 200000
+    } > "$WORK/in/utf8big"
+
+    for list in 1 2 3 1-2 2-3 2- -2 1,2 1,3 1-2,3-4 2,5- \
+                1,2,3-4 1-2,5-6 1-2,4-5,6 1-2,3-5,6 1,3,5 1,4,5 1,5-6; do
+        check "utf8 -c $list" utf8 -c "$list"
+        check "utf8 -c $list -O:" utf8 -c "$list" -O:
+        check "utf8 -c $list comp" utf8 -c "$list" --complement
+        check "utf8 -b -n $list" utf8 -b "$list" -n
+        check "utf8 -b -n $list -O:" utf8 -b "$list" -n -O:
+        check "utf8 -b -n $list comp" utf8 -b "$list" -n --complement
+    done
+    check "utf8big -c" utf8big -c 1-5,10-20 -O:
+    check "utf8big -b -n" utf8big -b 1-5,10-20 -n -O:
+
+    for list in 1 2 2- 1,3 2,4-; do
+        check "utf8 -d emdash $list" utf8delim -d '—' -f "$list"
+        check "utf8 -d emdash -s $list" utf8delim -d '—' -s -f "$list"
+        check "utf8 -d emdash -O $list" utf8delim -d '—' -f "$list" -O '·'
+    done
+    check "utf8 -d two chars rejected" utf8delim -d '——' -f1
+    check "utf8 -d raw invalid byte" utf8 -d "$(printf '\x80')" -f1
+
+    for w in -w --whitespace-delimited=trimmed; do
+        for list in 1 2 3 1,3 2-; do
+            check "utf8 $w $list" utf8ws $w -f "$list"
+            check "utf8 $w -s $list" utf8ws $w -s -f "$list"
+        done
+    done
+    check "utf8 -F" utf8ws -F 1,2
+fi
+
 echo "cut: $pass passed, $fail failed"
 [ "$fail" = 0 ]
