@@ -34,18 +34,15 @@
   "An input descriptor FD with the buffer it is read into. SAP points at the
 buffer, which holds SIZE bytes. The first FILL bytes are data that was read, and
 those from START on are not cut yet. PROBE is the offset up to which we know
-there is no line delimiter after START. NL-BITS and DL-BITS hold the masks of
-the block that is being cut."
+there is no line delimiter after START (plain mode). WALK holds the field
+scanner state across reads in scanned mode."
   (fd 0 :type fixnum)
   (size +input-size+ :type fixnum)
   (sap (alloc-pages +input-size+) :type sb-sys:system-area-pointer)
   (fill 0 :type fixnum)
   (start 0 :type fixnum)
   (probe 0 :type fixnum)
-  (nl-bits (make-array 0 :element-type '(unsigned-byte 64))
-   :type (simple-array (unsigned-byte 64) (*)))
-  (dl-bits (make-array 0 :element-type '(unsigned-byte 64))
-   :type (simple-array (unsigned-byte 64) (*))))
+  (walk (make-walk) :type walk))
 
 (defun %cut-plain-lines (plan out reader)
   "Cut every complete line in READER one line at a time, and move START past
@@ -57,87 +54,129 @@ them."
         with fill of-type fixnum = (reader-fill reader)
         with line-delim = (cut-plan-line-delim plan)
         with start of-type fixnum = (reader-start reader)
-        for nl of-type fixnum = (find-byte sap start fill line-delim)
-        while (>= nl 0)
+        with from of-type fixnum = (max start (reader-probe reader))
+        for nl of-type fixnum = (find-byte sap from fill line-delim)
+        while (and (>= nl 0) (null (outbuf-error out)))
         do (%put-line plan out sap start nl)
-           (setf start (1+ nl))
-        finally (setf (reader-start reader) start)))
-
-(defun %ensure-masks (reader n)
-  "Make NL-BITS and DL-BITS of READER big enough for the masks of N bytes."
-  (declare (type reader reader)
-           (type fixnum n))
-  (let ((words (ceiling n 64)))
-    (when (< (length (reader-nl-bits reader)) words)
-      (setf (reader-nl-bits reader)
-            (make-array words :element-type '(unsigned-byte 64))
-            (reader-dl-bits reader)
-            (make-array words :element-type '(unsigned-byte 64))))))
+           (setf start (1+ nl)
+                 from start)
+        finally (setf (reader-start reader) start
+                      (reader-probe reader) (if (< nl 0) fill start))))
 
 (defun %cut-scanned-lines (plan out reader)
-  "Cut every complete line in READER and move START past them. The delimiters
-are found from bit masks, a whole block at a time."
+  "Walk all full 64-byte blocks in READER using the fused SIMD loop and advance
+START to the start of the remaining < 64-byte tail."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  ;; The pointer gets boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((sap (reader-sap reader))
-         (start (reader-start reader))
-         (last (find-last-byte sap (max start (reader-probe reader))
-                               (reader-fill reader)
-                               (cut-plan-line-delim plan))))
-    (declare (type fixnum start last))
-    (cond
-      ((< last 0)
-       (setf (reader-probe reader) (reader-fill reader)))
-      (t
-       (let ((n (- (1+ last) start))
-             (region (sb-sys:sap+ sap start)))
-         (declare (type fixnum n))
-         (%ensure-masks reader n)
-         (fill-masks region n (cut-plan-line-delim plan) (cut-plan-delim plan)
-                     (reader-nl-bits reader) (reader-dl-bits reader))
-         (walk-region plan out region n
-                      (reader-nl-bits reader) (reader-dl-bits reader))
-         (setf (reader-start reader) (1+ last)
-               (reader-probe reader) (reader-fill reader)))))))
+  (setf (reader-start reader)
+        (walk-chunk plan out (reader-walk reader) (reader-sap reader)
+                    (reader-start reader) (reader-fill reader))))
+
+(defun %cut-scanned-bytes (plan out reader)
+  "Cut complete lines in bytes mode using SIMD newline masks, then finish the
+< 64-byte tail with %CUT-PLAIN-LINES."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  (let ((sap (reader-sap reader))
+        (fill (reader-fill reader)))
+    (declare (type buffer-index fill))
+    (multiple-value-bind (start scanned)
+        (walk-bytes-chunk plan out sap
+                          (reader-start reader) (reader-probe reader) fill)
+      (declare (type buffer-index start scanned))
+      (setf (reader-start reader) start
+            (reader-probe reader) (max start scanned))
+      (unless (outbuf-error out)
+        (%cut-plain-lines plan out reader)))))
 
 (defun %cut-complete-lines (plan out reader)
-  "Cut every complete line in READER and move START past them. This uses the bit
-masks if PLAN has a scanner, and goes line by line if not."
+  "Cut every complete line in READER and move START past them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  (if (cut-plan-scanner plan)
-      (%cut-scanned-lines plan out reader)
-      (%cut-plain-lines plan out reader)))
+  (cond
+    ((not (cut-plan-scanner plan)) (%cut-plain-lines plan out reader))
+    ((cut-plan-fields-p plan)      (%cut-scanned-lines plan out reader))
+    (t                             (%cut-scanned-bytes plan out reader))))
 
-(declaim (inline eq-sap))
-(defun eq-sap (a b)
-  "True if A and B point to the same address."
-  (= (sb-sys:sap-int a) (sb-sys:sap-int b)))
-
-(defun %make-room (reader)
-  "Make room in READER for a read. The last line, which is not complete, moves
-to the start of the buffer, or into a bigger buffer if it fills the whole one."
+(defun %make-room-plain (reader)
+  "Make room in READER for a read in plain mode."
   (declare (type reader reader))
-  (let* ((kept (- (reader-fill reader) (reader-start reader)))
-         (size (if (= kept (reader-size reader))
-                   (* 2 (reader-size reader))
-                   (reader-size reader)))
-         (sap (if (= size (reader-size reader))
-                  (reader-sap reader)
-                  (alloc-pages size))))
-    (declare (type fixnum kept size))
-    (%memmove sap (sb-sys:sap+ (reader-sap reader) (reader-start reader)) kept)
-    (unless (eq-sap sap (reader-sap reader))
-      (%free (reader-sap reader)))
+  (let* ((old-size (reader-size reader))
+         (old-sap (reader-sap reader))
+         (kept (- (reader-fill reader) (reader-start reader)))
+         (grow-p (= kept old-size))
+         (size (if grow-p (* 2 old-size) old-size))
+         (sap (if grow-p (alloc-pages size) old-sap)))
+    (declare (type fixnum old-size kept size))
+    (when (plusp kept)
+      (%memmove sap (sb-sys:sap+ old-sap (reader-start reader)) kept))
+    (when grow-p
+      (%free old-sap))
     (setf (reader-sap reader) sap
           (reader-size reader) size
           (reader-fill reader) kept
           (reader-start reader) 0
           (reader-probe reader) kept)))
+
+(defun %make-room-scanned (plan out reader)
+  "Flush the < 64-byte tail in READER and make room for the next read without
+growing the buffer while skipping (DONE) or streaming (OPEN) long lines."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  (let* ((sap (reader-sap reader))
+         (fill (reader-fill reader))
+         (walk (reader-walk reader)))
+    (declare (type fixnum fill))
+    (walk-tail plan out walk sap (reader-start reader) fill)
+    (setf (reader-start reader) fill)
+    (cond
+      ((walk-open walk)
+       (%flush-open-prefix plan out walk sap fill)
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0
+             (walk-pending-start walk) 0
+             (walk-pending-end walk) 0
+             (reader-fill reader) 0
+             (reader-start reader) 0))
+      ((walk-done walk)
+       (walk-flush-pending plan out walk sap)
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0
+             (reader-fill reader) 0
+             (reader-start reader) 0))
+      (t
+       (let ((keep-from
+               (cond
+                 ((walk-delimited walk)
+                  (walk-flush-pending plan out walk sap)
+                  (multiple-value-bind (selected where)
+                      (%field-selected-p (cut-plan-ranges plan)
+                                         (walk-index walk)
+                                         (walk-range walk))
+                    (setf (walk-range walk) where)
+                    (if selected (walk-field-start walk) fill)))
+                 (t (walk-line-start walk)))))
+         (declare (type fixnum keep-from))
+         (let* ((old-size (reader-size reader))
+                (kept (- fill keep-from))
+                (grow-p (= kept old-size))
+                (size (if grow-p (* 2 old-size) old-size))
+                (new-sap (if grow-p (alloc-pages size) sap)))
+           (declare (type fixnum old-size kept size))
+           (when (plusp kept)
+             (%memmove new-sap (sb-sys:sap+ sap keep-from) kept))
+           (when grow-p
+             (%free sap))
+           (setf (walk-line-start walk) 0
+                 (walk-field-start walk) 0
+                 (reader-sap reader) new-sap
+                 (reader-size reader) size
+                 (reader-fill reader) kept
+                 (reader-start reader) kept)))))))
 
 (defun %read-more (reader)
   "Read more into READER. Returns the number of bytes read, 0 at the end of the
@@ -155,26 +194,90 @@ input, or minus the errno if the read failed."
           ((/= (errno) sb-posix:eintr)
            (return (- (errno)))))))
 
-(defun cut-fd (plan fd out)
-  "Cut the lines of the descriptor FD to OUT, as PLAN says. Returns NIL when the
-whole input was read, or the errno of a read that failed."
+(defun %lseek (fd offset whence)
+  "lseek(2), or NIL if FD is not seekable."
+  (declare (type fixnum fd offset whence)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case (sb-posix:lseek fd offset whence)
+    (sb-posix:syscall-error () nil)))
+
+(defun %same-regular-file-p (in-st out-st)
+  "True if IN-ST and OUT-ST refer to the same regular file."
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and in-st out-st
+       (sb-posix:s-isreg (file-status-mode in-st))
+       (sb-posix:s-isreg (file-status-mode out-st))
+       (= (file-status-dev in-st) (file-status-dev out-st))
+       (= (file-status-ino in-st) (file-status-ino out-st))))
+
+(defun %cut-fd-sequential (plan fd out)
+  "Sequential read/cut loop over FD into OUT."
   (declare (type cut-plan plan)
            (type fixnum fd)
            (type outbuf out))
-  (let ((reader (make-reader fd)))
+  (let ((reader (make-reader fd))
+        (scanned-fields-p (and (cut-plan-scanner plan)
+                               (cut-plan-fields-p plan))))
     (unwind-protect
          (loop
+           until (outbuf-error out)
            for n of-type fixnum = (%read-more reader) do
            (cond
              ((< n 0) (return (- n)))
              ((= n 0)
-              (when (< (reader-start reader) (reader-fill reader))
-                (%put-line plan out (reader-sap reader) (reader-start reader)
-                           (reader-fill reader)))
+              (if scanned-fields-p
+                  (let ((walk (reader-walk reader))
+                        (sap (reader-sap reader))
+                        (fill (reader-fill reader)))
+                    (walk-tail plan out walk sap (reader-start reader) fill)
+                    (walk-finish-eof plan out walk sap fill))
+                  (when (< (reader-start reader) (reader-fill reader))
+                    (%put-line plan out (reader-sap reader)
+                               (reader-start reader) (reader-fill reader))))
               (return nil))
              (t (%cut-complete-lines plan out reader)
-                (when (= (reader-fill reader) (reader-size reader))
-                  (%make-room reader)))))
+                (when (and (null (outbuf-error out))
+                           (= (reader-fill reader) (reader-size reader)))
+                  (if scanned-fields-p
+                      (%make-room-scanned plan out reader)
+                      (%make-room-plain reader))))))
       (%free (reader-sap reader)))))
+
+(defun cut-fd (plan fd out &key threads)
+  "Cut the lines of descriptor FD to OUT as PLAN says. Uses conslib.pool
+workers on large regular files when beneficial (or when THREADS / CUT_THREADS
+requests > 1). Returns NIL on success or write failure, or a read errno."
+  (declare (type cut-plan plan)
+           (type fixnum fd)
+           (type outbuf out)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (outbuf-error out)
+    (return-from cut-fd nil))
+  (let ((in-st (fd-status fd)))
+    (when (and in-st (sb-posix:s-isreg (file-status-mode in-st)))
+      (%posix-fadvise fd 0 0 +posix-fadv-sequential+)
+      (let* ((pos (%lseek fd 0 sb-posix:seek-cur))
+             (size (file-status-size in-st))
+             (remaining (and pos (- size pos))))
+        (when (and remaining (> remaining 0)
+                   (not (%same-regular-file-p in-st (fd-status (outbuf-fd out)))))
+          (let ((nthreads (%parallel-threads plan remaining threads)))
+            (when (> nthreads 1)
+              (when (outbuf-flush out)
+                (return-from cut-fd nil))
+              (multiple-value-bind (kind err)
+                  (cut-fd-parallel plan fd (outbuf-fd out) pos size nthreads)
+                (cond
+                  ((eq kind :write)
+                   (setf (outbuf-error out) err)
+                   (return-from cut-fd nil))
+                  ((eq kind :read)
+                   (return-from cut-fd err))
+                  (t
+                   (%lseek fd size sb-posix:seek-set)
+                   (let ((cur-st (fd-status fd)))
+                     (when (and cur-st (<= (file-status-size cur-st) size))
+                       (return-from cut-fd nil))))))))))))
+  (%cut-fd-sequential plan fd out))
 
 ;;; api.cl ends here

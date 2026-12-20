@@ -21,8 +21,14 @@
   (:import-from #:conslib.common
    #:cstring
    #:errno
+   #:fpopcount
    #:%read
-   #:%free)
+   #:%free
+   #:fd-status
+   #:file-status-dev
+   #:file-status-ino
+   #:file-status-mode
+   #:file-status-size)
   (:import-from #:cons-re
    #:%load-8
    #:%broadcast-8
@@ -32,7 +38,6 @@
    #:alloc-pages
    #:full-write)
   (:export
-   #:text
    #:list-error
    #:list-error-text
    #:parse-range-list
@@ -40,10 +45,12 @@
    #:cut-plan
    #:make-cut-plan
    #:make-outbuf
+   #:free-outbuf
+   #:with-outbuf
    #:outbuf-flush
    #:outbuf-error
    #:simd-available-p
    #:cut-fd
-   #:cut-sap))
+   #:cut-fd-parallel))
 
 ;;; packages-api.cl ends here

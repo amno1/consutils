@@ -25,9 +25,18 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defun %config-plan (config)
-  "The plan that CONFIG asks for.  A bad LIST is a usage error."
+  "Make a plan from CONFIG.  A bad LIST is a usage error."
   (let* ((fields-p (eq (cut-config-mode config) :fields))
          (delim (or (cut-config-delim config) 9))
+         (line-delim (if (cut-config-zero config) 0 10))
+         (out-str (cut-config-out-delim config))
+         (out-delim (cond (out-str
+                           (if (zerop (length out-str))
+                               (make-array 1 :element-type '(unsigned-byte 8)
+                                             :initial-element 0)
+                               (string-bytes out-str)))
+                          (fields-p (make-array 1 :element-type '(unsigned-byte 8)
+                                                  :initial-element delim))))
          (ranges (handler-case
                      (parse-range-list (cut-config-list config) fields-p)
                    (list-error (e)
@@ -38,19 +47,17 @@
                  ranges)
      :fields-p fields-p
      :delim delim
-     :out-delim (cond ((cut-config-out-delim config)
-                       (string-bytes (cut-config-out-delim config)))
-                      (fields-p (make-array 1 :element-type '(unsigned-byte 8)
-                                       :initial-element delim)))
+     :out-delim out-delim
      :suppress (cut-config-suppress config)
-     :line-delim (if (cut-config-zero config) 0 10)
+     :line-delim line-delim
      :whitespace (cut-config-whitespace config)
      :merge (and fields-p
-                 (not (cut-config-out-delim config))
-                 (null (cut-config-whitespace config)))
-     :scanner (and fields-p
-                   (null (cut-config-whitespace config))
-                   (/= delim (if (cut-config-zero config) 0 10))
+                 (null (cut-config-whitespace config))
+                 (= (length out-delim) 1)
+                 (= (aref out-delim 0) delim))
+     :scanner (and (null (cut-config-whitespace config))
+                   (or (not fields-p)
+                       (/= delim line-delim))
                    (simd-available-p)))))
 
 (defun %open-input (name)
@@ -70,27 +77,28 @@ and return NIL. \"-\" is standard input."
   (declare (type cstring name))
   (let ((fd (%open-input name)))
     (when fd
-      (let ((errno (cut-fd plan fd out)))
-        (when errno
-          (diag "~a: ~a" (quote-name name) (strerror errno)))
+      (unwind-protect
+           (let ((errno (cut-fd plan fd out)))
+             (when errno
+               (diag "~a: ~a" (quote-name name) (strerror errno)))
+             (null errno))
         (unless (zerop fd)
-          (sb-posix:close fd))
-        (null errno)))))
+          (sb-posix:close fd))))))
 
 (defun run (config)
   "Cut the inputs in CONFIG to standard output. Returns the exit status."
-  (let* ((plan (%config-plan config))
-         (out (make-outbuf 1))
-         (ok (loop with ok = t
-                   for name of-type cstring
-                     in (mapcar #'cstr (or (cut-config-files config)
-                                           '("-")))
-                   unless (%cut-input plan out name)
-                     do (setf ok nil)
-                   finally (return ok)))
-         (errno (outbuf-flush out)))
-    (when errno
-      (diag "write error: ~a" (strerror errno)))
-    (if (and ok (null errno)) 0 1)))
+  (let ((plan (%config-plan config)))
+    (with-outbuf (out 1)
+      (let* ((ok (loop with ok = t
+                       for name of-type cstring
+                         in (mapcar #'cstr (or (cut-config-files config)
+                                               '("-")))
+                       unless (%cut-input plan out name)
+                         do (setf ok nil)
+                       finally (return ok)))
+             (errno (outbuf-flush out)))
+        (when errno
+          (diag "write error: ~a" (strerror errno)))
+        (if (and ok (null errno)) 0 1)))))
 
 ;;; driver.cl ends here

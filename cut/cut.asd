@@ -7,8 +7,7 @@
       (:use :common-lisp :asdf)))
   (let ((this-file (or *load-truename* *compile-file-truename*)))
     (when this-file
-      (let* ((dir (make-pathname :directory (pathname-directory this-file)
-                                 :name nil :type nil))
+      (let* ((dir (make-pathname :name nil :type nil :defaults this-file))
              (common (merge-pathnames
                       (make-pathname :directory '(:relative :up :up "conslib"))
                       dir))
@@ -35,7 +34,7 @@
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on ("sb-posix" "sb-simd" "cons-re" "conslib-common"
-               "conslib-io")
+               "conslib-io" "conslib-pool")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -44,6 +43,7 @@
                              (src "plan")
                              (src "masks")
                              (src "walk")
+                             (src "scheduler")
                              (src "api")))))
 
 (defsystem :cut

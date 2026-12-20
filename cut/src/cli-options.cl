@@ -66,7 +66,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -b, --bytes=LIST
          select only these bytes
   -c, --characters=LIST
-         select only these characters
+         select only these characters (currently treated as bytes)
       --complement
          complement the set of selected bytes, characters or fields
   -d, --delimiter=DELIM
@@ -77,7 +77,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -F LIST
          like -f, but also implies -w and -O ' '
   -n, --no-partial
-         with -b, do not print partial multibyte characters
+         accepted and ignored (multibyte characters are not decoded)
   -O, --output-delimiter=STRING
          use STRING as the output delimiter;
          the default is to use the input delimiter
@@ -123,10 +123,12 @@ Each range is one of:
   "Set the input delimiter of CONFIG to TEXT, which must be one byte. An empty
 TEXT means NUL."
   (declare (type cstring text))
-  (when (> (length text) 1)
-    (program-usage-failure "the delimiter must be a single character"))
-  (setf (cut-config-delim config)
-        (if (zerop (length text)) 0 (char-code (char text 0)))))
+  (let ((bytes (string-bytes text)))
+    (when (or (> (length bytes) 1)
+              (and (= (length text) 1) (> (char-code (char text 0)) 255)))
+      (program-usage-failure "the delimiter must be a single character"))
+    (setf (cut-config-delim config)
+          (if (zerop (length bytes)) 0 (aref bytes 0)))))
 
 (defun %whitespace-mode (value)
   "The mode that the argument VALUE of -w stands for: :TRIMMED for 'trimmed' or

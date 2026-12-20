@@ -71,14 +71,19 @@ the ranges."
 
 ;;; Blanks
 
+(declaim (inline %blank-p))
+(defun %blank-p (byte)
+  "True if BYTE is a space or a tab."
+  (declare (type (unsigned-byte 8) byte))
+  (or (= byte 32) (= byte 9)))
+
 (declaim (inline %find-blank))
 (defun %find-blank (sap start end)
   "The offset of the first space or tab in SAP[START..END), or -1."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (loop for i of-type fixnum from start below end
-        for byte = (sb-sys:sap-ref-8 sap i)
-        when (or (= byte 32) (= byte 9))
+        when (%blank-p (sb-sys:sap-ref-8 sap i))
           do (return i)
         finally (return -1)))
 
@@ -89,8 +94,7 @@ or END if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
   (loop for i of-type fixnum from start below end
-        for byte = (sb-sys:sap-ref-8 sap i)
-        unless (or (= byte 32) (= byte 9))
+        unless (%blank-p (sb-sys:sap-ref-8 sap i))
           do (return i)
         finally (return end)))
 
@@ -103,8 +107,7 @@ ends cut off."
   (let ((first (%skip-blanks sap start end)))
     (declare (type fixnum first))
     (loop for last of-type fixnum downfrom end above first
-          for byte = (sb-sys:sap-ref-8 sap (1- last))
-          unless (or (= byte 32) (= byte 9))
+          unless (%blank-p (sb-sys:sap-ref-8 sap (1- last)))
             do (return (values first last))
           finally (return (values first first)))))
 
@@ -146,32 +149,42 @@ field."
                                      (<= (aref ranges range) index))
                                 range))))
 
-(defun %put-selected-fields (plan out sap start end)
-  "Write the selected fields of the line SAP[START..END), which has a delimiter,
-with the output delimiter between them."
+(defun %put-selected-fields (plan out sap start end first-delim)
+  "Write the selected fields of the line SAP[START..END), whose first delimiter
+is at FIRST-DELIM, with the output delimiter between them."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
-           (type fixnum start end))
-  (loop with ranges = (cut-plan-ranges plan)
-        with out-delim = (the (simple-array (unsigned-byte 8) (*))
+           (type fixnum start end first-delim))
+  (let* ((ranges (cut-plan-ranges plan))
+         (size (length ranges)))
+    (declare (type fixnum size))
+    (when (zerop size)
+      (return-from %put-selected-fields nil))
+    (loop with out-delim = (the (simple-array (unsigned-byte 8) (*))
                              (cut-plan-out-delim plan))
-        with field-start of-type fixnum = start
-        with range of-type fixnum = 0
-        with printed = nil
-        for index of-type fixnum from 1
-        for next of-type fixnum = (%next-delimiter plan sap field-start end)
-        for field-end of-type fixnum = (if (< next 0) end next)
-        do (multiple-value-bind (selected where)
-               (%field-selected-p ranges index range)
-             (setf range where)
-             (when selected
-               (when printed
-                 (outbuf-put-octets out out-delim))
-               (outbuf-put-span out sap field-start field-end)
-               (setf printed t)))
-        until (or (< next 0) (>= range (length ranges)))
-        do (setf field-start (%after-delimiter plan sap next end))))
+          with merge = (cut-plan-merge plan)
+          with max-field of-type fixnum = (aref ranges (1- size))
+          with field-start of-type fixnum = start
+          with next of-type fixnum = first-delim
+          with range of-type fixnum = 0
+          with printed = nil
+          for index of-type fixnum from 1
+          for field-end of-type fixnum = (if (< next 0) end next)
+          do (multiple-value-bind (selected where)
+                 (%field-selected-p ranges index range)
+               (setf range where)
+               (when selected
+                 (when printed
+                   (outbuf-put-octets out out-delim))
+                 (when (and merge (= (aref ranges (1+ range)) +open-end+))
+                   (outbuf-put-span out sap field-start end)
+                   (return nil))
+                 (outbuf-put-span out sap field-start field-end)
+                 (setf printed t)))
+          until (or (< next 0) (>= index max-field))
+          do (setf field-start (%after-delimiter plan sap next end)
+                   next (%next-delimiter plan sap field-start end)))))
 
 (defun %put-line (plan out sap start end)
   "Write the selected parts of the line SAP[START..END), then the line
@@ -186,11 +199,15 @@ the plan suppresses those."
   (cond
     ((not (cut-plan-fields-p plan))
      (%put-selected-bytes plan out sap start end))
-    ((< (%next-delimiter plan sap start end) 0)
-     (when (cut-plan-suppress plan)
-       (return-from %put-line nil))
-     (outbuf-put-span out sap start end))
-    (t (%put-selected-fields plan out sap start end)))
+    (t
+     (let ((first-delim (%next-delimiter plan sap start end)))
+       (declare (type fixnum first-delim))
+       (cond
+         ((< first-delim 0)
+          (when (cut-plan-suppress plan)
+            (return-from %put-line nil))
+          (outbuf-put-span out sap start end))
+         (t (%put-selected-fields plan out sap start end first-delim))))))
   (outbuf-put-byte out (cut-plan-line-delim plan)))
 
 ;;; plan.cl ends here

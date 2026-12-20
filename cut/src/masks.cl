@@ -17,8 +17,8 @@
 ;;; Commentary:
 
 ;;; Bit masks for where the line delimiters and the field delimiters are in a
-;;; block of bytes.  Bit I of word W is for byte 64 * W + I.  The vector code
-;;; is cons-re's, which is built for AVX-512, AVX2 or neither.
+;;; 64-byte chunk.  Bit I of a mask is for byte I in the chunk.  The vector
+;;; code is cons-re's, which is built for AVX-512, AVX2 or neither.
 
 ;;; Code:
 
@@ -31,71 +31,68 @@
 vectors."
   (regex-simd-width 1))
 
+(defmacro %cpu-simd-supported-p ()
+  "True at run time when the CPU supports the vector width compiled into this
+binary, so a binary built on AVX-512 does not fault on an older CPU."
+  (case (regex-simd-width 1)
+    (64 `(and (sb-simd-internals:avx512f-supported-p)
+              (sb-simd-internals:avx512bw-supported-p)
+              t))
+    (32 `(and (sb-simd-internals:avx2-supported-p)
+              t))
+    (t nil)))
+
 (defun simd-available-p ()
-  "True if this build has vectors and CUT_NO_SIMD is not set."
+  "True if this build has vectors, the CPU supports them, and CUT_NO_SIMD is
+not set."
   (let ((off (sb-ext:posix-getenv "CUT_NO_SIMD")))
     (and (plusp (%simd-width))
+         (%cpu-simd-supported-p)
          (or (null off) (zerop (length off))))))
 
-(declaim (inline %scalar-word))
-(defun %scalar-word (sap from to nl-byte dl-byte nl-bits dl-bits word)
-  "Set word WORD of NL-BITS and DL-BITS from the bytes SAP[FROM..TO), at most 64
-of them. A bit is set where the byte is NL-BYTE, the line delimiter, or DL-BYTE,
-the field delimiter."
+(deftype buffer-index ()
+  "Non-negative byte offset into a cut buffer, within ARRAY-DIMENSION-LIMIT."
+  `(integer 0 ,(1- array-dimension-limit)))
+
+(defmacro %with-loaded-word ((v0 v1 sap base) &body body)
+  "Load the 64 bytes at SAP + BASE into vector register(s) V0 (and V1 on AVX2)."
+  (case (regex-simd-width 1)
+    (64 `(let ((,v0 (%load-8 ,sap ,base)))
+           (declare (ignorable ,v0))
+           ,@body))
+    (32 (let ((s (gensym "SAP"))
+              (b (gensym "BASE")))
+          `(let* ((,s ,sap)
+                  (,b ,base)
+                  (,v0 (%load-8 ,s ,b))
+                  (,v1 (%load-8 ,s (the buffer-index (+ ,b 32)))))
+             (declare (ignorable ,v0 ,v1))
+             ,@body)))))
+
+(defmacro %loaded-mask (v0 v1 c)
+  "64-bit equality mask for broadcast vector C over already-loaded V0 (and V1)."
+  (case (regex-simd-width 1)
+    (64 `(%mask-8= ,v0 ,c))
+    (32 `(logior (%mask-8= ,v0 ,c)
+                 (ash (%mask-8= ,v1 ,c) 32)))))
+
+(declaim (inline %scalar-word-values))
+(defun %scalar-word-values (sap from to nl-byte dl-byte)
+  "Return (VALUES NL DL) masks for SAP[FROM..TO), at most 64 bytes."
   (declare (type sb-sys:system-area-pointer sap)
-           (type fixnum from to word)
-           (type (unsigned-byte 8) nl-byte dl-byte)
-           (type (simple-array (unsigned-byte 64) (*)) nl-bits dl-bits))
+           (type fixnum from to)
+           (type (unsigned-byte 8) nl-byte dl-byte))
+  ;; The two masks are 64-bit values, so they are boxed in this copy.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with nl of-type (unsigned-byte 64) = 0
         with dl of-type (unsigned-byte 64) = 0
         for i of-type fixnum from from below to
-        for bit of-type (integer 0 63) from 0
+        for bit of-type (integer 0 64) from 0
         for byte = (sb-sys:sap-ref-8 sap i)
         do (when (= byte nl-byte)
-             (setf nl (logior nl (ash 1 bit))))
+             (setf nl (logior nl (ash 1 (the (integer 0 63) bit)))))
            (when (= byte dl-byte)
-             (setf dl (logior dl (ash 1 bit))))
-        finally (setf (aref nl-bits word) nl
-                      (aref dl-bits word) dl)))
-
-(defmacro %vector-words ()
-  "Code that sets the first FULL words of the masks with vectors. It does
-nothing in a build without vectors."
-  (case (regex-simd-width 1)
-    (64 `(let ((cn (%broadcast-8 nl-byte))
-               (cd (%broadcast-8 dl-byte)))
-           (loop for word of-type fixnum from 0 below full
-                 for v = (%load-8 sap (ash word 6))
-                 do (setf (aref nl-bits word) (%mask-8= v cn)
-                          (aref dl-bits word) (%mask-8= v cd)))))
-    (32 `(let ((cn (%broadcast-8 nl-byte))
-               (cd (%broadcast-8 dl-byte)))
-           (loop for word of-type fixnum from 0 below full
-                 for i of-type fixnum = (ash word 6)
-                 for v0 = (%load-8 sap i)
-                 for v1 = (%load-8 sap (+ i 32))
-                 do (setf (aref nl-bits word)
-                          (logior (%mask-8= v0 cn)
-                                  (ash (%mask-8= v1 cn) 32))
-                          (aref dl-bits word)
-                          (logior (%mask-8= v0 cd)
-                                  (ash (%mask-8= v1 cd) 32))))))))
-
-(defun fill-masks (sap n nl-byte dl-byte nl-bits dl-bits)
-  "Fill NL-BITS with a bit for each of the N bytes at SAP that is NL-BYTE, and
-DL-BITS with one for each that is DL-BYTE. Bit I of word W is for byte 64 * W +
-I. Bits past byte N are zero."
-  (declare (type sb-sys:system-area-pointer sap)
-           (type fixnum n)
-           (type (unsigned-byte 8) nl-byte dl-byte)
-           (type (simple-array (unsigned-byte 64) (*)) nl-bits dl-bits))
-  (let ((full (ash n -6)))
-    (declare (type fixnum full))
-    (%vector-words)
-    (loop for word of-type fixnum from (if (plusp (%simd-width)) full 0)
-            below (ceiling n 64)
-          for from of-type fixnum = (ash word 6)
-          do (%scalar-word sap from (min n (+ from 64)) nl-byte dl-byte
-                           nl-bits dl-bits word))))
+             (setf dl (logior dl (ash 1 (the (integer 0 63) bit)))))
+        finally (return (values nl dl))))
 
 ;;; masks.cl ends here

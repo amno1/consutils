@@ -52,19 +52,27 @@ for a value that is too large, and for a bad range."
               "byte/character positions are numbered from 1"
               "byte/character offset" "invalid byte or character range")))
 
-(defstruct (item (:copier nil))
-  "One item of a LIST while it is being read: the numbers on each side of the
-dash, or -1 where there is none, and whether there is a dash."
-  (lo -1 :type fixnum)
-  (hi -1 :type fixnum)
-  (dash nil :type boolean))
+(defconstant +no-number+ (1- (expt 2 64))
+  "Stands for a number that is not there.  A number that is read is never this
+large, because that is an error.")
+
+;; The accessors of the 64-bit slots box their results.
+(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (defstruct (item (:copier nil))
+    "One item of a LIST while it is being read: the numbers on each side of the
+dash, or +NO-NUMBER+ where there is none, and whether there is a dash."
+    (lo +no-number+ :type (unsigned-byte 64))
+    (hi +no-number+ :type (unsigned-byte 64))
+    (dash nil :type boolean)))
 
 (defun %read-number (text start fields-p)
-  "Read the number in TEXT that starts at START. Returns its value and the index
-after its digits. A number that does not fit in 64 bits is an error, and one
-that is too large to count is the open end."
+  "Read the number in TEXT that starts at START. Returns its value as an
+unsigned 64-bit integer and the index after its digits. A number that does not
+fit in 64 bits (or equals 2^64 - 1) is an error."
   (declare (type cstring text)
            (type fixnum start))
+  ;; A 64-bit value does not fit in a fixnum, so the result is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with limit of-type (unsigned-byte 64) = (floor +largest-position+ 10)
         with value of-type (unsigned-byte 64) = 0
         for pos of-type fixnum from start below (length text)
@@ -81,7 +89,7 @@ that is too large to count is the open end."
                                                      :start start)
                                                     (length text))))))
            (setf value (ldb (byte 64 0) (+ (* value 10) digit)))
-        finally (return (values (min value +open-end+) pos))))
+        finally (return (values value pos))))
 
 (defun %end-of-item-p (text pos)
   "True if POS is where an item of TEXT ends: at the end, or at a comma or a
@@ -89,25 +97,29 @@ blank."
   (declare (type cstring text)
            (type fixnum pos))
   (or (>= pos (length text))
-      (member (char text pos) '(#\, #\Space #\Tab #\Newline))))
+      (member (char text pos) '(#\, #\Space #\Tab))))
 
 (defun %finish-item (item fields-p)
   "The range of ITEM as (LO . HI) once it is read completely, or an error if it
-is not valid."
+is not valid. Endpoints are compared in 64 bits before clamping to +OPEN-END+."
   (multiple-value-bind (invalid numbered) (%number-words fields-p)
     (declare (ignore invalid))
     (let ((lo (item-lo item))
           (hi (item-hi item)))
+      (declare (type (unsigned-byte 64) lo hi))
       (cond
-        ((and (item-dash item) (< lo 0) (< hi 0))
+        ((and (item-dash item) (= lo +no-number+) (= hi +no-number+))
          (list-failure "invalid range with no endpoint: -"))
-        ((or (eql lo 0) (eql hi 0) (and (< lo 0) (not (item-dash item))))
+        ((or (= lo 0) (= hi 0)
+             (and (= lo +no-number+) (not (item-dash item))))
          (list-failure "~a" numbered))
         ((not (item-dash item))
-         (cons lo lo))
-        ((and (>= lo 0) (>= hi 0) (> lo hi))
+         (let ((clamped (min lo +open-end+)))
+           (cons clamped clamped)))
+        ((and (/= lo +no-number+) (/= hi +no-number+) (> lo hi))
          (list-failure "invalid decreasing range"))
-        (t (cons (if (< lo 0) 1 lo) (if (< hi 0) +open-end+ hi)))))))
+        (t (cons (if (= lo +no-number+) 1 (min lo +open-end+))
+                 (if (= hi +no-number+) +open-end+ (min hi +open-end+))))))))
 
 (defun %read-item (text start fields-p)
   "Read the item of TEXT that starts at START. Returns its range as (LO . HI)
@@ -129,7 +141,8 @@ and the index where it ends."
                  ((digit-char-p c)
                   (multiple-value-bind (value end)
                       (%read-number text pos fields-p)
-                    (declare (type fixnum value end))
+                    (declare (type (unsigned-byte 64) value)
+                             (type fixnum end))
                     (if (item-dash item)
                         (setf (item-hi item) value)
                         (setf (item-lo item) value))
@@ -137,22 +150,11 @@ and the index where it ends."
                  (t (list-failure "~a '~a'" invalid (subseq text pos)))))
           finally (return (values (%finish-item item fields-p) pos)))))
 
-(defun %insert-range (range ranges)
-  "Put the (LO . HI) RANGE into the sorted list RANGES at its place."
-  (declare (type cons range)
-           (type list ranges))
-  (if (or (null ranges)
-          (<= (the fixnum (car range)) (the fixnum (car (first ranges)))))
-      (cons range ranges)
-      (cons (first ranges) (%insert-range range (rest ranges)))))
-
 (defun %merge-ranges (ranges)
   "Sort the (LO . HI) RANGES and join the ones that overlap. Ranges that only
 touch stay apart, because cut writes the output delimiter between them."
   (declare (type list ranges))
-  (loop with sorted = (let ((sorted '()))
-                        (dolist (range ranges sorted)
-                          (setf sorted (%insert-range range sorted))))
+  (loop with sorted = (sort ranges #'< :key #'car)
         with merged = '()
         for range of-type cons in sorted
         do (if (and merged
@@ -194,15 +196,18 @@ words that the error messages use. An invalid TEXT signals a LIST-ERROR."
 same form."
   (declare (type (simple-array fixnum (*)) ranges))
   (loop with next of-type fixnum = 1
+        with open-p = nil
         with gaps = '()
         for i of-type fixnum from 0 below (length ranges) by 2
-        for lo = (aref ranges i)
-        for hi = (aref ranges (1+ i))
-        do (when (< next lo)
+        for lo of-type fixnum = (aref ranges i)
+        for hi of-type fixnum = (aref ranges (1+ i))
+        do (when (and (not open-p) (< next lo))
              (push (cons next (1- lo)) gaps))
-           (setf next (if (= hi +open-end+) +open-end+ (1+ hi)))
+           (if (= hi +open-end+)
+               (setf open-p t)
+               (setf next (1+ hi)))
         finally (progn
-                  (when (< next +open-end+)
+                  (unless open-p
                     (push (cons next +open-end+) gaps))
                   (return (%ranges-vector (nreverse gaps))))))
 
