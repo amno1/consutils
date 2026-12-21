@@ -47,38 +47,6 @@
 (defconstant +parallel-tail-size+ 4096
   "Extra bytes read past each chunk to finish a trailing line in one pread.")
 
-(defconstant +posix-fadv-sequential+ 2)
-
-(declaim (inline %pread %posix-fadvise))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("pread" %pread) sb-alien:long
-    (fd sb-alien:int)
-    (buf sb-sys:system-area-pointer)
-    (count sb-alien:unsigned-long)
-    (offset sb-alien:long))
-  (sb-alien:define-alien-routine ("posix_fadvise" %posix-fadvise) sb-alien:int
-    (fd sb-alien:int)
-    (offset sb-alien:long)
-    (len sb-alien:long)
-    (advice sb-alien:int)))
-
-(defun %full-pread (fd sap n offset)
-  "Read up to N bytes at OFFSET from FD into SAP, looping over short reads.
-Returns (VALUES COUNT ERRNO-OR-NIL)."
-  (declare (type fixnum fd n offset)
-           (type sb-sys:system-area-pointer sap))
-  (let ((done 0))
-    (declare (type fixnum done))
-    (loop while (< done n)
-          do (let ((r (the fixnum (%pread fd (sb-sys:sap+ sap done)
-                                          (- n done) (+ offset done)))))
-               (cond ((> r 0) (incf done r))
-                     ((= r 0) (return))
-                     (t (let ((e (errno)))
-                          (unless (= e sb-posix:eintr)
-                            (return-from %full-pread (values done e))))))))
-    (values done nil)))
-
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (pjob (:copier nil))
     (plan nil :type cut-plan)
@@ -267,7 +235,7 @@ FILE-POS) in scanned-fields mode. Returns T if JOB aborted."
                     (let ((want (min (- cap kept) (- file-end file-pos))))
                       (declare (type fixnum want))
                       (multiple-value-bind (got err)
-                          (%full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
+                          (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
                                        want file-pos)
                         (declare (type fixnum got))
                         (when err
@@ -332,7 +300,7 @@ aborted."
                     (let ((want (min (- cap fill) (- file-end file-pos))))
                       (declare (type fixnum want))
                       (multiple-value-bind (got err)
-                          (%full-pread (pjob-fd job) (sb-sys:sap+ buf fill)
+                          (full-pread (pjob-fd job) (sb-sys:sap+ buf fill)
                                        want file-pos)
                         (declare (type fixnum got))
                         (when err
@@ -406,7 +374,7 @@ no heap spill). Returns T on abort."
     (declare (type fixnum file-start file-end chunk off nominal nback
                    tail-want want))
     (multiple-value-bind (got err)
-        (%full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want (- off nback))
+        (full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want (- off nback))
       (declare (type fixnum got))
       (when err
         (pjob-fail job :read err)

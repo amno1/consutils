@@ -23,6 +23,8 @@
    #:errno
    #:fpopcount
    #:ftzcnt
+   #:%posix-fadvise
+   #:%pread
    #:%read
    #:%free
    #:fd-status
@@ -39,7 +41,9 @@
    #:simd-find-literal-sap-forward
    #:utf8-decode-sap)
   (:import-from #:conslib.io
+   #:+posix-fadv-sequential+
    #:alloc-pages
+   #:full-pread
    #:full-write)
   (:export
    #:list-error
