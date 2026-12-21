@@ -11,7 +11,7 @@
   (pushnew chroot-dir asdf:*central-registry* :test #'equal)
   (let ((asd (merge-pathnames "chroot.asd" chroot-dir)))
     (asdf:load-asd asd))
-  (let ((common-asd (merge-pathnames "../../conslib/conslib-common.asd" chroot-dir))
+  (let ((common-asd (merge-pathnames "../../conslib/conslib.asd" chroot-dir))
         (cc-asd (merge-pathnames "../../character-classes/character-classes.asd" chroot-dir)))
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd)))

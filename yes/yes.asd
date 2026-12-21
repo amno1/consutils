@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "conslib-common" "conslib-io")
+  :depends-on ("sb-posix" "conslib/common" "conslib/io")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -33,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:yes/api "sb-posix" "conslib-common" "conslib-cli")
+  :depends-on (:yes/api "sb-posix" "conslib/common" "conslib/cli")
   :build-operation program-op
   :build-pathname "../bin/yes"
   :entry-point "yes::main"

@@ -21,7 +21,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("conslib-common" "conslib-utmp")
+  :depends-on ("conslib/common" "conslib/utmp")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -33,7 +33,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:users/api "conslib-common" "conslib-cli" "conslib-utmp")
+  :depends-on (:users/api "conslib/common" "conslib/cli" "conslib/utmp")
   :build-operation program-op
   :build-pathname "../bin/users"
   :entry-point "users::main"

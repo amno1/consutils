@@ -40,8 +40,8 @@
   :depends-on ("uiop"
                "sb-simd"
                "character-classes"
-               "conslib-common"
-               "conslib-pool")
+               "conslib/common"
+               "conslib/pool")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -72,7 +72,7 @@
   :entry-point "wordcount::main"
   :depends-on (:wordcount/api
                "with-user-abort"
-               "conslib-common" "conslib-cli")
+               "conslib/common" "conslib/cli")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")

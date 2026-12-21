@@ -10,7 +10,7 @@
        (date-dir (truename (merge-pathnames "../" test-dir))))
   (pushnew date-dir asdf:*central-registry* :test #'equal)
   (let ((asd (merge-pathnames "date.asd" date-dir))
-        (common-asd (merge-pathnames "../../conslib/conslib-common.asd" date-dir))
+        (common-asd (merge-pathnames "../../conslib/conslib.asd" date-dir))
         (cc-asd (merge-pathnames "../../character-classes/character-classes.asd" date-dir)))
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd))

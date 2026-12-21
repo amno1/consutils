@@ -28,11 +28,9 @@
 ;; packages.cl :uses with-user-abort just for a condition type we don't
 ;; need for these correctness checks; stub it so packages.cl loads.
 (defpackage #:with-user-abort (:use #:cl) (:export #:user-abort))
-(asdf:load-asd (merge-pathnames "../../conslib/conslib-common.asd" (uiop:getcwd)))
-(asdf:load-system :conslib-common :verbose nil)
-(asdf:load-asd (merge-pathnames "../../conslib/conslib-io.asd" (uiop:getcwd)))
-(asdf:load-asd (merge-pathnames "../../conslib/conslib-pool.asd" (uiop:getcwd)))
-(asdf:load-system :conslib-pool :verbose nil)
+(asdf:load-asd (merge-pathnames "../../conslib/conslib.asd" (uiop:getcwd)))
+(asdf:load-system "conslib/common" :verbose nil)
+(asdf:load-system "conslib/pool" :verbose nil)
 (load (compile-file "src/packages-api.cl"))
 (load (compile-file "src/common.cl"))
 (load (compile-file "src/swar.cl"))

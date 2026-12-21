@@ -31,7 +31,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("sb-posix" "character-classes" "conslib-common")
+  :depends-on ("sb-posix" "character-classes" "conslib/common")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
@@ -43,7 +43,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:pathchk/api "conslib-common" "conslib-cli")
+  :depends-on (:pathchk/api "conslib/common" "conslib/cli")
   :build-operation program-op
   :build-pathname "../bin/pathchk"
   :entry-point "pathchk::main"
