@@ -40,10 +40,12 @@
   (:import-from #:conslib.pool
    #:ncpus)
   (:import-from #:conslib.io
+   #:+posix-fadv-sequential+
    #:%write
    #:%splice
    #:%aligned-alloc
    #:%free
+   #:full-pread
    #:full-write
    #:set-pipe-size
    #:grow-pipe

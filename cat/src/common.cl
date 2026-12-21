@@ -62,31 +62,6 @@
 ;;; raw foreign memory and these bindings move it, just like read(2) and
 ;;; full_write() in cat.c.
 
-(defconstant +posix-fadv-sequential+ 2)
-
-
-;;; Whole-buffer I/O
-
-(defun full-pread (fd sap n offset)
-  "Read up to N bytes at OFFSET from FD into SAP, looping over short
-   reads.  Returns the byte count (less than N only at end of file) or,
-   as a second value, the errno of a failure."
-  (declare (type fixnum fd n offset)
-           (type sb-sys:system-area-pointer sap))
-  (let ((done 0))
-    (declare (type fixnum done))
-    (loop while (< done n)
-          do (let ((r (%pread fd (sb-sys:sap+ sap done) (- n done)
-                              (+ offset done))))
-               (declare (type fixnum r))
-               (cond ((> r 0) (incf done r))
-                     ((= r 0) (return))
-                     (t (let ((e (errno)))
-                          (unless (= e sb-posix:eintr)
-                            (return-from full-pread (values done e))))))))
-    (values done nil)))
-
-
 ;;; Aligned buffers
 ;;;
 ;;; Every buffer carries 64 bytes of slack in front (the chunk reader
