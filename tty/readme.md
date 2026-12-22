@@ -1,16 +1,27 @@
 # tty
 
-Everything not listed here is meant to work as in GNU `tty`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `tty` clone: print the file name of the terminal connected to standard input, or only report
+whether there is one with `-s`/`--silent`/`--quiet`. Output, diagnostics and exit status are checked against
+GNU tty 9.12 by `tests/test-gnu.sh` (42 checks, including real terminals through `script(1)`; a fake `tty`
+that always exits 0 fails all of them).
 
 For general information about the `tty` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tty_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/tty.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#tty-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `tty`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -45,17 +56,6 @@ them.
 ;; Be quiet, and look at the second value
 (sh:tty :silent t)
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A GNU `tty` clone: print the file name of the terminal connected to standard input, or only report
-whether there is one with `-s`/`--silent`/`--quiet`. Output, diagnostics and exit status are checked against
-GNU tty 9.12 by `tests/test-gnu.sh` (42 checks, including real terminals through `script(1)`; a fake `tty`
-that always exits 0 fails all of them).
 
 ## Requirements
 

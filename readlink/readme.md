@@ -1,15 +1,30 @@
 # readlink
 
-Everything not listed here is meant to work as in GNU `readlink`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A Common Lisp port of GNU `readlink` from coreutils: print the value of a symbolic link or canonical file name.
+Output, diagnostics, quoting styles, canonicalization modes, and exit statuses are checked against
+GNU readlink 9.12 by `tests/test-gnu.sh`.
+
+Structure follows the other utilities in consutils: `packages.cl`, `common.cl` (libc foreign bindings, diagnostics, exit statuses),
+`api.cl` (gnulib quotearg compatibility, `read-symlink`, and canonicalize modes `CAN_ALL_BUT_LAST`, `CAN_EXISTING`, `CAN_MISSING`),
+`cli-options.cl` (GNU getopt matching, permutations, `--help`, `--version`), `driver.cl` (execution loop, quoting, error formatting),
+and `main.cl` (entry point).
 
 For usage of the `readlink` command see [the manual
 page](https://man7.org/linux/man-pages/man1/readlink.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#readlink-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `readlink`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -53,21 +68,6 @@ lists them.
 (sh:readlink "/a/b/../c" :canonicalize-missing t)
 ;; => "/a/c"
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A Common Lisp port of GNU `readlink` from coreutils: print the value of a symbolic link or canonical file name.
-Output, diagnostics, quoting styles, canonicalization modes, and exit statuses are checked against
-GNU readlink 9.12 by `tests/test-gnu.sh`.
-
-Structure follows the other utilities in consutils: `packages.cl`, `common.cl` (libc foreign bindings, diagnostics, exit statuses),
-`api.cl` (gnulib quotearg compatibility, `read-symlink`, and canonicalize modes `CAN_ALL_BUT_LAST`, `CAN_EXISTING`, `CAN_MISSING`),
-`cli-options.cl` (GNU getopt matching, permutations, `--help`, `--version`), `driver.cl` (execution loop, quoting, error formatting),
-and `main.cl` (entry point).
 
 ## Requirements
 

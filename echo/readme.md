@@ -1,16 +1,26 @@
 # echo
 
-Everything not listed here is meant to work as in GNU `echo`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `echo` clone for SBCL: `-n`, `-e`, `-E` and the backslash escapes `\\ \a \b \c \e \f \n \r \t \v \0NNN \NNN \xHH`.
+Checked against GNU echo 9.12 by `tests/test-gnu.py` (2822 comparisons of stdout and exit status: fixed cases, every escape,
+option prefixes, `POSIXLY_CORRECT`, and 1500 seeded random argument lists). `\u` and `\U` are not escapes in GNU echo and stay as typed.
 
 For general information about the `echo` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Echo_(command)). For usage see [the
 manual page](https://man7.org/linux/man-pages/man1/echo.1.html) installed on
 your system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#echo-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `echo`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -59,16 +69,6 @@ lists them.
 (sh:echo '("quiet") :stream nil)
 ;; => "quiet\n"
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A GNU `echo` clone for SBCL: `-n`, `-e`, `-E` and the backslash escapes `\\ \a \b \c \e \f \n \r \t \v \0NNN \NNN \xHH`.
-Checked against GNU echo 9.12 by `tests/test-gnu.py` (2822 comparisons of stdout and exit status: fixed cases, every escape,
-option prefixes, `POSIXLY_CORRECT`, and 1500 seeded random argument lists). `\u` and `\U` are not escapes in GNU echo and stay as typed.
 
 ## Requirements
 

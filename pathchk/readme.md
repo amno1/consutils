@@ -1,15 +1,25 @@
 # pathchk
 
-Everything not listed here is meant to work as in GNU `pathchk`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `pathchk` clone for SBCL: validates file names for validity and POSIX
+portability (`-p`, `-P`, `--portability`). Checked against GNU `pathchk` 9.12
+by `tests/test-gnu.sh`.
 
 For usage of the `pathchk` command see [the manual
 page](https://man7.org/linux/man-pages/man1/pathchk.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#pathchk-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `pathchk`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -48,16 +58,6 @@ lists them.
 (sh:pathchk '("good_name" "bad name") :portability t)
 ;; => NIL, ("bad name")
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A GNU `pathchk` clone for SBCL: validates file names for validity and POSIX
-portability (`-p`, `-P`, `--portability`). Checked against GNU `pathchk` 9.12
-by `tests/test-gnu.sh`.
 
 ## Requirements
 

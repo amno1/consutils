@@ -1,16 +1,28 @@
 # printf
 
-Everything not listed here is meant to work as in GNU `printf`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `printf` clone for SBCL: `printf FORMAT [ARGUMENT]...`, all the C conversions
+(`d i o u x X f F e E g G a A c s`), `%b`, `%q`, `%%`, the backslash escapes, `%N$` argument numbers,
+`*` width and precision, and the reuse of FORMAT for leftover arguments. Output, diagnostics and exit
+status are checked against GNU printf 9.12 by `tests/test-gnu.py` (2645 checks, fixed edge cases plus seeded
+random directives; a fake `printf` that just echoes fails them).
 
 For general information about the `printf` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Printf_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/printf.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#printf-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `printf`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -67,18 +79,6 @@ lists them.
 (sh:printf "%05d" 42 :stream nil)
 ;; => "00042"
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A GNU `printf` clone for SBCL: `printf FORMAT [ARGUMENT]...`, all the C conversions
-(`d i o u x X f F e E g G a A c s`), `%b`, `%q`, `%%`, the backslash escapes, `%N$` argument numbers,
-`*` width and precision, and the reuse of FORMAT for leftover arguments. Output, diagnostics and exit
-status are checked against GNU printf 9.12 by `tests/test-gnu.py` (2645 checks, fixed edge cases plus seeded
-random directives; a fake `printf` that just echoes fails them).
 
 ## Why not libc printf, and why not el-fmt
 

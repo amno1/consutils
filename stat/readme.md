@@ -1,15 +1,30 @@
 # stat
 
+## About
+
+A GNU `stat` clone for SBCL: displays file (`statx`) and file system (`statfs`)
+status in default, terse (`-t`), `--format` (`-c`), or `--printf` modes.
+Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
+
+```sh
+make
+sh tests/test-gnu.sh ../bin/stat
+```
+
+## Differences from GNU
+
+- Fractional epoch timestamps (`%W`, `%X`, `%Y`, `%Z`) before 1970 round toward
+  $-\infty$ rather than toward zero (so `-0.05` with `%.1Y` prints `-0.1` and
+  `-0.999999999` prints `-1.0`).
+- When a fractional epoch timestamp exceeds the directive's field width (e.g.
+  `%13.6Y`), no bogus trailing spaces are emitted, and widths or precisions
+  above `INT_MAX` emit nothing rather than clamping to `INT_MAX`.
+
 Everything not listed here is meant to work as in GNU `stat`; anything else that
 differs is a bug. As in all programs here, `--help` ends with this project's bug
 address, `--version` names this port, and messages are in English and quote with
 `'…'` in every locale; some
 show non-ASCII text as escapes such as `'\303\251'`.
-
-For usage of the `stat` command see [the manual
-page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your
-system or the [GNU
-manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stat-invocation).
 
 ## Examples
 
@@ -59,25 +74,6 @@ lists them.
 (sh:stat "." :file-system t :format "%T")
 ```
 
-## Differences from GNU
-
-- Fractional epoch timestamps (`%W`, `%X`, `%Y`, `%Z`) before 1970 round toward
-  $-\infty$ rather than toward zero (so `-0.05` with `%.1Y` prints `-0.1` and
-  `-0.999999999` prints `-1.0`).
-- When a fractional epoch timestamp exceeds the directive's field width (e.g.
-  `%13.6Y`), no bogus trailing spaces are emitted, and widths or precisions
-  above `INT_MAX` emit nothing rather than clamping to `INT_MAX`.
-
-## About
-
-A GNU `stat` clone for SBCL: displays file (`statx`) and file system (`statfs`)
-status in default, terse (`-t`), `--format` (`-c`), or `--printf` modes.
-Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
-
-```sh
-make
-sh tests/test-gnu.sh ../bin/stat
-
 ## Requirements
 
 Linux on x86-64 and SBCL. You will need `conslib` and
@@ -105,3 +101,8 @@ make -C .. test-stat
 # or directly:
 sh tests/test-gnu.sh ../bin/stat
 ```
+
+For usage of the `stat` command see [the manual
+page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your
+system or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stat-invocation).

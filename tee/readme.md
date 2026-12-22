@@ -1,15 +1,37 @@
 # tee
 
-Everything not listed here is meant to work as in GNU `tee`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `tee` clone for SBCL. Copying runs without touching the data in user space
+(`splice` and `tee(2)`), with a read/write loop as the fallback. Output, files
+written, diagnostics and exit status are checked against GNU tee 9.12 by
+`tests/test-gnu.sh` (412 checks; run against a deliberately broken tee it fails
+375 of them).
+
+Structure follows the other utilities here: `packages.cl`, `common.cl` (system
+calls, `poll`, name quoting), `api.cl` (the `--output-error` policy), `copy.cl`
+(the two copy loops), `cli-options.cl`, `driver.cl`, `main.cl`.
+
+```
+make            # builds ../bin/tee with ~/repos/sbcl-512 if present, else sbcl
+sh tests/test-gnu.sh ../bin/tee
+```
 
 For general information about the `tee` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tee_(command)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/tee.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#tee-invocation).
+
+## Differences from GNU
+
+- An option GNU `tee` does not have: `--method=auto|splice|read-write` chooses the
+  copy loop.
+
+Everything not listed here is meant to work as in GNU `tee`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -55,28 +77,6 @@ them.
 ;; Several files, and no output to the stream
 (sh:tee '("a" "b") :input "x" :stream nil)
 ;; => T
-```
-
-## Differences from GNU
-
-- An option GNU `tee` does not have: `--method=auto|splice|read-write` chooses the
-  copy loop.
-
-## About
-
-A GNU `tee` clone for SBCL. Copying runs without touching the data in user space
-(`splice` and `tee(2)`), with a read/write loop as the fallback. Output, files
-written, diagnostics and exit status are checked against GNU tee 9.12 by
-`tests/test-gnu.sh` (412 checks; run against a deliberately broken tee it fails
-375 of them).
-
-Structure follows the other utilities here: `packages.cl`, `common.cl` (system
-calls, `poll`, name quoting), `api.cl` (the `--output-error` policy), `copy.cl`
-(the two copy loops), `cli-options.cl`, `driver.cl`, `main.cl`.
-
-```
-make            # builds ../bin/tee with ~/repos/sbcl-512 if present, else sbcl
-sh tests/test-gnu.sh ../bin/tee
 ```
 
 ## How it copies (`copy.cl`)

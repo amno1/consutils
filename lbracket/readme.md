@@ -1,16 +1,24 @@
 # `[` and `test`
 
-Everything not listed here is meant to work as in GNU `[` and `test`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+Common Lisp (`SBCL`) implementation of GNU coreutils `[` (and its `test` alias).
 
 For general information about the `[` and `test` commands see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Test_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/test.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#test-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `[` and `test`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -61,14 +69,6 @@ lists them.
 (sh:test "!" "-e" "/no/such/file")
 ;; => T
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-Common Lisp (`SBCL`) implementation of GNU coreutils `[` (and its `test` alias).
 
 ## Requirements
 

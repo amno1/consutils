@@ -1,16 +1,26 @@
 # nice
 
-Everything not listed here is meant to work as in GNU `nice`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale; some
-show non-ASCII text as escapes such as `'\303\251'`.
+## About
+
+A GNU `nice` clone for SBCL: prints the current process niceness when invoked
+without a command, or runs `COMMAND [ARG]...` with adjusted scheduling niceness.
+Checked against GNU `nice` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `nice` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Nice_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/nice.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nice-invocation).
+
+## Differences from GNU
+
+None known.
+
+Everything not listed here is meant to work as in GNU `nice`; anything else that
+differs is a bug. As in all programs here, `--help` ends with this project's bug
+address, `--version` names this port, and messages are in English and quote with
+`'…'` in every locale; some
+show non-ASCII text as escapes such as `'\303\251'`.
 
 ## Examples
 
@@ -39,16 +49,6 @@ lists them.
 ;; Run a command with a higher niceness
 (sh:nice :command '("nice") :adjustment 5)
 ```
-
-## Differences from GNU
-
-None known.
-
-## About
-
-A GNU `nice` clone for SBCL: prints the current process niceness when invoked
-without a command, or runs `COMMAND [ARG]...` with adjusted scheduling niceness.
-Checked against GNU `nice` 9.12 by `tests/test-gnu.sh`.
 
 ## Requirements
 

@@ -1,5 +1,7 @@
 # basename
 
+## About
+
 For general information about the `basename` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Basename). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/basename.1.html) installed on your

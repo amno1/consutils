@@ -1,15 +1,28 @@
 # printenv
 
-Everything not listed here is meant to work as in GNU `printenv`; anything else
-that differs is a bug. As in all programs here, `--help` ends with this
-project's bug address, `--version` names this port, and messages are in English
-and quote with `'…'` in every locale; some show non-ASCII text as escapes such
-as `'\303\251'`.
+## About
+
+A GNU `printenv` clone for SBCL: print the environment, or the values of named
+variables, optionally NUL-terminated (`-0`/`--null`) and quoted
+(`--quoting-style=WORD`, and by default on a terminal).  Checked by
+`tests/test-gnu.py` (1003 checks: against GNU printenv for lookup, options and
+quoting, and on a pseudo-terminal through `script(1)`).
 
 For usage of the `printenv` command see [the manual
 page](https://man7.org/linux/man-pages/man1/printenv.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#printenv-invocation).
+
+## Differences from GNU
+
+- `locale` and `clocale` quoting use ‘…’ in any UTF-8 locale; marks that GNU
+  takes from a translation, such as ”…” in Swedish, are not reproduced.
+
+Everything not listed here is meant to work as in GNU `printenv`; anything else
+that differs is a bug. As in all programs here, `--help` ends with this
+project's bug address, `--version` names this port, and messages are in English
+and quote with `'…'` in every locale; some show non-ASCII text as escapes such
+as `'\303\251'`.
 
 ## Examples
 
@@ -58,19 +71,6 @@ lists them.
 ;; The real environment
 (sh:printenv :variables "HOME")
 ```
-
-## Differences from GNU
-
-- `locale` and `clocale` quoting use ‘…’ in any UTF-8 locale; marks that GNU
-  takes from a translation, such as ”…” in Swedish, are not reproduced.
-
-## About
-
-A GNU `printenv` clone for SBCL: print the environment, or the values of named
-variables, optionally NUL-terminated (`-0`/`--null`) and quoted
-(`--quoting-style=WORD`, and by default on a terminal).  Checked by
-`tests/test-gnu.py` (1003 checks: against GNU printenv for lookup, options and
-quoting, and on a pseudo-terminal through `script(1)`).
 
 ## Quoting
 

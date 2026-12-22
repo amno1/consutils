@@ -1,15 +1,21 @@
 # nproc
 
+## About
+
+A GNU `nproc` clone for SBCL: the number of processing units available to the process (`--all` for the installed ones,
+`--ignore=N` to leave some out). Checked against GNU nproc 9.12 by `tests/test-gnu.py`: 971 comparisons of stdout, stderr
+and exit status over 24 environment variants (`OMP_NUM_THREADS`, `OMP_THREAD_LIMIT`), 35 option lists, CPU affinity masks
+(`taskset`) and cgroup CPU quotas (transient `systemd-run --user` scopes with `CPUQuota=`). A fake `nproc` fails 959 of them.
+
+## Differences from GNU
+
+- Linux only: gnulib's fallbacks for other systems are not ported.
+
 Everything not listed here is meant to work as in GNU `nproc`; anything else that
 differs is a bug. As in all programs here, `--help` ends with this project's bug
 address, `--version` names this port, and messages are in English and quote with
 `'…'` in every locale; some
 show non-ASCII text as escapes such as `'\303\251'`.
-
-For usage of the `nproc` command see [the manual
-page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
-system or the [GNU
-manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nproc-invocation).
 
 ## Examples
 
@@ -40,19 +46,6 @@ lists them.
 (sh:nproc :ignore 1)
 ```
 
-## Differences from GNU
-
-- Linux only: gnulib's fallbacks for other systems are not ported.
-
-## About
-
-A GNU `nproc` clone for SBCL: the number of processing units available to the process (`--all` for the installed ones,
-`--ignore=N` to leave some out). Checked against GNU nproc 9.12 by `tests/test-gnu.py`: 971 comparisons of stdout, stderr
-and exit status over 24 environment variants (`OMP_NUM_THREADS`, `OMP_THREAD_LIMIT`), 35 option lists, CPU affinity masks
-(`taskset`) and cgroup CPU quotas (transient `systemd-run --user` scopes with `CPUQuota=`). A fake `nproc` fails 959 of them.
-
-```
-
 ## Requirements
 
 Linux on x86-64 and SBCL. You will need `conslib` and
@@ -80,3 +73,8 @@ make -C .. test-nproc
 # or directly:
 sh tests/test-gnu.sh ../bin/nproc
 ```
+
+For usage of the `nproc` command see [the manual
+page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
+system or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nproc-invocation).

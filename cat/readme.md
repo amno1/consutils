@@ -14,41 +14,21 @@ page](https://man7.org/linux/man-pages/man1/cat.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#cat-invocation).
 
+## Differences from GNU
+
+Options that GNU `cat` does not have:
+
+| Option                  | Meaning                                  |
+|-------------------------|------------------------------------------|
+| `--implementation=KIND` | `auto`, `generic`, `avx2` or `avx512`    |
+| `--threads=N`           | workers for big files (default up to 4)  |
+| `--chunk-size=BYTES`    | bytes per worker task (default 1 MiB)    |
+
 Everything not listed below is meant to work as in GNU `cat`; anything else that
 differs, but not mentioned is a bug. As in all programs here, `--help` ends with
 this project's bug address, `--version` names this port, and messages are in
 English and quote with `'…'` in every locale; some show non-ASCII text as
 escapes such as `'\303\251'`.
-
-## Requirements
-
-Linux on x86-64 and SBCL. The AVX2 and AVX-512 kernels are compiled in when the
-SBCL that builds the program has them (`:avx2` / `:avx512` in
-`sb-impl:+internal-features+`). At start-up the best one the CPU supports
-(AVX512F+BW, then AVX2) is chosen; otherwise the portable kernel is used.
-`CAT_NO_SIMD=1` at run time also selects the portable one.
-
-You will need `conslib` cloned next to the `consutils` repository.
-
-## Building
-
-`make` builds `../bin/cat`. The file is about 70 MB and is a self-contained
-executable with the SBCL runtime and needs nothing else installed. It uses
-`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
-LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
-artifacts.
-
-## Testing
-
-`make test` runs the kernel tests and then `tests/test-gnu.sh` (needs GNU
-`cat`). You can also run `make -C .. test-cat` from this directory
-(`CAT_TEST_MODE=quick|full`).
-
-```sh
-make                 # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
-make test            # kernel tests, then tests/test-gnu.sh (needs GNU cat)
-CAT_NO_SIMD=1 make   # portable build without the AVX-512 kernels
-```
 
 ## Examples
 
@@ -108,16 +88,6 @@ them.
 ;; prints: one$
 ;; => 0
 ```
-
-## Differences from GNU
-
-Options that GNU `cat` does not have:
-
-| Option                  | Meaning                                  |
-|-------------------------|------------------------------------------|
-| `--implementation=KIND` | `auto`, `generic`, `avx2` or `avx512`    |
-| `--threads=N`           | workers for big files (default up to 4)  |
-| `--chunk-size=BYTES`    | bytes per worker task (default 1 MiB)    |
 
 ## Implementation details
 
@@ -232,3 +202,33 @@ Things to know:
   one-instruction `POPCNT` VOP (`kernels/popcount.cl`). It made no measurable
   difference to the totals: the counting pass is a small part of the work. The
   formatting kernels don't use it.
+
+## Requirements
+
+Linux on x86-64 and SBCL. The AVX2 and AVX-512 kernels are compiled in when the
+SBCL that builds the program has them (`:avx2` / `:avx512` in
+`sb-impl:+internal-features+`). At start-up the best one the CPU supports
+(AVX512F+BW, then AVX2) is chosen; otherwise the portable kernel is used.
+`CAT_NO_SIMD=1` at run time also selects the portable one.
+
+You will need `conslib` cloned next to the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/cat`. The file is about 70 MB and is a self-contained
+executable with the SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+## Testing
+
+`make test` runs the kernel tests and then `tests/test-gnu.sh` (needs GNU
+`cat`). You can also run `make -C .. test-cat` from this directory
+(`CAT_TEST_MODE=quick|full`).
+
+```sh
+make                 # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
+make test            # kernel tests, then tests/test-gnu.sh (needs GNU cat)
+CAT_NO_SIMD=1 make   # portable build without the AVX-512 kernels
+```

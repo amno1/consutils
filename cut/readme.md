@@ -1,15 +1,8 @@
 # cut
 
+## About
+
 A GNU `cut` clone written in Common Lisp and SBCL.
-
-Everything not listed here is meant to work as in GNU `cut`; anything else that
-differs is a bug. Visible differences:
-
-- `--help` ends with this project's bug address
-- `--version` names this port
-- all messages are in English only
-- diagnostics quote arguments with ASCII `'...'` in every locale
-- some messages show non-ASCII text as octal escapes such as `'\303\251'`
 
 For general information about the `cut` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Cut_(Unix)). For usage and command line
@@ -25,7 +18,16 @@ manual](https://www.gnu.org/software/coreutils/manual/html_node/cut-invocation.h
 - `cut -d: -f1- --complement`, with a line without a delimiter in an input where
   another line has one, writes that line. GNU 9.12 writes an empty line.
 
-## Examples from Command Line
+Everything not listed here is meant to work as in GNU `cut`; anything else that
+differs is a bug. Visible differences:
+
+- `--help` ends with this project's bug address
+- `--version` names this port
+- all messages are in English only
+- diagnostics quote arguments with ASCII `'...'` in every locale
+- some messages show non-ASCII text as octal escapes such as `'\303\251'`
+
+## Examples
 
 ```console
 # The second and fourth field of a comma-separated file
@@ -46,7 +48,7 @@ $ printf 'åäöé\n' | LC_ALL=C.UTF-8 cut -c2-4
 
 ```
 
-## Examples from REPL
+## Use from the REPL
 
 Load `shellutils` and bind a short package-local nickname (`sh`) for the current
 package:
