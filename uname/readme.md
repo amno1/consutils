@@ -62,7 +62,29 @@ for it (the older draft called `sb-unix:unix-uname`, which does not exist), and 
 uname implementation to reuse. The output formats, the field order, the `-a`/`-A` rules and the diagnostics are
 checked against GNU uname 9.12 by `tests/test-gnu.sh` (54 command lines; a fake `uname` fails 48 of them).
 
-```
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/uname`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `uname`.
+
+```sh
+make -C .. test-uname
+# or directly:
 sh tests/test-gnu.sh ../bin/uname
 ```

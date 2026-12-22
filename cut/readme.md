@@ -285,6 +285,40 @@ Note: all these runs read from the warm OS page cache (on `ext4`/NVMe) and write
 to `/dev/null`, so they measure CPU and memory bandwidth. Cold reads or real
 file writes are bounded by storage bandwidth and latency.
 
+## Requirements
+
+Linux on x86-64 and SBCL. AVX-512 tiers are used with the `sbcl-512` fork,
+stock SBCL on x86-64 uses AVX2, and builds without SIMD fall back to portable
+SWAR/scalar code.
+
+You will need `conslib`, `cons-re`, and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/cut`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make                 # builds ../bin/cut
+make -C .. build-cut # same from the repository root
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU
+`cut`, and `tests/test-masks.lisp` tests the mask kernels.
+
+```sh
+make -C .. test-cut
+# or directly:
+sh tests/test-gnu.sh ../bin/cut
+```
+
 ## License
 
 Copyright (C) 2026 Arthur Miller.

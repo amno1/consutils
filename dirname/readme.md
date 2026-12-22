@@ -56,3 +56,29 @@ lists them.
 ## Differences from GNU
 
 None known.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+From the `consutils` root, `make build-dirname` builds `bin/dirname` (a self-contained
+SBCL executable), and `make` builds the multicall binary `bin/consutils`.
+It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
+`make LISP=/path/to/sbcl` picks another SBCL build.
+
+```sh
+make -C .. build-dirname
+```
+
+## Testing
+
+`dirname` does not have a standalone `tests/test-gnu.sh` script yet; run the
+repository test suite (`make -C .. test`) to exercise the `:shellutils` tests
+and bundle smoke checks.
+
+```sh
+make -C .. test
+```

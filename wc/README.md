@@ -220,18 +220,18 @@ on Windows, and don't have access to other OSes.
 
 ## Building
 
-The build is a standard ASDF `program-op`:
+`make` builds `../bin/wc` (set by `:build-pathname "../bin/wc"` in
+`wordcount.asd` with `wordcount::main` as the entry point). The file is about
+70 MB and is a self-contained executable with the SBCL runtime and needs nothing
+else installed. It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock
+`sbcl` otherwise; `make LISP=/path/to/sbcl` picks another SBCL build. `make
+clean` removes built artifacts.
 
 ```sh
-# With SBCL on PATH:
-sbcl --eval '(asdf:make :wordcount)'
-# or, via make:
 make
+# or directly with SBCL on PATH:
+sbcl --eval '(asdf:make :wordcount)'
 ```
-
-This produces a standalone executable named `wc` (set by
-`:build-pathname "wc"` in `wordcount.asd`) with `wordcount::main` as the
-entry point.
 
 ### Forcing a portable build
 
@@ -244,6 +244,17 @@ WC_NO_SIMD=1 sbcl --eval '(asdf:make :wordcount)'
 This suppresses the `:avx2` and `:avx512` features at ASDF-time, so only the
 generic SWAR kernels are compiled in. The resulting binary should be fully
 portable across x86-64 machines (see `docs/sbcl-notes.md`).
+
+## Testing
+
+`make test` generates `tests/plato1g.txt` (from `tests/plato.org`) if missing
+and runs `tests/test-avx512-kernels.lisp`. You can also run `make -C .. test-wc`
+from this directory.
+
+```sh
+make
+make test
+```
 
 ---
 

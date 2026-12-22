@@ -46,3 +46,29 @@ installed here is from procps.
 
 Uses the shared utmp parser in `common/src/utmp.cl`. New pieces: `getloadavg`
 alien wrapper, uptime arithmetic, and the specific output format.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+From the `consutils` root, `make build-uptime` builds `bin/uptime` (a self-contained
+SBCL executable), and `make` builds the multicall binary `bin/consutils`.
+It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
+`make LISP=/path/to/sbcl` picks another SBCL build.
+
+```sh
+make -C .. build-uptime
+```
+
+## Testing
+
+`uptime` does not have a standalone `tests/test-gnu.sh` script yet; run the
+repository test suite (`make -C .. test`) to exercise the `:shellutils` tests
+and bundle smoke checks.
+
+```sh
+make -C .. test
+```

@@ -72,11 +72,6 @@ variables, optionally NUL-terminated (`-0`/`--null`) and quoted
 `tests/test-gnu.py` (1003 checks: against GNU printenv for lookup, options and
 quoting, and on a pseudo-terminal through `script(1)`).
 
-```
-make
-sh tests/test-gnu.sh ../bin/printenv
-```
-
 ## Quoting
 
 The styles are written after gnulib's quotearg. No coreutils release has
@@ -85,3 +80,30 @@ built from the coreutils sources (`$GNU_PRINTENV`, else
 `~/repos/coreutils/src/printenv`) in every style: 47 awkward names (spaces,
 quotes, controls, non-ASCII, shell metacharacters, leading `~` and `#`) in the C
 locale and in a UTF-8 locale, apart from `locale` and `clocale` outside C.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/printenv`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `printenv`.
+
+```sh
+make -C .. test-printenv
+# or directly:
+sh tests/test-gnu.sh ../bin/printenv
+```

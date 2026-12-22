@@ -57,3 +57,29 @@ The parts:
 - `format.cl` — `print-line` and the per-record-type printers.
 - `driver.cl` — `scan-entries`, `list-entries-who`, `who`.
 - `cli-options.cl` — the flag labyrinth and its interactions (`-a`, `-u`, `-q`, `-s`, `-H`, `-m`, `-T`/`-w`, `--lookup`, `-b`, `-d`, `-l`, `-p`, `-r`, `-t`).
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+From the `consutils` root, `make build-who` builds `bin/who` (a self-contained
+SBCL executable), and `make` builds the multicall binary `bin/consutils`.
+It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
+`make LISP=/path/to/sbcl` picks another SBCL build.
+
+```sh
+make -C .. build-who
+```
+
+## Testing
+
+`make -C .. test-who` runs the golden parity tests in `../tests/who/run-tests.sh`
+against GNU `who`.
+
+```sh
+make -C .. test-who
+```

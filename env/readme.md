@@ -73,7 +73,30 @@ A GNU `env` clone for SBCL: runs a program in a modified environment (or prints 
 modified environment). Checked against GNU `env` 9.12 by `tests/test-gnu.sh`; `--quoting-style` and
 `--env0-from` are from coreutils git and in no release yet.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/env`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `env`.
+
+```sh
+make -C .. test-env
+# or directly:
 sh tests/test-gnu.sh ../bin/env
 ```

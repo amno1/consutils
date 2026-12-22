@@ -134,3 +134,30 @@ stream loop. About 7 ms of that is the SBCL runtime starting.
 - **`run` returns the status** rather than calling `sb-ext:exit` directly, so
   library users can call `(yes:run '("hello") :max-iterations 3)` from a
   REPL. The CLI wrapper in `main` does the actual exit.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/yes`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`yes` does not have a standalone `tests/test-gnu.sh` script yet; run the
+repository test suite (`make -C .. test`) to exercise the `:shellutils` tests
+and bundle smoke checks.
+
+```sh
+make -C .. test
+```

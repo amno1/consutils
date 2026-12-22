@@ -70,16 +70,30 @@ None known.
 
 Common Lisp (`SBCL`) implementation of GNU coreutils `[` (and its `test` alias).
 
-## Build
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/lbracket` with the `../bin/[` and `../bin/test` symlinks
+pointing to it. It is a self-contained executable with the SBCL runtime and
+needs nothing else installed. It uses `~/repos/sbcl-512/run-sbcl.sh` when
+present, and stock `sbcl` otherwise; `make LISP=/path/to/sbcl` picks another
+SBCL build. `make clean` removes built artifacts.
 
 ```sh
 make
 ```
 
-Builds `bin/lbracket` with the `bin/[` and `bin/test` links to it.
+## Testing
 
-## Test
+`tests/test-gnu.sh` compares output and exit status with GNU `[` / `test`.
 
 ```sh
-sh tests/test-gnu.sh ./'['
+make -C .. test-lbracket
+# or directly:
+sh tests/test-gnu.sh ../bin/'['
 ```

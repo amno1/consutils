@@ -93,7 +93,29 @@ A Common Lisp port of GNU Coreutils `basenc`, `base64`, and `base32`.
 
 `basenc.c` is three binaries sharing one implementation. Unlike simpler utilities, it provides a dispatch table for nine supported encodings and separate handling for padding vs no-padding modes. This port is structured as one shared system (`:basenc/common`) plus three thin binary systems (`:base64`, `:base32`, and `:basenc`).
 
+## Requirements
+
+Linux on x86-64 and SBCL. Base64 AVX-512 VBMI encoding is used with the
+`sbcl-512` fork when the build machine supports it; otherwise a portable table
+implementation is used.
+
+You will need `conslib` cloned next to the `consutils` repository.
+
 ## Building
+
+From the `consutils` root, `make build-basenc` builds `bin/basenc` (plus
+`make build-base64` and `make build-base32`). The standalone binaries are
+self-contained executables (about 75 MB). `make` uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build.
+
+```sh
+make -C .. build-basenc
+make -C .. build-base64
+make -C .. build-base32
+```
+
+Or directly from the REPL via ASDF:
 
 ```lisp
 (asdf:load-asd (truename "basenc/basenc.asd"))
@@ -103,6 +125,16 @@ A Common Lisp port of GNU Coreutils `basenc`, `base64`, and `base32`.
 (asdf:make :base64)   ; → bin/base64
 (asdf:make :base32)   ; → bin/base32
 (asdf:make :basenc)   ; → bin/basenc
+```
+
+## Testing
+
+`make -C .. test-basenc` runs `tests/test-kernels.lisp`,
+`tests/test-gnu-decode.lisp`, and `tests/test-gnu-cli.sh` against GNU
+`basenc`/`base64`/`base32`.
+
+```sh
+make -C .. test-basenc
 ```
 
 ## SIMD base64 encoding

@@ -80,11 +80,6 @@ A GNU `printf` clone for SBCL: `printf FORMAT [ARGUMENT]...`, all the C conversi
 status are checked against GNU printf 9.12 by `tests/test-gnu.py` (2645 checks, fixed edge cases plus seeded
 random directives; a fake `printf` that just echoes fails them).
 
-```
-make
-sh tests/test-gnu.sh ../bin/printf
-```
-
 ## Why not libc printf, and why not el-fmt
 
 coreutils printf builds a C format for each directive and calls libc `printf` with an `intmax_t` or a
@@ -104,3 +99,31 @@ numbers are done here, exactly:
 `%u`, `%a`, `%q`; `%b` is binary there; widths count characters), so only the idea of its parser was reused, and the
 interpreter is a port of `print_formatted` instead. `lisp-case` is not needed: GNU printf's `%x`/`%X`, `%e`/`%E` and so on
 are plain characters in the format string, not distinct symbols.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/printf`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `printf`.
+
+```sh
+make -C .. test-printf
+# or directly:
+sh tests/test-gnu.sh ../bin/printf
+```

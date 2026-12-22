@@ -52,3 +52,31 @@ and exit status over 24 environment variants (`OMP_NUM_THREADS`, `OMP_THREAD_LIM
 (`taskset`) and cgroup CPU quotas (transient `systemd-run --user` scopes with `CPUQuota=`). A fake `nproc` fails 959 of them.
 
 ```
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/nproc`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `nproc`.
+
+```sh
+make -C .. test-nproc
+# or directly:
+sh tests/test-gnu.sh ../bin/nproc
+```

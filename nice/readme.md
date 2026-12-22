@@ -50,7 +50,30 @@ A GNU `nice` clone for SBCL: prints the current process niceness when invoked
 without a command, or runs `COMMAND [ARG]...` with adjusted scheduling niceness.
 Checked against GNU `nice` 9.12 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/nice`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `nice`.
+
+```sh
+make -C .. test-nice
+# or directly:
 sh tests/test-gnu.sh ../bin/nice
 ```

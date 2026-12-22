@@ -53,14 +53,31 @@ None known.
 
 Common Lisp (`SBCL`) implementation of GNU coreutils `stty`.
 
-## Build
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/stty`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
 
 ```sh
 make
 ```
 
-## Test
+## Testing
+
+`tests/test-gnu.sh` and `../tests/stty/run-tests.sh` compare output and exit
+status with GNU `stty`.
 
 ```sh
+make -C .. test-stty
+# or directly:
 sh tests/test-gnu.sh ../bin/stty
 ```

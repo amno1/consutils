@@ -46,7 +46,29 @@ A GNU `runcon` clone for SBCL: runs a command in a modified SELinux security
 context, or prints the current process context when invoked with no command.
 Tested by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/runcon`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `runcon`.
+
+```sh
+make -C .. test-runcon
+# or directly:
 sh tests/test-gnu.sh ../bin/runcon
 ```

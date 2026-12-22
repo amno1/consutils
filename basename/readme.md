@@ -1,16 +1,18 @@
 # basename
 
-Everything not listed here is meant to work as in GNU `basename`; anything else
-that differs is a bug. As in all programs here, `--help` ends with this
-project's bug address, `--version` names this port, and messages are in English
-and quote with `'…'` in every locale; some show non-ASCII text as escapes such
-as `'\303\251'`.
-
 For general information about the `basename` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Basename). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/basename.1.html) installed on your
 system or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#basename-invocation).
+
+## Differences from GNU
+
+Everything not listed here is meant to work as in GNU `basename`; anything else
+that differs is a bug. As in all programs here, `--help` ends with this
+project's bug address, `--version` names this port, and messages are in English
+and quote with `'…'` in every locale; some show non-ASCII text as escapes such
+as `'\303\251'`.
 
 ## Examples
 
@@ -65,6 +67,28 @@ lists them.
 ;; => ("b" "e")
 ```
 
-## Differences from GNU
+## Requirements
 
-None known.
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+From the `consutils` root, `make build-basename` builds `bin/basename` (a self-contained
+SBCL executable), and `make` builds the multicall binary `bin/consutils`.
+It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
+`make LISP=/path/to/sbcl` picks another SBCL build.
+
+```sh
+make -C .. build-basename
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU
+`basename`.
+
+```sh
+make -C .. build-basename
+sh tests/test-gnu.sh ../bin/basename
+```

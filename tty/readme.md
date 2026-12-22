@@ -57,7 +57,29 @@ whether there is one with `-s`/`--silent`/`--quiet`. Output, diagnostics and exi
 GNU tty 9.12 by `tests/test-gnu.sh` (42 checks, including real terminals through `script(1)`; a fake `tty`
 that always exits 0 fails all of them).
 
-```
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/tty`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `tty`.
+
+```sh
+make -C .. test-tty
+# or directly:
 sh tests/test-gnu.sh ../bin/tty
 ```

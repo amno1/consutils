@@ -44,12 +44,34 @@ A GNU `logname` clone for SBCL: print the user's login name, as `getlogin(3)` re
 getlogin and forbids falling back to `$LOGNAME`, `$USER` or the user database, so there is no fallback: without a login
 name the program says `logname: no login name` and exits 1. `getlogin` is called through `sb-alien`.
 
-```
-make
-sh tests/test-gnu.sh ../bin/logname
-```
-
 Checked against GNU logname 9.12 by `tests/test-gnu.sh` (stdout, stderr and exit status for about 50
 command lines, run with stdin from `/dev/null`, in a new session, on a pseudo-terminal through `script(1)`, with
 standard output closed and full; a fake `logname` fails most of them). The structure is the one of the other
 utilities: `packages.cl`, `common.cl`, `api.cl` (`login-name`), `cli-options.cl`, `driver.cl`, `main.cl`.
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/logname`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `logname`.
+
+```sh
+make -C .. test-logname
+# or directly:
+sh tests/test-gnu.sh ../bin/logname
+```

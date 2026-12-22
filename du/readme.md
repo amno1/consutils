@@ -61,7 +61,30 @@ None known.
 A GNU `du` clone for SBCL: summarizes device or apparent disk usage recursively for directories
 and files. Checked against GNU `du` 9.12 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/du`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `du`.
+
+```sh
+make -C .. test-du
+# or directly:
 sh tests/test-gnu.sh ../bin/du
 ```

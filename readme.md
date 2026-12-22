@@ -127,6 +127,46 @@ replace '--' with ':'. In case that an argument does not take a value, for examp
 
 CL-USER> (sed :version t)
 
+## Requirements
+
+Linux on x86-64 and SBCL. AVX-512 backends in `wc`, `cat`, and `basenc` are
+used with the `sbcl-512` fork, stock SBCL on x86-64 uses AVX2, and builds
+without SIMD fall back to portable SWAR/scalar code. `stdbuf` also needs a C
+compiler (`cc`) for its `LD_PRELOAD` helper `libstdbuf.so`.
+
+You will need `conslib`, and (for `cut` and utilities using Unicode character
+classes) `cons-re` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+this directory, in the same parent.
+
+## Building
+
+From the repository root, `make` (default target `bundle`) builds
+`bin/consutils` and `bin/libstdbuf.so`. It uses `~/repos/sbcl-512/run-sbcl.sh`
+when present, and stock `sbcl` otherwise; `make LISP=/path/to/sbcl` picks
+another SBCL build.
+
+```sh
+make            # builds ./bin/consutils and ./bin/libstdbuf.so
+make multicall  # creates ./bin/multi/<applet> symlinks
+make programs   # builds all standalone binaries into ./bin/
+make build-cat  # builds a single standalone binary (e.g. ./bin/cat)
+make clean      # removes bundle build artifacts
+make clean-all  # removes bundle and standalone binaries
+```
+
+## Testing
+
+`make test` runs the `:shellutils` Lisp test suite, `stty`/`who` parity tests,
+and bundle smoke tests. Per-utility tests run via `make test-<prog>` (and
+`make test-all` runs every suite).
+
+```sh
+make test
+make test-cat   # CAT_TEST_MODE=quick|full
+make test-all
+```
+
 ## Performance
 
 In general performance is OK, in some places even better than GNU coreutils,

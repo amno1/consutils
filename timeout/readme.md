@@ -58,14 +58,29 @@ None known.
 
 Common Lisp (`SBCL`) implementation of GNU coreutils `timeout`.
 
-## Build
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/timeout`. The file is a self-contained executable with
+the SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
 
 ```sh
 make
 ```
 
-## Test
+## Testing
+
+`tests/test-gnu.sh` compares output and exit status with GNU `timeout`.
 
 ```sh
+make -C .. test-timeout
+# or directly:
 sh tests/test-gnu.sh ../bin/timeout
 ```

@@ -56,16 +56,29 @@ None known.
 Common Lisp (`SBCL`) implementation of GNU coreutils `stdbuf`, paired with its
 `LD_PRELOAD` helper `libstdbuf.so`.
 
-## Build
+## Requirements
+
+Linux on x86-64, SBCL, and a C compiler (`cc`) for `libstdbuf.so`. You will need
+`conslib` cloned next to the `consutils` repository.
+
+## Building
+
+`make` builds both `../bin/stdbuf` (a self-contained SBCL executable) and its
+`LD_PRELOAD` helper `../bin/libstdbuf.so`. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
 
 ```sh
 make
 ```
 
-This builds both `stdbuf` and its `LD_PRELOAD` helper `libstdbuf.so`.
+## Testing
 
-## Test
+`tests/test-gnu.sh` compares output and exit status with GNU `stdbuf`.
 
 ```sh
+make -C .. test-stdbuf
+# or directly:
 sh tests/test-gnu.sh ../bin/stdbuf
 ```

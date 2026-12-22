@@ -59,7 +59,30 @@ A GNU `pathchk` clone for SBCL: validates file names for validity and POSIX
 portability (`-p`, `-P`, `--portability`). Checked against GNU `pathchk` 9.12
 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/pathchk`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `pathchk`.
+
+```sh
+make -C .. test-pathchk
+# or directly:
 sh tests/test-gnu.sh ../bin/pathchk
 ```

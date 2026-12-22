@@ -51,7 +51,29 @@ None known.
 A GNU `groups` clone for SBCL: prints group memberships for the current process or for each
 specified `USERNAME`. Checked against GNU `groups` 9.12 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/groups`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `groups`.
+
+```sh
+make -C .. test-groups
+# or directly:
 sh tests/test-gnu.sh ../bin/groups
 ```

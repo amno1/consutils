@@ -78,7 +78,30 @@ combination, 22 user operands (names, numbers, unknown, empty, `+0`, `user:group
 call, permuted arguments, and the same inside user namespaces (`unshare -r` and `unshare -U`; `setpriv --groups` is not permitted there, so supplementary groups beyond
 the user's own are only compared for the normal user) where the ids differ from the usual ones. A fake `id` fails nearly all of them.
 
-```
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` and
+[`character-classes`](https://github.com/amno1/character-classes) cloned next to
+the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/id`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `id`.
+
+```sh
+make -C .. test-id
+# or directly:
 sh tests/test-gnu.sh ../bin/id
 ```

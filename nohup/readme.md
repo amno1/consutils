@@ -50,7 +50,29 @@ A GNU `nohup` clone for SBCL: runs `COMMAND [ARG]...` with `SIGHUP` ignored and
 redirects TTY stdin/stdout/stderr (`nohup.out` or `$HOME/nohup.out` with `0600`
 mode overriding `umask`). Checked against GNU `nohup` 9.12 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/nohup`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `nohup`.
+
+```sh
+make -C .. test-nohup
+# or directly:
 sh tests/test-gnu.sh ../bin/nohup
 ```

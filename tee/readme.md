@@ -163,3 +163,30 @@ above for ext4.
   stdin (last row) is a single stream into one file and gains little.
 - About 7 ms of every run is the SBCL runtime starting (GNU tee starts in about
   1 ms).
+
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/tee`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+```sh
+make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `tee`.
+
+```sh
+make -C .. test-tee
+# or directly:
+sh tests/test-gnu.sh ../bin/tee
+```

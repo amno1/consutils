@@ -43,7 +43,29 @@ A GNU `hostid` clone for SBCL: prints the 32-bit numeric identifier for the curr
 in 8-digit lowercase hexadecimal (`gethostid(3)` masked to `0xffffffff`). Checked against
 GNU `hostid` 9.12 by `tests/test-gnu.sh`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
+`consutils` repository.
+
+## Building
+
+`make` builds `../bin/hostid`. The file is a self-contained executable with the
+SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
 ```sh
 make
+```
+
+## Testing
+
+`tests/test-gnu.sh` compares output, diagnostics, and exit status with GNU `hostid`.
+
+```sh
+make -C .. test-hostid
+# or directly:
 sh tests/test-gnu.sh ../bin/hostid
 ```
