@@ -205,9 +205,86 @@ retaining [KEEP-FROM..LEN) in DST and shifting active offsets."
     (%shift-ws-walk-offsets walk trimmed-p keep-from)
     (values kept (the fixnum (- tail-end keep-from)))))
 
+(declaim (inline %scan-long-part %end-long-line %finish-long-line-eof))
+
+(defun %scan-long-part (plan out walk src resume fill dst)
+  "Scan SRC[RESUME..FILL) of an unfinished long line and keep what is still
+needed at the start of DST. Returns the number of bytes kept, and the offset in
+DST where scanning goes on after the next read."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer src dst)
+           (type buffer-index resume fill))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((cut-plan-chars-p plan)
+     (let* ((safe-end (max resume (%chars-holdback-end src resume fill)))
+            (pos (walk-chars-chunk plan out walk src resume safe-end))
+            (consumed (walk-chars-tail plan out walk src pos safe-end fill))
+            (kept (the fixnum (- fill consumed)))
+            (from (sb-sys:sap+ src consumed)))
+       (declare (type buffer-index safe-end pos consumed)
+                (type fixnum kept))
+       (when (and (plusp kept) (not (sb-sys:sap= dst from)))
+         (%memmove dst from kept))
+       (values kept 0)))
+    ((cut-plan-whitespace plan)
+     (let* ((tail-end (max resume (%ws-holdback-end plan src resume fill)))
+            (pos (walk-ws-chunk plan out walk src resume tail-end)))
+       (declare (type buffer-index tail-end pos))
+       (walk-ws-tail plan out walk src pos tail-end fill)
+       (%compact-long-ws-walk plan walk src tail-end tail-end fill dst)))
+    (t
+     (let ((pos (walk-chunk plan out walk src resume fill)))
+       (walk-tail plan out walk src pos fill))
+     (let ((kept (%compact-long-walk plan out walk src fill dst)))
+       (values kept kept)))))
+
+(defun %end-long-line (plan out walk sap resume end)
+  "Cut SAP[RESUME..END), the last part of a long line, which ends at its line
+delimiter."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index resume end))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((cut-plan-chars-p plan)
+     (let ((pos (walk-chars-chunk plan out walk sap resume end)))
+       (walk-chars-tail plan out walk sap pos end end)))
+    ((cut-plan-whitespace plan)
+     (let ((pos (walk-ws-chunk plan out walk sap resume end)))
+       (walk-ws-tail plan out walk sap pos end end)))
+    (t
+     (let ((pos (walk-chunk plan out walk sap resume end)))
+       (walk-tail plan out walk sap pos end)))))
+
+(defun %finish-long-line-eof (plan out walk sap resume kept)
+  "Cut what is left of a long line that the input ends without a delimiter."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum resume kept))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((cut-plan-chars-p plan)
+     (when (< resume kept)
+       (walk-chars-tail plan out walk sap resume kept kept))
+     (walk-chars-finish-eof plan out walk sap kept))
+    ((cut-plan-whitespace plan)
+     (when (< resume kept)
+       (walk-ws-tail plan out walk sap resume kept kept))
+     (walk-ws-finish-eof plan out walk sap kept))
+    (t
+     (walk-finish-eof plan out walk sap kept))))
+
 (defun %stream-long-scanned-line (job plan out walk in long-start have file-pos)
   "Stream one trailing line (starting at IN[LONG-START..HAVE), continuing from
-FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB aborted."
+FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB
+aborted."
   (declare (type pjob job)
            (type cut-plan plan)
            (type outbuf out)
@@ -215,48 +292,20 @@ FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB abor
            (type sb-sys:system-area-pointer in)
            (type fixnum long-start have file-pos))
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((ws-p (not (null (cut-plan-whitespace plan))))
-         (chars-p (cut-plan-chars-p plan))
-         (trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
-         (line-delim (cut-plan-line-delim plan))
-         (file-end (pjob-end job))
-         (sap in)
-         (cap (pjob-in-cap job))
-         (owned-p nil)
-         (region (sb-sys:sap+ in long-start))
-         (len (the buffer-index (- have long-start)))
-         (kept 0)
-         (resume 0))
-    (declare (type fixnum file-end cap kept resume)
-             (type buffer-index len))
-    (%reset-walk walk 0 (if trimmed-p 0 1))
-    (cond
-      (chars-p
-       (let* ((safe-end (%chars-holdback-end region 0 len))
-              (pos (walk-chars-chunk plan out walk region 0 safe-end))
-              (consumed (walk-chars-tail plan out walk region pos safe-end len))
-              (nkeep (the fixnum (- len consumed)))
-              (from-sap (sb-sys:sap+ region consumed)))
-         (declare (type buffer-index safe-end pos consumed)
-                  (type fixnum nkeep))
-         (when (and (plusp nkeep) (not (sb-sys:sap= sap from-sap)))
-           (%memmove sap from-sap nkeep))
-         (setf kept nkeep
-               resume 0)))
-      (ws-p
-       (let* ((tail-end (%ws-holdback-end plan region 0 len))
-              (pos (walk-ws-chunk plan out walk region 0 tail-end)))
-         (declare (type buffer-index tail-end pos))
-         (walk-ws-tail plan out walk region pos tail-end len)
-         (multiple-value-setq (kept resume)
-           (%compact-long-ws-walk plan walk region tail-end tail-end len sap))))
-      (t
-       (let ((pos (walk-chunk plan out walk region 0 len)))
-         (walk-tail plan out walk region pos len)
-         (setf kept (%compact-long-walk plan out walk region len sap)
-               resume kept))))
+  (let ((sap in)
+        (cap (pjob-in-cap job))
+        (owned-p nil)
+        (kept 0)
+        (resume 0))
+    (declare (type fixnum cap kept resume))
+    (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
+    (multiple-value-setq (kept resume)
+      (%scan-long-part plan out walk (sb-sys:sap+ in long-start) 0
+                       (the buffer-index (- have long-start)) sap))
     (unwind-protect
-         (loop while (and (< file-pos file-end)
+         (loop with file-end of-type fixnum = (pjob-end job)
+               with line-delim = (cut-plan-line-delim plan)
+               while (and (< file-pos file-end)
                           (null (outbuf-error out))
                           (not (pjob-aborted job)))
                do (when (= kept cap)
@@ -266,72 +315,29 @@ FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB abor
                       (setf sap new-sap
                             cap new-cap
                             owned-p (or owned-p grew-p))))
-                  (let ((want (min (- cap kept) (- file-end file-pos))))
-                    (declare (type fixnum want))
-                    (multiple-value-bind (got err)
-                        (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
-                                     want file-pos)
-                      (declare (type fixnum got))
-                      (when err
-                        (pjob-fail job :read err)
-                        (return-from %stream-long-scanned-line t))
-                      (when (zerop got)
-                        (setf file-pos file-end)
-                        (return))
-                      (incf file-pos got)
-                      (let* ((fill (the buffer-index (+ kept got)))
-                             (nl (find-byte sap resume fill line-delim)))
-                        (declare (type buffer-index fill)
-                                 (type fixnum nl))
-                        (cond
-                          ((>= nl 0)
-                           (let ((end (the buffer-index (1+ nl))))
-                             (cond
-                               (chars-p
-                                (let ((p (walk-chars-chunk plan out walk sap resume end)))
-                                  (walk-chars-tail plan out walk sap p end end)))
-                               (ws-p
-                                (let ((p (walk-ws-chunk plan out walk sap resume end)))
-                                  (walk-ws-tail plan out walk sap p end end)))
-                               (t
-                                (let ((p (walk-chunk plan out walk sap resume end)))
-                                  (walk-tail plan out walk sap p end)))))
-                           (return-from %stream-long-scanned-line nil))
-                          (chars-p
-                           (let* ((safe-end (max resume (%chars-holdback-end sap resume fill)))
-                                  (p (walk-chars-chunk plan out walk sap resume safe-end))
-                                  (consumed (walk-chars-tail plan out walk sap p safe-end fill))
-                                  (nkeep (the fixnum (- fill consumed))))
-                             (declare (type buffer-index safe-end p consumed)
-                                      (type fixnum nkeep))
-                             (when (and (plusp nkeep) (plusp consumed))
-                               (%memmove sap (sb-sys:sap+ sap consumed) nkeep))
-                             (setf kept nkeep
-                                   resume 0)))
-                          (ws-p
-                           (let* ((tail-end (max resume (%ws-holdback-end plan sap resume fill)))
-                                  (p (walk-ws-chunk plan out walk sap resume tail-end)))
-                             (walk-ws-tail plan out walk sap p tail-end fill)
-                             (multiple-value-setq (kept resume)
-                               (%compact-long-ws-walk plan walk sap tail-end tail-end fill sap))))
-                          (t
-                           (let ((p (walk-chunk plan out walk sap resume fill)))
-                             (walk-tail plan out walk sap p fill))
-                           (setf kept (%compact-long-walk plan out walk sap fill sap)
-                                 resume kept))))))
+                  (multiple-value-bind (got err)
+                      (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
+                                  (min (- cap kept) (- file-end file-pos))
+                                  file-pos)
+                    (declare (type fixnum got))
+                    (when err
+                      (pjob-fail job :read err)
+                      (return-from %stream-long-scanned-line t))
+                    (when (zerop got)
+                      (return))
+                    (incf file-pos got)
+                    (let* ((fill (the buffer-index (+ kept got)))
+                           (nl (find-byte sap resume fill line-delim)))
+                      (declare (type buffer-index fill)
+                               (type fixnum nl))
+                      (when (>= nl 0)
+                        (%end-long-line plan out walk sap resume (1+ nl))
+                        (return-from %stream-long-scanned-line nil))
+                      (multiple-value-setq (kept resume)
+                        (%scan-long-part plan out walk sap resume fill sap))))
                finally (when (and (null (outbuf-error out))
                                   (not (pjob-aborted job)))
-                         (cond
-                           (chars-p
-                            (when (< resume kept)
-                              (walk-chars-tail plan out walk sap resume kept kept))
-                            (walk-chars-finish-eof plan out walk sap kept))
-                           (ws-p
-                            (when (< resume kept)
-                              (walk-ws-tail plan out walk sap resume kept kept))
-                            (walk-ws-finish-eof plan out walk sap kept))
-                           (t
-                            (walk-finish-eof plan out walk sap kept))))
+                         (%finish-long-line-eof plan out walk sap resume kept))
                        (return (pjob-aborted job)))
       (when owned-p
         (%free sap)))))
