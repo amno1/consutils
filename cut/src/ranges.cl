@@ -150,20 +150,23 @@ and the index where it ends."
                  (t (list-failure "~a '~a'" invalid (subseq text pos)))))
           finally (return (values (%finish-item item fields-p) pos)))))
 
-(defun %merge-ranges (ranges)
-  "Sort the (LO . HI) RANGES and join the ones that overlap. Ranges that only
-touch stay apart, because cut writes the output delimiter between them."
+(defun %merge-ranges (ranges &optional coalesce-touching)
+  "Sort the (LO . HI) RANGES and join the ones that overlap. When
+COALESCE-TOUCHING is true (e.g. byte/character mode with no output delimiter),
+adjacent ranges such as 1-2 and 3-4 are also merged into 1-4."
   (declare (type list ranges))
   (loop with sorted = (sort ranges #'< :key #'car)
         with merged = '()
         for range of-type cons in sorted
-        do (if (and merged
-                    (<= (the fixnum (car range))
-                        (the fixnum (cdr (first merged)))))
-               (setf (cdr (first merged))
-                     (max (the fixnum (cdr (first merged)))
-                          (the fixnum (cdr range))))
-               (push (cons (car range) (cdr range)) merged))
+        do (let ((prev-hi (and merged (the fixnum (cdr (first merged))))))
+             (if (and merged
+                      (if coalesce-touching
+                          (or (= prev-hi +open-end+)
+                              (<= (the fixnum (car range)) (the fixnum (1+ prev-hi))))
+                          (<= (the fixnum (car range)) prev-hi)))
+                 (setf (cdr (first merged))
+                       (max prev-hi (the fixnum (cdr range))))
+                 (push (cons (car range) (cdr range)) merged)))
         finally (return (nreverse merged))))
 
 (defun %ranges-vector (ranges)
@@ -177,10 +180,11 @@ touch stay apart, because cut writes the output delimiter between them."
                    (aref vector (1+ i)) hi))
     vector))
 
-(defun parse-range-list (text fields-p)
+(defun parse-range-list (text fields-p &optional coalesce-touching)
   "Parse the LIST in TEXT, as given to -b, -c or -f. Returns the sorted ranges
 as a vector of LO, HI, LO, HI and so on, counting from 1. FIELDS-P picks the
-words that the error messages use. An invalid TEXT signals a LIST-ERROR."
+words that the error messages use. When COALESCE-TOUCHING is true, adjacent
+ranges are merged. An invalid TEXT signals a LIST-ERROR."
   (declare (type cstring text))
   (loop with pos of-type fixnum = 0
         with ranges = '()
@@ -189,7 +193,7 @@ words that the error messages use. An invalid TEXT signals a LIST-ERROR."
              (setf pos end))
         until (>= pos (length text))
         do (incf pos)
-        finally (return (%ranges-vector (%merge-ranges ranges)))))
+        finally (return (%ranges-vector (%merge-ranges ranges coalesce-touching)))))
 
 (defun complement-ranges (ranges)
   "The positions that the vector RANGES leaves out, as a vector of ranges in the

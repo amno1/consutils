@@ -17,8 +17,9 @@
 ;;; Commentary:
 
 ;;; Bit masks for where the line delimiters and the field delimiters are in a
-;;; 64-byte chunk.  Bit I of a mask is for byte I in the chunk.  The vector
-;;; code is cons-re's, which is built for AVX-512, AVX2 or neither.
+;;; 64-byte chunk.  Bit I of a mask is for byte I in the chunk.  Uses sb-simd
+;;; (AVX-512, AVX2) when available and portable 64-bit SWAR on little-endian
+;;; hosts.
 
 ;;; Code:
 
@@ -26,97 +27,104 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defmacro %compiled-avx512-p ()
-  "True at compile time when SB-SIMD-AVX512BW is present."
-  (not (null (find-package "SB-SIMD-AVX512BW"))))
-
-(defmacro %compiled-avx2-p ()
-  "True at compile time when SB-SIMD-AVX2 is present."
-  (not (null (find-package "SB-SIMD-AVX2"))))
-
-(defmacro %simd-width ()
-  "Widest vector width compiled into this build: 64, 32, or 0."
-  (cond
-    ((find-package "SB-SIMD-AVX512BW") 64)
-    ((find-package "SB-SIMD-AVX2") 32)
-    (t 0)))
-
 (defun %cpu-tier-supported-p (tier)
   "True at run time when this CPU supports SIMD TIER (:AVX512 or :AVX2)."
   (case tier
-    (:avx512 (and (%compiled-avx512-p)
-                  (sb-simd-internals:avx512f-supported-p)
-                  (sb-simd-internals:avx512bw-supported-p)
-                  t))
-    (:avx2 (and (%compiled-avx2-p)
-                (sb-simd-internals:avx2-supported-p)
-                t))
+    (:avx512 (and #+cut-avx512bw
+                  (and (sb-simd-internals:avx512f-supported-p)
+                       (sb-simd-internals:avx512bw-supported-p)
+                       t)))
+    (:avx2 (and #+cut-avx2
+                (and (sb-simd-internals:avx2-supported-p)
+                     t)))
     (t nil)))
 
-(defun simd-tier ()
-  "Return the best runtime SIMD tier (:AVX512, :AVX2, or NIL), honoring
-CUT_NO_SIMD and CUT_SIMD (avx512 | avx2 | none)."
+(defvar *cached-simd-tier* :unset)
+
+(defun reset-simd-tier-cache ()
+  "Clear the cached runtime SIMD tier (e.g. after changing CUT_SIMD env vars)."
+  (setf *cached-simd-tier* :unset))
+
+(pushnew 'reset-simd-tier-cache sb-ext:*init-hooks*)
+(pushnew 'reset-simd-tier-cache sb-ext:*save-hooks*)
+
+(defun %detect-simd-tier ()
   (let ((off (sb-ext:posix-getenv "CUT_NO_SIMD"))
         (req (sb-ext:posix-getenv "CUT_SIMD")))
     (cond
-      ((and off (plusp (length off))) nil)
+      ((and off (plusp (length off)))
+       #+cut-swar :swar #-cut-swar nil)
       ((and req (plusp (length req)))
        (cond
-         ((string-equal req "none") nil)
+         ((or (string-equal req "none") (string-equal req "scalar")) nil)
+         ((string-equal req "swar")
+          #+cut-swar :swar #-cut-swar nil)
          ((string-equal req "avx2")
           (and (%cpu-tier-supported-p :avx2) :avx2))
          ((string-equal req "avx512")
           (and (%cpu-tier-supported-p :avx512) :avx512))
-         (t (error "Unknown CUT_SIMD value: ~a (expected avx512, avx2, or none)"
+         (t (error "Unknown CUT_SIMD value: ~a (expected avx512, avx2, swar, scalar, or none)"
                    req))))
       ((%cpu-tier-supported-p :avx512) :avx512)
       ((%cpu-tier-supported-p :avx2) :avx2)
-      (t nil))))
+      (t
+       #+cut-swar :swar #-cut-swar nil))))
+
+(defun simd-tier ()
+  "Return the best runtime SIMD tier (:AVX512, :AVX2, :SWAR, or NIL), cached
+until RESET-SIMD-TIER-CACHE or image init/save. Honors CUT_NO_SIMD and
+CUT_SIMD (avx512 | avx2 | swar | scalar | none)."
+  (let ((cached *cached-simd-tier*))
+    (if (eq cached :unset)
+        (setf *cached-simd-tier* (%detect-simd-tier))
+        cached)))
 
 (defun cons-re-simd-safe-p ()
-  "True when cons-re's compiled literal scanner is safe to execute on the
-active SIMD tier."
-  (let ((tier (simd-tier)))
-    (case (regex-simd-width 1)
-      (64 (eq tier :avx512))
-      (32 (or (eq tier :avx2) (eq tier :avx512)))
-      (t t))))
-
-(defun simd-available-p ()
-  "True if a compiled SIMD tier is supported by this CPU and not disabled."
-  (not (null (simd-tier))))
+  "True when cons-re's runtime-tiered literal scanner is safe to execute.
+cons-re dispatches across :AVX512, :AVX2, :SWAR, and :SCALAR at run time."
+  t)
 
 (deftype buffer-index ()
   "Non-negative byte offset into a cut buffer, within ARRAY-DIMENSION-LIMIT."
   `(integer 0 ,(1- array-dimension-limit)))
 
+(declaim (inline %swar-pack-msb))
+(defun %swar-pack-msb (m)
+  "Pack bit 7 of each byte lane in 64-bit SWAR mask M into bits 0..7."
+  (declare (type (unsigned-byte 64) m)
+           (optimize (speed 3) (safety 0)))
+  (ash (ldb (byte 64 0) (* (ash m -7) #x0102040810204080)) -56))
+
 (defmacro %broadcast-8/tier (tier byte)
-  "Broadcast BYTE across a vector register for compile-time SIMD TIER."
+  "Broadcast BYTE across a vector register (or 64-bit splat for :SWAR) for
+compile-time SIMD TIER."
   (case tier
     (:avx512
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #+cut-avx512bw
      `(sb-simd-avx512bw:u8.64-broadcast ,byte)
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     #+cut-avx2
      `(sb-simd-avx2:u8.32-broadcast ,byte)
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
-     (error "SB-SIMD-AVX2 is not available"))))
+     #-cut-avx2
+     (error "SB-SIMD-AVX2 is not available"))
+    (:swar
+     `(ldb (byte 64 0) (* (the (unsigned-byte 8) ,byte) #x0101010101010101)))))
 
 (defmacro %with-loaded-word/tier (tier (v0 v1 sap base) &body body)
   "Load the 64 bytes at SAP + BASE into vector register(s) V0 (and V1 on AVX2)
-for compile-time SIMD TIER."
+for compile-time SIMD TIER. For :SWAR, bind V0=SAP and V1=BASE."
   (case tier
     (:avx512
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #+cut-avx512bw
      `(let ((,v0 (sb-simd-avx512bw:u8.64-sap-ref ,sap ,base)))
         (declare (ignorable ,v0))
         ,@body)
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     #+cut-avx2
      (let ((s (gensym "SAP"))
            (b (gensym "BASE")))
        `(let* ((,s ,sap)
@@ -125,57 +133,147 @@ for compile-time SIMD TIER."
                (,v1 (sb-simd-avx2:u8.32-sap-ref ,s (the buffer-index (+ ,b 32)))))
           (declare (ignorable ,v0 ,v1))
           ,@body))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
-     (error "SB-SIMD-AVX2 is not available"))))
+     #-cut-avx2
+     (error "SB-SIMD-AVX2 is not available"))
+    (:swar
+     `(let ((,v0 ,sap)
+            (,v1 ,base))
+        (declare (ignorable ,v0 ,v1))
+        ,@body))))
 
 (defmacro %loaded-mask/tier (tier v0 v1 c)
-  "64-bit equality mask for broadcast vector C over V0 (and V1) for TIER."
+  "64-bit equality mask for broadcast vector/splat C over V0 (and V1) for TIER."
   (case tier
     (:avx512
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #+cut-avx512bw
      `(sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,c))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     #+cut-avx2
      `(logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,c))
               (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,c)) 32))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
-     (error "SB-SIMD-AVX2 is not available"))))
+     #-cut-avx2
+     (error "SB-SIMD-AVX2 is not available"))
+    (:swar
+     (let ((acc (gensym "ACC"))
+           (k (gensym "K"))
+           (x (gensym "X"))
+           (sub (gensym "SUB"))
+           (eqm (gensym "EQ")))
+       `(let ((,acc 0))
+          (declare (type (unsigned-byte 64) ,acc))
+          ,@(loop for off from 0 below 64 by 8
+                  for shift = off
+                  collect
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                          (,x (logxor ,k ,c))
+                          (,sub (ldb (byte 64 0)
+                                     (- (logior ,x #x8080808080808080)
+                                        #x0101010101010101)))
+                          (,eqm (logandc2 #x8080808080808080 (logior ,sub ,x))))
+                     (declare (type (unsigned-byte 64) ,k ,x ,sub ,eqm))
+                     (setf ,acc (logior ,acc
+                                        (the (unsigned-byte 64)
+                                             (ash (%swar-pack-msb ,eqm) ,shift))))))
+          ,acc)))))
 
-(defmacro %loaded-nonascii-mask/tier (tier v0 v1)
-  "64-bit mask of bytes >= 128 in V0 (and V1) for TIER."
+(defmacro %loaded-two-masks/tier (tier v0 v1 c1 c2)
+  "Return (VALUES M1 M2) 64-bit equality masks for C1 and C2 over V0 (and V1).
+On :SWAR, each 8-byte word is loaded once."
+  (case tier
+    (:swar
+     (let ((a1 (gensym "A1"))
+           (a2 (gensym "A2"))
+           (k (gensym "K"))
+           (x1 (gensym "X1"))
+           (s1 (gensym "S1"))
+           (e1 (gensym "E1"))
+           (x2 (gensym "X2"))
+           (s2 (gensym "S2"))
+           (e2 (gensym "E2")))
+       `(let ((,a1 0)
+              (,a2 0))
+          (declare (type (unsigned-byte 64) ,a1 ,a2))
+          ,@(loop for off from 0 below 64 by 8
+                  collect
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                          (,x1 (logxor ,k ,c1))
+                          (,s1 (ldb (byte 64 0)
+                                    (- (logior ,x1 #x8080808080808080)
+                                       #x0101010101010101)))
+                          (,e1 (logandc2 #x8080808080808080 (logior ,s1 ,x1)))
+                          (,x2 (logxor ,k ,c2))
+                          (,s2 (ldb (byte 64 0)
+                                    (- (logior ,x2 #x8080808080808080)
+                                       #x0101010101010101)))
+                          (,e2 (logandc2 #x8080808080808080 (logior ,s2 ,x2))))
+                     (declare (type (unsigned-byte 64) ,k ,x1 ,s1 ,e1 ,x2 ,s2 ,e2))
+                     (setf ,a1 (logior ,a1
+                                       (the (unsigned-byte 64)
+                                            (ash (%swar-pack-msb ,e1) ,off)))
+                           ,a2 (logior ,a2
+                                       (the (unsigned-byte 64)
+                                            (ash (%swar-pack-msb ,e2) ,off))))))
+          (values ,a1 ,a2))))
+    (t
+     `(values (%loaded-mask/tier ,tier ,v0 ,v1 ,c1)
+              (%loaded-mask/tier ,tier ,v0 ,v1 ,c2)))))
+
+(defmacro %loaded-has-nonascii-p/tier (tier v0 v1)
+  "True if any byte in V0 (and V1) is >= 128 for TIER. Branchless and
+multiply-free on :SWAR."
   (case tier
     (:avx512
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
-     `(sb-simd-avx512bw:m8.64-value
-       (sb-simd-avx512bw:u8.64-mask>= ,v0 (sb-simd-avx512bw:u8.64-broadcast 128)))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #+cut-avx512bw
+     `(not (zerop (sb-simd-avx512bw:m8.64-value
+                   (sb-simd-avx512bw:u8.64-mask>=
+                    ,v0 (sb-simd-avx512bw:u8.64-broadcast 128)))))
+     #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
-     `(logior (sb-simd-avx2:u8.32-movemask ,v0)
-              (ash (sb-simd-avx2:u8.32-movemask ,v1) 32))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
-     (error "SB-SIMD-AVX2 is not available"))))
+     #+cut-avx2
+     `(not (zerop (logior (sb-simd-avx2:u8.32-movemask ,v0)
+                          (sb-simd-avx2:u8.32-movemask ,v1))))
+     #-cut-avx2
+     (error "SB-SIMD-AVX2 is not available"))
+    (:swar
+     `(logtest (logior ,@(loop for off from 0 below 64 by 8
+                               collect `(sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off)))))
+               #x8080808080808080))))
 
-(defmacro %with-loaded-word ((v0 v1 sap base) &body body)
-  "Load the 64 bytes at SAP + BASE into vector register(s) V0 (and V1 on AVX2)."
-  (case (regex-simd-width 1)
-    (64 `(%with-loaded-word/tier :avx512 (,v0 ,v1 ,sap ,base) ,@body))
-    (32 `(%with-loaded-word/tier :avx2 (,v0 ,v1 ,sap ,base) ,@body))))
-
-(defmacro %loaded-mask (v0 v1 c)
-  "64-bit equality mask for broadcast vector C over already-loaded V0 (and V1)."
-  (case (regex-simd-width 1)
-    (64 `(%loaded-mask/tier :avx512 ,v0 ,v1 ,c))
-    (32 `(%loaded-mask/tier :avx2 ,v0 ,v1 ,c))))
-
-(defmacro %loaded-nonascii-mask (v0 v1)
-  "64-bit mask of bytes >= 128 in already-loaded V0 (and V1 on AVX2)."
-  (case (regex-simd-width 1)
-    (64 `(%loaded-nonascii-mask/tier :avx512 ,v0 ,v1))
-    (32 `(%loaded-nonascii-mask/tier :avx2 ,v0 ,v1))))
+(defmacro %loaded-nonascii-and-mask/tier (tier v0 v1 c)
+  "Return (VALUES HAS-NONASCII-P MASK) for bytes >= 128 and equality mask of C
+over V0 (and V1). On :SWAR, each 8-byte word is loaded once with no branches or
+multiplies for the non-ASCII test."
+  (case tier
+    (:swar
+     (let ((acc (gensym "ACC"))
+           (hi (gensym "HI"))
+           (k (gensym "K"))
+           (x (gensym "X"))
+           (sub (gensym "SUB"))
+           (eqm (gensym "EQ")))
+       `(let ((,acc 0)
+              (,hi 0))
+          (declare (type (unsigned-byte 64) ,acc ,hi))
+          ,@(loop for off from 0 below 64 by 8
+                  collect
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                          (,x (logxor ,k ,c))
+                          (,sub (ldb (byte 64 0)
+                                     (- (logior ,x #x8080808080808080)
+                                        #x0101010101010101)))
+                          (,eqm (logandc2 #x8080808080808080 (logior ,sub ,x))))
+                     (declare (type (unsigned-byte 64) ,k ,x ,sub ,eqm))
+                     (setf ,hi (logior ,hi ,k)
+                           ,acc (logior ,acc
+                                        (the (unsigned-byte 64)
+                                             (ash (%swar-pack-msb ,eqm) ,off))))))
+          (values (logtest ,hi #x8080808080808080) ,acc))))
+    (t
+     `(values (%loaded-has-nonascii-p/tier ,tier ,v0 ,v1)
+              (%loaded-mask/tier ,tier ,v0 ,v1 ,c)))))
 
 (declaim (inline %scalar-word-values))
 (defun %scalar-word-values (sap from to nl-byte dl-byte)

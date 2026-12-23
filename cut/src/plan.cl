@@ -31,10 +31,11 @@ byte that ends a field in the input. OUT-DELIM, bytes or NIL, goes between
 ranges of bytes and between fields, and a plan for fields needs one. With
 SUPPRESS a line without DELIM is not written. LINE-DELIM ends a line. WHITESPACE
 :UNTRIMMED or :TRIMMED means a run of blanks ends a field instead of DELIM, and
-:TRIMMED also ignores the blanks at both ends of a line. SCANNER means the
-fields are found from bit masks, which only works for fields, with a DELIM that
-is not LINE-DELIM, and no WHITESPACE. MERGE means OUT-DELIM is DELIM, so
-selected fields that follow each other are written as one span."
+:TRIMMED also ignores the blanks at both ends of a line. SCANNER selects the
+tiered bit-mask scanner (:AVX512, :AVX2, :SWAR, or T) for fields (with a DELIM
+that is not LINE-DELIM and no WHITESPACE) and for bytes (-b, -c, -b -n). MERGE
+means OUT-DELIM is DELIM, so selected fields that follow each other are written
+as one span."
   (ranges (make-array 0 :element-type 'fixnum)
    :type (simple-array fixnum (*)))
   (fields-p nil :type boolean)
@@ -43,12 +44,11 @@ selected fields that follow each other are written as one span."
   (utf8 nil :type boolean)
   (delim 9 :type (unsigned-byte 8))
   (delim-bytes nil :type (or null (simple-array (unsigned-byte 8) (*))))
-  (delim-simd-p nil :type boolean)
   (out-delim nil :type (or null (simple-array (unsigned-byte 8) (*))))
   (suppress nil :type boolean)
   (line-delim 10 :type (unsigned-byte 8))
   (whitespace nil :type (member nil :untrimmed :trimmed))
-  (scanner nil :type (member nil t :avx2 :avx512))
+  (scanner nil :type (member nil t :swar :avx2 :avx512))
   (merge nil :type boolean))
 
 (declaim (inline %blank-p %field-selected-p))
@@ -532,7 +532,13 @@ matching bytes inside valid multibyte sequences, or -1."
            (type (unsigned-byte 8) target))
   (loop with i of-type fixnum = start
         while (< i end)
-        do (let ((b (sb-sys:sap-ref-8 sap i)))
+        do (loop while (and (<= (the fixnum (+ i 8)) end)
+                            (zerop (logand (sb-sys:sap-ref-64 sap i)
+                                           #x8080808080808080)))
+                 do (incf i 8))
+           (when (>= i end)
+             (return -1))
+           (let ((b (sb-sys:sap-ref-8 sap i)))
              (declare (type (unsigned-byte 8) b))
              (cond
                ((< b 128) (incf i))
@@ -546,30 +552,19 @@ matching bytes inside valid multibyte sequences, or -1."
         finally (return -1)))
 
 (declaim (inline %find-delim-bytes))
-(defun %find-delim-bytes (sap start end literal simd-p)
-  "Offset of multibyte delimiter LITERAL in SAP[START..END), or -1. Uses
-cons-re's SIMD kernel only when SIMD-P is true (matching runtime CPU)."
+(defun %find-delim-bytes (sap start end literal)
+  "Offset of multibyte delimiter LITERAL in SAP[START..END), or -1, using
+cons-re's runtime-tiered literal scanner."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
            (type (simple-array (unsigned-byte 8) (*)) literal))
   (let* ((dlen (length literal))
          (limit (the fixnum (+ (- end dlen) 1))))
     (declare (type fixnum dlen limit))
-    (cond
-      ((<= limit start) -1)
-      (simd-p
-       (simd-find-literal-sap-forward sap start limit literal
-                                      0 (1- dlen) nil))
-      (t
-       (let ((b0 (aref literal 0)))
-         (declare (type (unsigned-byte 8) b0))
-         (loop for i of-type fixnum from start below limit
-               when (and (= (sb-sys:sap-ref-8 sap i) b0)
-                         (loop for k of-type fixnum from 1 below dlen
-                               always (= (sb-sys:sap-ref-8 sap (+ i k))
-                                         (aref literal k))))
-                 do (return i)
-               finally (return -1)))))))
+    (if (<= limit start)
+        -1
+        (simd-find-literal-sap-forward sap start limit literal
+                                       0 (1- dlen) nil))))
 
 ;;; Blanks
 
@@ -627,7 +622,7 @@ or END if there is none."
            (%find-blank-utf8 sap start end)
            (%find-blank sap start end)))
       (dbytes
-       (%find-delim-bytes sap start end dbytes (cut-plan-delim-simd-p plan)))
+       (%find-delim-bytes sap start end dbytes))
       ((and (cut-plan-utf8 plan) (>= (cut-plan-delim plan) 128))
        (%find-raw-byte-utf8 sap start end (cut-plan-delim plan)))
       (t

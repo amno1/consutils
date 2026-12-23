@@ -104,22 +104,16 @@ START to the start of the remaining < 64-byte tail."
 (defun %make-room-plain (reader)
   "Make room in READER for a read in plain mode."
   (declare (type reader reader))
-  (let* ((old-size (reader-size reader))
-         (old-sap (reader-sap reader))
-         (kept (- (reader-fill reader) (reader-start reader)))
-         (grow-p (= kept old-size))
-         (size (if grow-p (* 2 old-size) old-size))
-         (sap (if grow-p (alloc-pages size) old-sap)))
-    (declare (type fixnum old-size kept size))
-    (when (plusp kept)
-      (%memmove sap (sb-sys:sap+ old-sap (reader-start reader)) kept))
-    (when grow-p
-      (%free old-sap))
-    (setf (reader-sap reader) sap
-          (reader-size reader) size
-          (reader-fill reader) kept
-          (reader-start reader) 0
-          (reader-probe reader) kept)))
+  (let ((kept (- (reader-fill reader) (reader-start reader))))
+    (declare (type fixnum kept))
+    (multiple-value-bind (sap size)
+        (%realloc-pages (reader-sap reader) (reader-size reader)
+                        (reader-start reader) kept)
+      (setf (reader-sap reader) sap
+            (reader-size reader) size
+            (reader-fill reader) kept
+            (reader-start reader) 0
+            (reader-probe reader) kept))))
 
 (defun %make-room-scanned (plan out reader)
   "Flush the < 64-byte tail in READER and make room for the next read without
@@ -149,34 +143,18 @@ growing the buffer while skipping (DONE) or streaming (OPEN) long lines."
              (reader-fill reader) 0
              (reader-start reader) 0))
       (t
-       (let ((keep-from
-               (cond
-                 ((walk-delimited walk)
-                  (walk-flush-pending plan out walk sap)
-                  (multiple-value-bind (selected where)
-                      (%field-selected-p (cut-plan-ranges plan)
-                                         (walk-index walk)
-                                         (walk-range walk))
-                    (setf (walk-range walk) where)
-                    (if selected (walk-field-start walk) fill)))
-                 (t (walk-line-start walk)))))
+       (let ((keep-from (%walk-keep-from plan out walk sap fill)))
          (declare (type fixnum keep-from))
-         (let* ((old-size (reader-size reader))
-                (kept (- fill keep-from))
-                (grow-p (= kept old-size))
-                (size (if grow-p (* 2 old-size) old-size))
-                (new-sap (if grow-p (alloc-pages size) sap)))
-           (declare (type fixnum old-size kept size))
-           (when (plusp kept)
-             (%memmove new-sap (sb-sys:sap+ sap keep-from) kept))
-           (when grow-p
-             (%free sap))
-           (setf (walk-line-start walk) 0
-                 (walk-field-start walk) 0
-                 (reader-sap reader) new-sap
-                 (reader-size reader) size
-                 (reader-fill reader) kept
-                 (reader-start reader) kept)))))))
+         (let ((kept (- fill keep-from)))
+           (declare (type fixnum kept))
+           (multiple-value-bind (new-sap size)
+               (%realloc-pages sap (reader-size reader) keep-from kept)
+             (setf (walk-line-start walk) 0
+                   (walk-field-start walk) 0
+                   (reader-sap reader) new-sap
+                   (reader-size reader) size
+                   (reader-fill reader) kept
+                   (reader-start reader) kept))))))))
 
 (defun %read-more (reader)
   "Read more into READER. Returns the number of bytes read, 0 at the end of the
@@ -260,6 +238,7 @@ requests > 1). Returns NIL on success or write failure, or a read errno."
              (size (file-status-size in-st))
              (remaining (and pos (- size pos))))
         (when (and remaining (> remaining 0)
+                   (null (outbuf-write-fn out))
                    (not (%same-regular-file-p in-st (fd-status (outbuf-fd out)))))
           (let ((nthreads (%parallel-threads plan remaining threads)))
             (when (> nthreads 1)
@@ -299,8 +278,7 @@ a fresh (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (*)). Uses no temporary files or FDs."
                        (type fixnum n))
               (when (plusp n)
                 (let ((copy (make-array n :element-type '(unsigned-byte 8))))
-                  (sb-sys:with-pinned-objects (copy)
-                    (%memcpy (sb-sys:vector-sap copy) sap n))
+                  (sb-kernel:copy-ub8-from-system-area sap 0 copy 0 n)
                   (push copy chunks)
                   (incf total n)))
               nil))

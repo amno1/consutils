@@ -100,23 +100,6 @@
 
 ;;; Cutting a contiguous region SAP[0..LEN) into OUT
 
-(declaim (inline %reset-walk))
-(defun %reset-walk (walk)
-  "Reset WALK to the start of a new line at offset 0."
-  (declare (type walk walk))
-  (setf (walk-line-start walk) 0
-        (walk-field-start walk) 0
-        (walk-index walk) 1
-        (walk-range walk) 0
-        (walk-printed walk) nil
-        (walk-delimited walk) nil
-        (walk-done walk) nil
-        (walk-open walk) nil
-        (walk-pending-start walk) 0
-        (walk-pending-end walk) 0
-        (walk-pending-index walk) 0)
-  walk)
-
 (defun %cut-region (plan out walk sap len)
   "Cut all lines in SAP[0..LEN) to OUT, reusing WALK. Any trailing bytes without
 a line delimiter are cut as a final line (as at EOF)."
@@ -181,11 +164,7 @@ Returns the number of retained bytes in DST."
            (walk-field-start walk) 0)
      0)
     (t
-     (when (walk-delimited walk)
-       (walk-flush-pending plan out walk src))
-     (let* ((keep-from (if (walk-delimited walk)
-                           (walk-field-start walk)
-                           (walk-line-start walk)))
+     (let* ((keep-from (%walk-keep-from plan out walk src len))
             (kept (the fixnum (- len keep-from)))
             (from-sap (sb-sys:sap+ src keep-from)))
        (declare (type fixnum keep-from kept))
@@ -224,14 +203,12 @@ FILE-POS) in scanned-fields mode. Returns T if JOB aborted."
                             (null (outbuf-error out))
                             (not (pjob-aborted job)))
                  do (when (= kept cap)
-                      (let* ((new-cap (* 2 cap))
-                             (new-sap (alloc-pages new-cap)))
+                      (multiple-value-bind (new-sap new-cap grew-p)
+                          (%realloc-pages sap cap 0 kept :owned-p owned-p)
                         (declare (type fixnum new-cap))
-                        (%memmove new-sap sap kept)
-                        (when owned-p (%free sap))
                         (setf sap new-sap
                               cap new-cap
-                              owned-p t)))
+                              owned-p (or owned-p grew-p))))
                     (let ((want (min (- cap kept) (- file-end file-pos))))
                       (declare (type fixnum want))
                       (multiple-value-bind (got err)
@@ -290,11 +267,9 @@ aborted."
                             (null (outbuf-error out))
                             (not (pjob-aborted job)))
                  do (when (= fill cap)
-                      (let* ((new-cap (* 2 cap))
-                             (new-buf (alloc-pages new-cap)))
+                      (multiple-value-bind (new-buf new-cap)
+                          (%realloc-pages buf cap 0 fill)
                         (declare (type fixnum new-cap))
-                        (%memcpy new-buf buf fill)
-                        (%free buf)
                         (setf buf new-buf
                               cap new-cap)))
                     (let ((want (min (- cap fill) (- file-end file-pos))))

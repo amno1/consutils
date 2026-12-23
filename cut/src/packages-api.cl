@@ -33,12 +33,9 @@
    #:file-status-mode
    #:file-status-size)
   (:import-from #:cons-re
-   #:%load-8
-   #:%broadcast-8
-   #:%mask-8=
-   #:%nonascii-mask-8
-   #:regex-simd-width
    #:simd-find-literal-sap-forward
+   #:simd-find-u8-sap-backward
+   #:simd-find-u8-sap-forward
    #:utf8-decode-sap)
   (:import-from #:conslib.io
    #:+posix-fadv-sequential+
@@ -59,8 +56,8 @@
    #:outbuf-error
    #:single-char-bytes-p
    #:simd-tier
+   #:reset-simd-tier-cache
    #:cons-re-simd-safe-p
-   #:simd-available-p
    #:cut-fd
    #:cut-fd-parallel
    #:cut-octets))

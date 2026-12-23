@@ -49,7 +49,8 @@
                                (make-array 1 :element-type '(unsigned-byte 8)
                                              :initial-element delim)))))
          (ranges (handler-case
-                     (parse-range-list (cut-config-list config) fields-p)
+                     (parse-range-list (cut-config-list config) fields-p
+                                       (null out-delim))
                    (list-error (e)
                      (program-usage-failure "~a" (list-error-text e))))))
     (make-cut-plan
@@ -62,7 +63,6 @@
      :utf8 utf8-p
      :delim delim
      :delim-bytes delim-bytes
-     :delim-simd-p (and delim-bytes (cons-re-simd-safe-p) t)
      :out-delim out-delim
      :suppress (cut-config-suppress config)
      :line-delim line-delim

@@ -25,12 +25,13 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(declaim (inline %memchr))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("memchr" %memchr) sb-sys:system-area-pointer
-    (s sb-sys:system-area-pointer)
-    (c sb-alien:int)
-    (n sb-alien:unsigned-long)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (when (find-package "SB-SIMD-AVX512BW")
+    (pushnew :cut-avx512bw *features*))
+  (when (find-package "SB-SIMD-AVX2")
+    (pushnew :cut-avx2 *features*))
+  (when (eq sb-c:*backend-byte-order* :little-endian)
+    (pushnew :cut-swar *features*)))
 
 (declaim (inline %memmove))
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -46,36 +47,42 @@
     (from sb-sys:system-area-pointer)
     (n sb-alien:unsigned-long)))
 
-(declaim (inline %memrchr))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("memrchr" %memrchr)
-      sb-sys:system-area-pointer
-    (s sb-sys:system-area-pointer)
-    (c sb-alien:int)
-    (n sb-alien:unsigned-long)))
+(declaim (inline find-byte find-last-byte))
+(defun find-byte (sap start end byte)
+  "The offset of the first BYTE in SAP[START..END), or -1 if there is none."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end)
+           (type (unsigned-byte 8) byte)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (>= start end)
+      -1
+      (simd-find-u8-sap-forward sap start end byte)))
 
-(defmacro %define-byte-finder (name fn docstring)
-  `(progn
-     (declaim (inline ,name))
-     (defun ,name (sap start end byte)
-       ,docstring
-       (declare (type sb-sys:system-area-pointer sap)
-                (type fixnum start end)
-                (type (unsigned-byte 8) byte))
-       ;; memchr/memrchr returns a SAP, which gets boxed.
-       (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-       (if (>= start end)
-           -1
-           (let ((hit (,fn (sb-sys:sap+ sap start) byte (- end start))))
-             (if (zerop (sb-sys:sap-int hit))
-                 -1
-                 (the fixnum (sb-sys:sap- hit sap))))))))
+(defun find-last-byte (sap start end byte)
+  "The offset of the last BYTE in SAP[START..END), or -1 if there is none."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum start end)
+           (type (unsigned-byte 8) byte)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (>= start end)
+      -1
+      (simd-find-u8-sap-backward sap start end byte)))
 
-(%define-byte-finder find-last-byte %memrchr
-  "The offset of the last BYTE in SAP[START..END), or -1 if there is none.")
-
-(%define-byte-finder find-byte %memchr
-  "The offset of the first BYTE in SAP[START..END), or -1 if there is none.")
+(defun %realloc-pages (old-sap old-size src-offset kept &key (owned-p t))
+  "Compact OLD-SAP[SRC-OFFSET..SRC-OFFSET+KEPT) to offset 0, doubling the page
+allocation when KEPT equals OLD-SIZE. Returns (VALUES NEW-SAP NEW-SIZE GREW-P)."
+  (declare (type sb-sys:system-area-pointer old-sap)
+           (type fixnum old-size src-offset kept)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((grow-p (= kept old-size))
+         (new-size (if grow-p (* 2 old-size) old-size))
+         (new-sap (if grow-p (alloc-pages new-size) old-sap)))
+    (declare (type fixnum new-size))
+    (when (and (plusp kept) (or grow-p (plusp src-offset)))
+      (%memmove new-sap (sb-sys:sap+ old-sap src-offset) kept))
+    (when (and grow-p owned-p)
+      (%free old-sap))
+    (values new-sap new-size grow-p)))
 
 ;;; The output buffer
 
@@ -140,7 +147,7 @@ bigger if N is more than it can hold."
   (outbuf-flush out)
   (when (> n (outbuf-size out))
     (let ((size (max (* 2 (outbuf-size out))
-                     (* 4096 (ceiling n 4096)))))
+                     (logand (+ n 4095) (lognot 4095)))))
       (declare (type fixnum size))
       (when (outbuf-owned-p out)
         (%free (outbuf-sap out)))
@@ -214,7 +221,7 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
 (:AVX512, :AVX2, or NIL)."
   (case tier
     (:avx512
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #+cut-avx512bw
      `(locally (declare (optimize (speed 3) (safety 0)))
         (cond
           ((>= ,n 64)
@@ -232,10 +239,10 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
              (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
                    (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
                    (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+     #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
-     #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     #+cut-avx2
      `(locally (declare (optimize (speed 3) (safety 0)))
         (cond
           ((>= ,n 32)
@@ -247,7 +254,7 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
              (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
                    (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
                    (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
-     #-#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
+     #-cut-avx2
      (error "SB-SIMD-AVX2 is not available"))
     (t
      `(loop for i of-type fixnum from 0 below (- ,n 8) by 8
@@ -255,14 +262,6 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
                      (sb-sys:sap-ref-64 ,from (+ ,from-offset i)))
             finally (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset (- ,n 8)))
                           (sb-sys:sap-ref-64 ,from (+ ,from-offset (- ,n 8))))))))
-
-(defmacro %copy-large-inline (from from-offset to to-offset n)
-  "Copy N >= 16 non-overlapping bytes without calls, using the widest SIMD
-loads/stores available in this build."
-  (case (regex-simd-width 1)
-    (64 `(%copy-large-inline/tier :avx512 ,from ,from-offset ,to ,to-offset ,n))
-    (32 `(%copy-large-inline/tier :avx2 ,from ,from-offset ,to ,to-offset ,n))
-    (t  `(%copy-large-inline/tier nil ,from ,from-offset ,to ,to-offset ,n))))
 
 (defmacro %copy-inline/tier (tier from from-offset to to-offset n)
   "Copy N bytes without calls using compile-time SIMD TIER."
@@ -282,17 +281,6 @@ loads/stores available in this build."
            (%copy-large-inline/tier ,tier ,f ,fo ,tr ,to-off ,len)
            (%copy-small ,f ,fo ,tr ,to-off ,len))
        nil)))
-
-(declaim (inline %copy-inline))
-(defun %copy-inline (from from-offset to to-offset n)
-  "Copy N bytes like %COPY-BYTES, but without any call: SIMD vectors when
-available, otherwise eight bytes at a time for 16 or more."
-  (declare (type sb-sys:system-area-pointer from to)
-           (type fixnum from-offset to-offset n))
-  (if (>= n 16)
-      (%copy-large-inline from from-offset to to-offset n)
-      (%copy-small from from-offset to to-offset n))
-  nil)
 
 ;;; Unchecked inline primitives; callers ensure room beforehand.
 
@@ -325,17 +313,6 @@ new fill."
        (%copy-inline/tier ,tier ,sp ,s ,os ,of ,n)
        (the fixnum (+ ,of ,n)))))
 
-(declaim (inline %put-span-inline))
-(defun %put-span-inline (out-sap out-fill sap start end)
-  "Copy SAP[START..END) to OUT-SAP at OUT-FILL without checking capacity or
-making a foreign call, and return the new fill."
-  (declare (type sb-sys:system-area-pointer out-sap sap)
-           (type fixnum out-fill start end))
-  (let ((n (- end start)))
-    (declare (type fixnum n))
-    (%copy-inline sap start out-sap out-fill n)
-    (the fixnum (+ out-fill n))))
-
 (declaim (inline %put-octets-inline))
 (defun %put-octets-inline (out-sap out-fill octets)
   "Copy OCTETS to OUT-SAP at OUT-FILL without checking capacity or making a
@@ -343,11 +320,18 @@ foreign call, and return the new fill."
   (declare (type sb-sys:system-area-pointer out-sap)
            (type fixnum out-fill)
            (type (simple-array (unsigned-byte 8) (*)) octets))
-  (loop with n of-type fixnum = (length octets)
-        for i of-type fixnum from 0 below n
-        do (setf (sb-sys:sap-ref-8 out-sap (+ out-fill i))
-                 (aref octets i))
-        finally (return (the fixnum (+ out-fill n)))))
+  (let ((n (length octets)))
+    (declare (type fixnum n))
+    (cond
+      ((= n 1)
+       (setf (sb-sys:sap-ref-8 out-sap out-fill) (aref octets 0)))
+      ((< n 16)
+       (loop for i of-type fixnum from 0 below n
+             do (setf (sb-sys:sap-ref-8 out-sap (+ out-fill i))
+                      (aref octets i))))
+      (t
+       (sb-kernel:copy-ub8-to-system-area octets 0 out-sap out-fill n)))
+    (the fixnum (+ out-fill n))))
 
 ;;; Checked writers
 
@@ -397,12 +381,14 @@ its buffer. Spans at least as large as OUT are written straight from SAP."
     (cond
       ((<= n (- (outbuf-size out) fill))
        (setf (outbuf-fill out)
-             (if (>= n 16)
-                 (progn
-                   (%memcpy (sb-sys:sap+ (outbuf-sap out) fill)
-                            (sb-sys:sap+ sap start) n)
-                   (the fixnum (+ fill n)))
-                 (%put-span-inline (outbuf-sap out) fill sap start end))))
+             (cond
+               ((>= n 16)
+                (%memcpy (sb-sys:sap+ (outbuf-sap out) fill)
+                         (sb-sys:sap+ sap start) n)
+                (the fixnum (+ fill n)))
+               (t
+                (%copy-small sap start (outbuf-sap out) fill n)
+                (the fixnum (+ fill n))))))
       (t (%put-span-slow out sap start end)))))
 
 (defun %put-octets-slow (out octets)
@@ -412,12 +398,9 @@ its buffer. Spans at least as large as OUT are written straight from SAP."
   (let ((n (length octets)))
     (declare (type fixnum n))
     (outbuf-reserve out n)
-    (setf (outbuf-fill out)
-          (if (>= n 16)
-              (sb-sys:with-pinned-objects (octets)
-                (%memcpy (outbuf-sap out) (sb-sys:vector-sap octets) n)
-                n)
-              (%put-octets-inline (outbuf-sap out) 0 octets)))))
+    (when (plusp n)
+      (sb-kernel:copy-ub8-to-system-area octets 0 (outbuf-sap out) 0 n))
+    (setf (outbuf-fill out) n)))
 
 (declaim (inline outbuf-put-octets))
 (defun outbuf-put-octets (out octets)

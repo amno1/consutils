@@ -123,10 +123,12 @@ Each range is one of:
 (declaim (ftype (function (cstring) (simple-array (unsigned-byte 8) (*)))
                 %arg-bytes))
 (defun %arg-bytes (text)
-  "Raw bytes of CLI or REPL string TEXT."
+  "Raw bytes of CLI or REPL string TEXT. CLI arguments are read as raw bytes
+via CONSLIB.COMMON:READ-NAMES-AS-BYTES (Latin-1 code points 0..255), while
+REPL strings containing code points >= 256 are encoded as UTF-8."
   (declare (type cstring text))
   (the (values (simple-array (unsigned-byte 8) (*)) &optional)
-       (if (loop for c across text always (< (char-code c) 256))
+       (if (every (lambda (c) (< (char-code c) 256)) text)
            (string-bytes text)
            (to-octets text))))
 

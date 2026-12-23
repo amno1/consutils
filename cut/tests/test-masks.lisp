@@ -20,18 +20,35 @@
     (dotimes (i n v)
       (setf (aref v i) (aref alphabet (random (length alphabet)))))))
 
-(defun vector-word-values (sap base nl-byte dl-byte)
+(defun vector-word-values (sap base nl-byte dl-byte &optional (tier (simd-tier)))
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum base)
            (type (unsigned-byte 8) nl-byte dl-byte))
-  (let ((cn (%broadcast-8 nl-byte))
-        (cd (%broadcast-8 dl-byte)))
-    (%with-loaded-word (v0 v1 sap base)
-      (values (%loaded-mask v0 v1 cn)
-              (%loaded-mask v0 v1 cd)))))
+  (case tier
+    #+cut-avx512bw
+    (:avx512
+     (let ((cn (%broadcast-8/tier :avx512 nl-byte))
+           (cd (%broadcast-8/tier :avx512 dl-byte)))
+       (%with-loaded-word/tier :avx512 (v0 v1 sap base)
+         (values (%loaded-mask/tier :avx512 v0 v1 cn)
+                 (%loaded-mask/tier :avx512 v0 v1 cd)))))
+    #+cut-avx2
+    (:avx2
+     (let ((cn (%broadcast-8/tier :avx2 nl-byte))
+           (cd (%broadcast-8/tier :avx2 dl-byte)))
+       (%with-loaded-word/tier :avx2 (v0 v1 sap base)
+         (values (%loaded-mask/tier :avx2 v0 v1 cn)
+                 (%loaded-mask/tier :avx2 v0 v1 cd)))))
+    (:swar
+     (let ((cn (%broadcast-8/tier :swar nl-byte))
+           (cd (%broadcast-8/tier :swar dl-byte)))
+       (%with-loaded-word/tier :swar (v0 v1 sap base)
+         (values (%loaded-mask/tier :swar v0 v1 cn)
+                 (%loaded-mask/tier :swar v0 v1 cd)))))
+    (t (values 0 0))))
 
 (defun check-masks (&optional (trials 3000))
-  (when (plusp (%simd-width))
+  (when (simd-tier)
     (loop repeat trials
           do (let* ((n (+ 64 (random 400)))
                     (data (random-octets n #(10 44 97 98)))
@@ -469,8 +486,8 @@
       (sb-thread:join-thread gc-thread)))
   t)
 
-(format t "width ~d: masks ~a, scanner ~a, bytes ~a, ranges ~a, long ~a, bounds ~a, variants ~a, pipe ~a, par ~a, gc ~a~%"
-        (%simd-width)
+(format t "tier ~a: masks ~a, scanner ~a, bytes ~a, ranges ~a, long ~a, bounds ~a, variants ~a, pipe ~a, par ~a, gc ~a~%"
+        (simd-tier)
         (check-masks) (check-scanner) (check-bytes-scanner) (check-ranges)
         (check-long-lines) (check-boundaries) (check-plan-variants)
         (check-short-reads) (check-parallel) (check-parallel-gc-stress))
