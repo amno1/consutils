@@ -294,4 +294,154 @@ multiplies for the non-ASCII test."
              (setf dl (logior dl (ash 1 (the (integer 0 63) bit)))))
         finally (return (values nl dl))))
 
+(defmacro %loaded-ws-masks/tier (tier v0 v1 cn csp ctab utf8-p)
+  "Return (VALUES NL WS HAS-NONASCII) for the 64-byte block loaded in V0 (and V1)."
+  (case tier
+    (:avx512
+     #+cut-avx512bw
+     `(values (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,cn))
+              (logior (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,csp))
+                      (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,ctab)))
+              (and ,utf8-p
+                   (not (zerop (sb-simd-avx512bw:m8.64-value
+                                (sb-simd-avx512bw:u8.64-mask>=
+                                 ,v0 (sb-simd-avx512bw:u8.64-broadcast 128)))))))
+     #-cut-avx512bw
+     (error "SB-SIMD-AVX512BW is not available"))
+    (:avx2
+     #+cut-avx2
+     `(values (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,cn))
+                      (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,cn)) 32))
+              (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,csp))
+                      (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,ctab))
+                      (ash (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,csp))
+                                   (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,ctab)))
+                           32))
+              (and ,utf8-p
+                   (not (zerop (logior (sb-simd-avx2:u8.32-movemask ,v0)
+                                       (sb-simd-avx2:u8.32-movemask ,v1))))))
+     #-cut-avx2
+     (error "SB-SIMD-AVX2 is not available"))
+    (:swar
+     (let ((nl-acc (gensym "NL"))
+           (ws-acc (gensym "WS"))
+           (hi-acc (gensym "HI"))
+           (k (gensym "K"))
+           (xn (gensym "XN"))
+           (sn (gensym "SN"))
+           (en (gensym "EN"))
+           (xs (gensym "XS"))
+           (ss (gensym "SS"))
+           (es (gensym "ES"))
+           (xt (gensym "XT"))
+           (st (gensym "ST"))
+           (et (gensym "ET")))
+       `(let ((,nl-acc 0)
+              (,ws-acc 0)
+              (,hi-acc 0))
+          (declare (type (unsigned-byte 64) ,nl-acc ,ws-acc ,hi-acc))
+          ,@(loop for off from 0 below 64 by 8
+                  collect
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                          (,xn (logxor ,k ,cn))
+                          (,sn (ldb (byte 64 0)
+                                    (- (logior ,xn #x8080808080808080) #x0101010101010101)))
+                          (,en (logandc2 #x8080808080808080 (logior ,sn ,xn)))
+                          (,xs (logxor ,k ,csp))
+                          (,ss (ldb (byte 64 0)
+                                    (- (logior ,xs #x8080808080808080) #x0101010101010101)))
+                          (,es (logandc2 #x8080808080808080 (logior ,ss ,xs)))
+                          (,xt (logxor ,k ,ctab))
+                          (,st (ldb (byte 64 0)
+                                    (- (logior ,xt #x8080808080808080) #x0101010101010101)))
+                          (,et (logandc2 #x8080808080808080 (logior ,st ,xt))))
+                     (declare (type (unsigned-byte 64) ,k ,xn ,sn ,en ,xs ,ss ,es ,xt ,st ,et))
+                     (setf ,hi-acc (logior ,hi-acc ,k)
+                           ,nl-acc (logior ,nl-acc
+                                           (the (unsigned-byte 64)
+                                                (ash (%swar-pack-msb ,en) ,off)))
+                           ,ws-acc (logior ,ws-acc
+                                           (the (unsigned-byte 64)
+                                                (ash (%swar-pack-msb (logior ,es ,et)) ,off))))))
+          (values ,nl-acc
+                  ,ws-acc
+                  (and ,utf8-p (logtest ,hi-acc #x8080808080808080))))))))
+
+(declaim (inline %patch-utf8-blanks %scalar-ws-word-values))
+(defun %patch-utf8-blanks (sap base limit ws)
+  "OR bit masks for any 3-byte Unicode [:blank:] sequences starting in
+SAP[BASE..BASE+64) (with LIMIT >= BASE+66) into WS. Returns (VALUES WS CARRY)."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum base limit)
+           (type (unsigned-byte 64) ws)
+           (ignore limit)
+           (optimize (speed 3) (safety 0)))
+  (let ((carry 0))
+    (declare (type (integer 0 2) carry))
+    (loop for off of-type fixnum from 0 below 64 by 8
+          for m of-type (unsigned-byte 64)
+            = (%swar-e1-e3-mask (sb-sys:sap-ref-64 sap (the fixnum (+ base off))))
+          do (loop while (plusp m)
+                   do (let* ((lane (ash (the (mod 64) (ftzcnt m)) -3))
+                             (bit (the (mod 64) (+ off lane)))
+                             (p (the fixnum (+ base bit))))
+                        (declare (type (mod 8) lane)
+                                 (type (mod 64) bit)
+                                 (type fixnum p))
+                        (setf m (logand m (1- m)))
+                        (when (%utf8-blank-3-p (sb-sys:sap-ref-8 sap p)
+                                               (sb-sys:sap-ref-8 sap (1+ p))
+                                               (sb-sys:sap-ref-8 sap (+ p 2)))
+                          (cond
+                            ((<= bit 61)
+                             (setf ws (logior ws (the (unsigned-byte 64) (ash 7 bit)))))
+                            ((= bit 62)
+                             (setf ws (logior ws (the (unsigned-byte 64) (ash 3 62)))
+                                   carry 1))
+                            (t
+                             (setf ws (logior ws (the (unsigned-byte 64) (ash 1 63)))
+                                   carry 2)))))))
+    (values ws carry)))
+
+(defun %scalar-ws-word-values (sap from to end nl-byte utf8-p carry)
+  "Return (VALUES NL WS NEW-CARRY) for SAP[FROM..TO) (<= 64 bytes), checking
+3-byte Unicode blanks up to END when UTF8-P is true."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum from to end)
+           (type (unsigned-byte 8) nl-byte)
+           (type (integer 0 2) carry)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((nl 0)
+        (ws 0)
+        (len (the fixnum (- to from)))
+        (bit 0))
+    (declare (type (unsigned-byte 64) nl ws)
+             (type (integer 0 64) len bit))
+    (loop while (and (plusp carry) (< bit len))
+          do (setf ws (logior ws (ash 1 (the (mod 64) bit))))
+             (decf carry)
+             (incf bit))
+    (loop while (< bit len)
+          for i of-type fixnum = (+ from bit)
+          for b of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 sap i)
+          do (cond
+               ((= b nl-byte)
+                (setf nl (logior nl (ash 1 (the (mod 64) bit))))
+                (incf bit))
+               ((%blank-p b)
+                (setf ws (logior ws (ash 1 (the (mod 64) bit))))
+                (incf bit))
+               ((and utf8-p (<= #xe1 b #xe3) (<= (+ i 3) end)
+                     (%utf8-blank-3-p b
+                                      (sb-sys:sap-ref-8 sap (1+ i))
+                                      (sb-sys:sap-ref-8 sap (+ i 2))))
+                (dotimes (k 3)
+                  (if (< bit len)
+                      (progn
+                        (setf ws (logior ws (ash 1 (the (mod 64) bit))))
+                        (incf bit))
+                      (incf carry))))
+               (t (incf bit))))
+    (values nl ws carry)))
+
 ;;; masks.cl ends here

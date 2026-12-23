@@ -121,11 +121,19 @@ a line delimiter are cut as a final line (as at EOF)."
            finally (when (and (< start len) (null (outbuf-error out)))
                      (%put-line plan out sap start len))))
     ((cut-plan-fields-p plan)
-     (%reset-walk walk)
-     (let ((pos (walk-chunk plan out walk sap 0 len)))
-       (declare (type buffer-index pos))
-       (walk-tail plan out walk sap pos len)
-       (walk-finish-eof plan out walk sap len)))
+     (cond
+       ((cut-plan-whitespace plan)
+        (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
+        (let ((pos (walk-ws-chunk plan out walk sap 0 len)))
+          (declare (type buffer-index pos))
+          (walk-ws-tail plan out walk sap pos len len)
+          (walk-ws-finish-eof plan out walk sap len)))
+       (t
+        (%reset-walk walk)
+        (let ((pos (walk-chunk plan out walk sap 0 len)))
+          (declare (type buffer-index pos))
+          (walk-tail plan out walk sap pos len)
+          (walk-finish-eof plan out walk sap len)))))
     (t
      (multiple-value-bind (start scanned)
          (walk-bytes-chunk plan out sap 0 0 len)
@@ -174,9 +182,39 @@ Returns the number of retained bytes in DST."
              (walk-field-start walk) 0)
        kept))))
 
+(defun %compact-long-ws-walk (plan walk src start tail-end len dst)
+  "Compact whitespace WALK after scanning SRC[0..TAIL-END) (with LEN >= TAIL-END),
+retaining [KEEP-FROM..LEN) in DST and shifting active offsets."
+  (declare (type cut-plan plan)
+           (type walk walk)
+           (type sb-sys:system-area-pointer src dst)
+           (type fixnum start tail-end len))
+  (let* ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
+         (keep-from (min start tail-end (%walk-ws-keep-from plan walk tail-end)))
+         (kept (the fixnum (- len keep-from)))
+         (from-sap (sb-sys:sap+ src keep-from)))
+    (declare (type fixnum keep-from kept))
+    (when (and (plusp kept) (not (sb-sys:sap= dst from-sap)))
+      (%memmove dst from-sap kept))
+    (cond
+      ((and trimmed-p (not (walk-delimited walk)) (= (walk-index walk) 1))
+       (decf (walk-pending-start walk) keep-from)
+       (when (not (walk-in-ws walk))
+         (decf (walk-pending-end walk) keep-from))
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0))
+      ((and (walk-delimited walk) (not (walk-done walk))
+            (if trimmed-p (walk-in-ws walk) (not (walk-in-ws walk))))
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) (max 0 (- (walk-field-start walk) keep-from))))
+      (t
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0)))
+    (values kept (the fixnum (- tail-end keep-from)))))
+
 (defun %stream-long-scanned-line (job plan out walk in long-start have file-pos)
   "Stream one trailing line (starting at IN[LONG-START..HAVE), continuing from
-FILE-POS) in scanned-fields mode. Returns T if JOB aborted."
+FILE-POS) in scanned-fields or whitespace mode. Returns T if JOB aborted."
   (declare (type pjob job)
            (type cut-plan plan)
            (type outbuf out)
@@ -184,65 +222,95 @@ FILE-POS) in scanned-fields mode. Returns T if JOB aborted."
            (type sb-sys:system-area-pointer in)
            (type fixnum long-start have file-pos))
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%reset-walk walk)
-  (let* ((line-delim (cut-plan-line-delim plan))
+  (let* ((ws-p (not (null (cut-plan-whitespace plan))))
+         (trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
+         (line-delim (cut-plan-line-delim plan))
          (file-end (pjob-end job))
          (sap in)
          (cap (pjob-in-cap job))
          (owned-p nil)
          (region (sb-sys:sap+ in long-start))
          (len (the buffer-index (- have long-start)))
-         (pos (walk-chunk plan out walk region 0 len)))
-    (declare (type fixnum file-end cap)
-             (type buffer-index len pos))
-    (walk-tail plan out walk region pos len)
-    (let ((kept (%compact-long-walk plan out walk region len sap)))
-      (declare (type fixnum kept))
-      (unwind-protect
-           (loop while (and (< file-pos file-end)
-                            (null (outbuf-error out))
-                            (not (pjob-aborted job)))
-                 do (when (= kept cap)
-                      (multiple-value-bind (new-sap new-cap grew-p)
-                          (%realloc-pages sap cap 0 kept :owned-p owned-p)
-                        (declare (type fixnum new-cap))
-                        (setf sap new-sap
-                              cap new-cap
-                              owned-p (or owned-p grew-p))))
-                    (let ((want (min (- cap kept) (- file-end file-pos))))
-                      (declare (type fixnum want))
-                      (multiple-value-bind (got err)
-                          (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
-                                       want file-pos)
-                        (declare (type fixnum got))
-                        (when err
-                          (pjob-fail job :read err)
-                          (return-from %stream-long-scanned-line t))
-                        (when (zerop got)
-                          (setf file-pos file-end)
-                          (return))
-                        (incf file-pos got)
-                        (let* ((fill (the buffer-index (+ kept got)))
-                               (nl (find-byte sap kept fill line-delim)))
-                          (declare (type buffer-index fill)
-                                   (type fixnum nl))
-                          (cond
-                            ((>= nl 0)
-                             (let* ((end (the buffer-index (1+ nl)))
-                                    (p (walk-chunk plan out walk sap kept end)))
-                               (walk-tail plan out walk sap p end))
-                             (return-from %stream-long-scanned-line nil))
-                            (t
-                             (let ((p (walk-chunk plan out walk sap kept fill)))
-                               (walk-tail plan out walk sap p fill))
-                             (setf kept (%compact-long-walk plan out walk
-                                                            sap fill sap)))))))
-                 finally (when (and (null (outbuf-error out))
-                                    (not (pjob-aborted job)))
-                           (walk-finish-eof plan out walk sap kept))
-                         (return (pjob-aborted job)))
-        (when owned-p
-          (%free sap))))))
+         (kept 0)
+         (resume 0))
+    (declare (type fixnum file-end cap kept resume)
+             (type buffer-index len))
+    (%reset-walk walk 0 (if trimmed-p 0 1))
+    (cond
+      (ws-p
+       (let* ((tail-end (%ws-holdback-end plan region 0 len))
+              (pos (walk-ws-chunk plan out walk region 0 tail-end)))
+         (declare (type buffer-index tail-end pos))
+         (walk-ws-tail plan out walk region pos tail-end len)
+         (multiple-value-setq (kept resume)
+           (%compact-long-ws-walk plan walk region tail-end tail-end len sap))))
+      (t
+       (let ((pos (walk-chunk plan out walk region 0 len)))
+         (walk-tail plan out walk region pos len)
+         (setf kept (%compact-long-walk plan out walk region len sap)
+               resume kept))))
+    (unwind-protect
+         (loop while (and (< file-pos file-end)
+                          (null (outbuf-error out))
+                          (not (pjob-aborted job)))
+               do (when (= kept cap)
+                    (multiple-value-bind (new-sap new-cap grew-p)
+                        (%realloc-pages sap cap 0 kept :owned-p owned-p)
+                      (declare (type fixnum new-cap))
+                      (setf sap new-sap
+                            cap new-cap
+                            owned-p (or owned-p grew-p))))
+                  (let ((want (min (- cap kept) (- file-end file-pos))))
+                    (declare (type fixnum want))
+                    (multiple-value-bind (got err)
+                        (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
+                                     want file-pos)
+                      (declare (type fixnum got))
+                      (when err
+                        (pjob-fail job :read err)
+                        (return-from %stream-long-scanned-line t))
+                      (when (zerop got)
+                        (setf file-pos file-end)
+                        (return))
+                      (incf file-pos got)
+                      (let* ((fill (the buffer-index (+ kept got)))
+                             (nl (find-byte sap resume fill line-delim)))
+                        (declare (type buffer-index fill)
+                                 (type fixnum nl))
+                        (cond
+                          ((>= nl 0)
+                           (let ((end (the buffer-index (1+ nl))))
+                             (cond
+                               (ws-p
+                                (let ((p (walk-ws-chunk plan out walk sap resume end)))
+                                  (walk-ws-tail plan out walk sap p end end)))
+                               (t
+                                (let ((p (walk-chunk plan out walk sap resume end)))
+                                  (walk-tail plan out walk sap p end)))))
+                           (return-from %stream-long-scanned-line nil))
+                          (ws-p
+                           (let* ((tail-end (max resume (%ws-holdback-end plan sap resume fill)))
+                                  (p (walk-ws-chunk plan out walk sap resume tail-end)))
+                             (walk-ws-tail plan out walk sap p tail-end fill)
+                             (multiple-value-setq (kept resume)
+                               (%compact-long-ws-walk plan walk sap tail-end tail-end fill sap))))
+                          (t
+                           (let ((p (walk-chunk plan out walk sap resume fill)))
+                             (walk-tail plan out walk sap p fill))
+                           (setf kept (%compact-long-walk plan out walk sap fill sap)
+                                 resume kept))))))
+               finally (when (and (null (outbuf-error out))
+                                  (not (pjob-aborted job)))
+                         (cond
+                           (ws-p
+                            (when (< resume kept)
+                              (walk-ws-tail plan out walk sap resume kept kept))
+                            (walk-ws-finish-eof plan out walk sap kept))
+                           (t
+                            (walk-finish-eof plan out walk sap kept))))
+                       (return (pjob-aborted job)))
+      (when owned-p
+        (%free sap)))))
 
 (defun %stream-long-plain-line (job plan out in long-start have file-pos)
   "Buffer and cut one trailing line (starting at IN[LONG-START..HAVE),
@@ -460,7 +528,8 @@ no heap spill). Returns T on abort."
   "Approximate single-thread throughput (MB/s) for PLAN shape."
   (declare (type cut-plan plan))
   (cond
-    ((cut-plan-whitespace plan) 1500)
+    ((cut-plan-whitespace plan)
+     (if (cut-plan-scanner plan) 3500 1500))
     ((not (cut-plan-fields-p plan)) 10000)
     ((let ((r (cut-plan-ranges plan)))
        (and (= (length r) 2)

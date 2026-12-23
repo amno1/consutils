@@ -48,10 +48,12 @@ none."
   (open nil :type boolean)
   (pending-start 0 :type fixnum)
   (pending-end 0 :type fixnum)
-  (pending-index 0 :type fixnum))
+  (pending-index 0 :type fixnum)
+  (in-ws nil :type boolean)
+  (ws-carry 0 :type (integer 0 2)))
 
-(declaim (inline %flush-open-prefix %block-need %resolve-simd-tier
-                 %reset-walk %walk-keep-from))
+(declaim (inline %flush-open-prefix %block-need %ws-block-need %resolve-simd-tier
+                 %reset-walk %walk-keep-from %walk-ws-keep-from %ws-holdback-end))
 
 (defun %walk-keep-from (plan out walk sap len)
   "Flush any pending selected output for WALK and return the offset in
@@ -77,13 +79,67 @@ prefixes so memory stays O(1)."
      len)
     (t (walk-line-start walk))))
 
-(defun %reset-walk (walk &optional (pos 0))
+(defun %ws-holdback-end (plan sap start fill)
+  "Return the offset in SAP[START..FILL] where mid-file whitespace scanning
+should stop so a 3-byte UTF-8 blank lead (#xE1..#xE3) at FILL-1 or FILL-2 is
+never split across a buffer refill."
+  (declare (type cut-plan plan)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start fill))
+  (cond
+    ((not (cut-plan-utf8 plan)) fill)
+    ((and (> fill start) (<= #xe1 (sb-sys:sap-ref-8 sap (1- fill)) #xe3))
+     (1- fill))
+    ((and (>= (- fill start) 2) (<= #xe1 (sb-sys:sap-ref-8 sap (- fill 2)) #xe3))
+     (- fill 2))
+    (t fill)))
+
+(defun %walk-ws-keep-from (plan walk tail-end)
+  "Earliest offset in SAP[0..TAIL-END) that must be retained across reads for a
+whitespace plan. Drops leading blanks, interior blank runs, and unselected fields."
+  (declare (type cut-plan plan)
+           (type walk walk)
+           (type fixnum tail-end))
+  (let ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
+        (ranges (cut-plan-ranges plan)))
+    (cond
+      ((walk-done walk) tail-end)
+      (trimmed-p
+       (cond
+         ((walk-delimited walk)
+          (if (not (walk-in-ws walk))
+              tail-end
+              (multiple-value-bind (sel where)
+                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                (setf (walk-range walk) where)
+                (if sel (walk-field-start walk) tail-end))))
+         ((= (walk-index walk) 1)
+          (if (and (cut-plan-suppress plan)
+                   (not (%field-selected-p ranges 1 0)))
+              tail-end
+              (walk-pending-start walk)))
+         (t tail-end)))
+      (t
+       (cond
+         ((walk-delimited walk)
+          (if (walk-in-ws walk)
+              tail-end
+              (multiple-value-bind (sel where)
+                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                (setf (walk-range walk) where)
+                (if sel (walk-field-start walk) tail-end))))
+         ((and (cut-plan-suppress plan)
+               (not (%field-selected-p ranges 1 0)))
+          tail-end)
+         (t (walk-line-start walk)))))))
+
+(defun %reset-walk (walk &optional (pos 0) (start-index 1))
   "Reset WALK to the start of a new line at offset POS."
   (declare (type walk walk)
-           (type fixnum pos))
+           (type fixnum pos start-index))
   (setf (walk-line-start walk) pos
         (walk-field-start walk) pos
-        (walk-index walk) 1
+        (walk-index walk) start-index
         (walk-range walk) 0
         (walk-printed walk) nil
         (walk-delimited walk) nil
@@ -91,8 +147,43 @@ prefixes so memory stays O(1)."
         (walk-open walk) nil
         (walk-pending-start walk) 0
         (walk-pending-end walk) 0
-        (walk-pending-index walk) 0)
+        (walk-pending-index walk) 0
+        (walk-in-ws walk) nil
+        (walk-ws-carry walk) 0)
   walk)
+
+(defun %ws-block-need (walk base ws-word out-delim-len suppress trimmed-p ranges)
+  "Upper bound on bytes emitted while walking up to 64 bytes starting at BASE."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len)
+           (type (unsigned-byte 64) ws-word)
+           (type (simple-array fixnum (*)) ranges))
+  (let* ((delimited (walk-delimited walk))
+         (in-ws (walk-in-ws walk))
+         (pre (cond
+                (trimmed-p
+                 (cond
+                   ((not delimited)
+                    (if (= (walk-index walk) 1)
+                        (the fixnum (- (if in-ws base (walk-pending-end walk))
+                                       (walk-pending-start walk)))
+                        0))
+                   ((or (walk-done walk) (not in-ws)) 0)
+                   (t (the fixnum (+ (if (walk-printed walk) out-delim-len 0)
+                                     (the fixnum (- base (walk-field-start walk))))))))
+                (t
+                 (cond
+                   ((not delimited)
+                    (if (and suppress
+                             (or (zerop ws-word)
+                                 (not (%field-selected-p ranges 1 0))))
+                        0
+                        (the fixnum (- base (walk-line-start walk)))))
+                   ((or (walk-done walk) in-ws) 0)
+                   (t (the fixnum (+ (if (walk-printed walk) out-delim-len 0)
+                                     (the fixnum (- base (walk-field-start walk)))))))))))
+    (declare (type fixnum pre))
+    (the fixnum (+ pre 64 (if (= out-delim-len 1) 33 (the fixnum (* 33 out-delim-len)))))))
 
 (defun %resolve-simd-tier (scanner)
   "Resolve CUT-PLAN-SCANNER (:AVX512, :AVX2, :SWAR, T, or NIL) to a runtime tier."
@@ -138,17 +229,20 @@ checked writes, so OUTBUF does not have to grow on long lines."
           (walk-pending-index walk) 0))
   nil)
 
-(defun %block-need (walk base dl-word out-delim-len suppress)
+(defun %block-need (walk base dl-word out-delim-len suppress ranges)
   "Tight upper bound on how many bytes the walk may write while handling the 64
 bytes from BASE on. Called only when the fast line-start bound does not fit."
   (declare (type walk walk)
            (type fixnum base out-delim-len)
-           (type (unsigned-byte 64) dl-word))
+           (type (unsigned-byte 64) dl-word)
+           (type (simple-array fixnum (*)) ranges))
   (let* ((delimited (walk-delimited walk))
          (done (walk-done walk))
          (pending-p (plusp (walk-pending-index walk)))
          (pre (if (not delimited)
-                  (if suppress
+                  (if (and suppress
+                           (or (zerop dl-word)
+                               (not (%field-selected-p ranges 1 0))))
                       0
                       (the fixnum (- base (walk-line-start walk))))
                   (the fixnum
@@ -523,7 +617,7 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                                                 (+ (the fixnum (- base (walk-line-start walk)))
                                                    fast-extra))
                                            avail)
-                                    (let ((need (%block-need walk base dl out-delim-len suppress)))
+                                    (let ((need (%block-need walk base dl out-delim-len suppress ranges)))
                                       (declare (type fixnum need))
                                       (when (> need avail)
                                         (setf (outbuf-fill out) out-fill)
@@ -539,16 +633,322 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
            (%define-walk-bytes-words ,s-bwords ,tier ,s-bline nil)
            (%define-walk-bytes-words ,s-u8words ,tier ,s-bline t))))))
 
+(defmacro %define-walk-ws-helpers (tier)
+  "Define inline whitespace field/line helpers specialized for TIER
+(:AVX512, :AVX2, :SWAR, or NIL)."
+  (let ((suffix (if tier (symbol-name tier) "SCALAR")))
+    (flet ((sym (prefix) (intern (format nil "~a/~a" prefix suffix) :cut.api)))
+      (let ((s-emit (sym "%WS-EMIT"))
+            (s-untr (sym "%WALK-WS-UNTRIMMED-WORD"))
+            (s-trim (sym "%WALK-WS-TRIMMED-WORD")))
+        `(progn
+           (declaim (inline ,s-emit ,s-untr ,s-trim))
+
+           (defun ,s-emit (walk sap out-sap out-fill start end idx ranges out-delim)
+             "Emit SAP[START..END) if field IDX is selected by RANGES."
+             (declare (type walk walk)
+                      (type sb-sys:system-area-pointer sap out-sap)
+                      (type fixnum out-fill start end idx)
+                      (type (simple-array fixnum (*)) ranges)
+                      (type (simple-array (unsigned-byte 8) (*)) out-delim))
+             (multiple-value-bind (sel where)
+                 (%field-selected-p ranges idx (walk-range walk))
+               (declare (type fixnum where))
+               (setf (walk-range walk) where)
+               (when sel
+                 (when (walk-printed walk)
+                   (setf out-fill (%put-octets-inline out-sap out-fill out-delim)))
+                 (when (< start end)
+                   (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap start end)))
+                 (setf (walk-printed walk) t)))
+             out-fill)
+
+           (defun ,s-untr (walk sap out-sap out-fill base nl ws valid-mask nbytes
+                           ranges max-field out-delim line-delim suppress)
+             "Process up to 64 bytes at BASE in :UNTRIMMED whitespace mode."
+             (declare (type walk walk)
+                      (type sb-sys:system-area-pointer sap out-sap)
+                      (type fixnum out-fill base max-field)
+                      (type (unsigned-byte 64) nl ws valid-mask)
+                      (type (integer 1 64) nbytes)
+                      (type (simple-array fixnum (*)) ranges)
+                      (type (simple-array (unsigned-byte 8) (*)) out-delim)
+                      (type (unsigned-byte 8) line-delim))
+             (let* ((prev (logand (logior (ldb (byte 64 0) (ash ws 1))
+                                          (if (walk-in-ws walk) 1 0))
+                                  valid-mask))
+                    (ws-start (logandc2 ws prev))
+                    (ws-end (logandc2 prev (logior ws nl)))
+                    (all (logior nl ws-start ws-end))
+                    (events (if (walk-done walk) nl all)))
+               (declare (type (unsigned-byte 64) prev ws-start ws-end all events))
+               (loop until (zerop events)
+                     do (let* ((bit (the (mod 64) (ftzcnt events)))
+                               (pos (the fixnum (+ base bit))))
+                          (declare (type (mod 64) bit)
+                                   (type fixnum pos))
+                          (setf events (logand events (1- events)))
+                          (cond
+                            ((logbitp bit nl)
+                             (cond
+                               ((walk-delimited walk)
+                                (unless (walk-done walk)
+                                  (setf out-fill
+                                        (,s-emit walk sap out-sap out-fill
+                                                 (if (walk-in-ws walk) pos (walk-field-start walk))
+                                                 pos (walk-index walk) ranges out-delim)))
+                                (setf out-fill (%put-byte-inline out-sap out-fill line-delim)))
+                               ((not suppress)
+                                (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap
+                                                                      (walk-line-start walk) pos)
+                                      out-fill (%put-byte-inline out-sap out-fill line-delim))))
+                             (%reset-walk walk (1+ pos) 1)
+                             (setf events (logand all (ldb (byte 64 0)
+                                                           (ash #xfffffffffffffffe bit)))))
+                            ((logbitp bit ws-start)
+                             (setf (walk-delimited walk) t
+                                   (walk-in-ws walk) t
+                                   out-fill (,s-emit walk sap out-sap out-fill
+                                                     (walk-field-start walk) pos
+                                                     (walk-index walk) ranges out-delim))
+                             (incf (walk-index walk))
+                             (when (> (walk-index walk) max-field)
+                               (setf (walk-done walk) t
+                                     events (logand events nl))))
+                            (t
+                             (setf (walk-in-ws walk) nil
+                                   (walk-field-start walk) pos)))))
+               (setf (walk-in-ws walk) (logbitp (the (mod 64) (1- nbytes)) ws))
+               out-fill))
+
+           (defun ,s-trim (walk sap out-sap out-fill base nl ws valid-mask nbytes
+                           ranges max-field out-delim line-delim suppress)
+             "Process up to 64 bytes at BASE in :TRIMMED whitespace mode."
+             (declare (type walk walk)
+                      (type sb-sys:system-area-pointer sap out-sap)
+                      (type fixnum out-fill base max-field)
+                      (type (unsigned-byte 64) nl ws valid-mask)
+                      (type (integer 1 64) nbytes)
+                      (type (simple-array fixnum (*)) ranges)
+                      (type (simple-array (unsigned-byte 8) (*)) out-delim)
+                      (type (unsigned-byte 8) line-delim))
+             (let* ((tok (logandc2 valid-mask (logior ws nl)))
+                    (prev-tok (logand (logior (ldb (byte 64 0) (ash tok 1))
+                                              (if (walk-in-ws walk) 1 0))
+                                      valid-mask))
+                    (tok-start (logandc2 tok prev-tok))
+                    (tok-end (logandc2 prev-tok (logior tok nl)))
+                    (all (logior nl tok-start tok-end))
+                    (events (if (walk-done walk) nl all)))
+               (declare (type (unsigned-byte 64) tok prev-tok tok-start tok-end all events))
+               (loop until (zerop events)
+                     do (let* ((bit (the (mod 64) (ftzcnt events)))
+                               (pos (the fixnum (+ base bit))))
+                          (declare (type (mod 64) bit)
+                                   (type fixnum pos))
+                          (setf events (logand events (1- events)))
+                          (cond
+                            ((logbitp bit nl)
+                             (cond
+                               ((walk-delimited walk)
+                                (when (and (not (walk-done walk)) (walk-in-ws walk))
+                                  (setf out-fill (,s-emit walk sap out-sap out-fill
+                                                          (walk-field-start walk) pos
+                                                          (walk-index walk) ranges out-delim)))
+                                (setf out-fill (%put-byte-inline out-sap out-fill line-delim)))
+                               ((not suppress)
+                                (when (= (walk-index walk) 1)
+                                  (setf out-fill (%put-span-inline/tier
+                                                  ,tier out-sap out-fill sap
+                                                  (walk-pending-start walk)
+                                                  (if (walk-in-ws walk) pos (walk-pending-end walk)))))
+                                (setf out-fill (%put-byte-inline out-sap out-fill line-delim))))
+                             (%reset-walk walk (1+ pos) 0)
+                             (setf events (logand all (ldb (byte 64 0)
+                                                           (ash #xfffffffffffffffe bit)))))
+                            ((logbitp bit tok-start)
+                             (let ((idx (incf (walk-index walk))))
+                               (declare (type fixnum idx))
+                               (setf (walk-in-ws walk) t)
+                               (cond
+                                 ((= idx 1)
+                                  (setf (walk-pending-start walk) pos
+                                        (walk-field-start walk) pos))
+                                 ((= idx 2)
+                                  (setf (walk-delimited walk) t
+                                        out-fill (,s-emit walk sap out-sap out-fill
+                                                          (walk-pending-start walk)
+                                                          (walk-pending-end walk)
+                                                          1 ranges out-delim)
+                                        (walk-field-start walk) pos)
+                                  (when (> 2 max-field)
+                                    (setf (walk-done walk) t
+                                          events (logand events nl))))
+                                 (t
+                                  (setf (walk-field-start walk) pos)))))
+                            (t
+                             (setf (walk-in-ws walk) nil)
+                             (if (= (walk-index walk) 1)
+                                 (setf (walk-pending-end walk) pos)
+                                 (progn
+                                   (setf out-fill (,s-emit walk sap out-sap out-fill
+                                                           (walk-field-start walk) pos
+                                                           (walk-index walk) ranges out-delim))
+                                   (when (>= (walk-index walk) max-field)
+                                     (setf (walk-done walk) t
+                                           events (logand events nl)))))))))
+               (setf (walk-in-ws walk) (logbitp (the (mod 64) (1- nbytes)) tok))
+               out-fill)))))))
+
+(defmacro %define-walk-ws-words (tier)
+  "Define the fused whitespace SIMD/SWAR block loop for TIER."
+  (let ((suffix (symbol-name tier)))
+    (flet ((sym (prefix) (intern (format nil "~a/~a" prefix suffix) :cut.api)))
+      (let ((s-wswords (sym "%WALK-WS-WORDS"))
+            (s-untr    (sym "%WALK-WS-UNTRIMMED-WORD"))
+            (s-trim    (sym "%WALK-WS-TRIMMED-WORD")))
+        `(defun ,s-wswords (plan out walk sap first full-end limit)
+           "Walk full 64-byte blocks in SAP[FIRST..FULL-END) in whitespace mode."
+           (declare (type cut-plan plan)
+                    (type outbuf out)
+                    (type walk walk)
+                    (type sb-sys:system-area-pointer sap)
+                    (type buffer-index first full-end limit)
+                    ,@(when (not (eq tier :swar))
+                        `(#+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT") '(and) '(or))
+                          (sb-ext:unpin-nil))))
+           (let* ((out-sap (outbuf-sap out))
+                  (out-fill (outbuf-fill out))
+                  (out-size (outbuf-size out))
+                  (ranges (cut-plan-ranges plan))
+                  (ranges-len (length ranges))
+                  (max-field (if (zerop ranges-len) 0 (aref ranges (1- ranges-len))))
+                  (out-delim (the (simple-array (unsigned-byte 8) (*))
+                               (cut-plan-out-delim plan)))
+                  (out-delim-len (max 1 (length out-delim)))
+                  (line-delim (cut-plan-line-delim plan))
+                  (suppress (cut-plan-suppress plan))
+                  (trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
+                  (utf8-p (cut-plan-utf8 plan))
+                  (fast-extra (the fixnum (+ 64 (if (= out-delim-len 1)
+                                                    33
+                                                    (the fixnum (* 33 out-delim-len)))))))
+             (declare (type sb-sys:system-area-pointer out-sap)
+                      (type fixnum out-fill out-size ranges-len max-field
+                            out-delim-len fast-extra)
+                      (type (simple-array fixnum (*)) ranges)
+                      (type (simple-array (unsigned-byte 8) (*)) out-delim)
+                      (type (unsigned-byte 8) line-delim))
+             (locally (declare (optimize (speed 3) (safety 0)))
+               (let ((cn (%broadcast-8/tier ,tier line-delim))
+                     (csp (%broadcast-8/tier ,tier 32))
+                     (ctab (%broadcast-8/tier ,tier 9))
+                     (base first))
+                 (declare (type buffer-index base))
+                 (loop while (< base full-end)
+                       do (let ((nl 0)
+                                (ws 0)
+                                (has-nonascii nil)
+                                (saved-carry (walk-ws-carry walk)))
+                            (declare (type (unsigned-byte 64) nl ws)
+                                     (type (integer 0 2) saved-carry))
+                            (cond
+                              ((walk-done walk)
+                               (let ((p base))
+                                 (declare (type buffer-index p))
+                                 (loop while (< p full-end)
+                                       do (%with-loaded-word/tier ,tier (v0 v1 sap p)
+                                            (let ((m (%loaded-mask/tier ,tier v0 v1 cn)))
+                                              (declare (type (unsigned-byte 64) m))
+                                              (unless (zerop m)
+                                                (multiple-value-setq (nl ws has-nonascii)
+                                                  (%loaded-ws-masks/tier ,tier v0 v1 cn csp ctab utf8-p))
+                                                (return))))
+                                          (setf p (the buffer-index (+ p 64))))
+                                 (setf base p
+                                       (walk-ws-carry walk) 0
+                                       saved-carry 0))
+                               (when (>= base full-end)
+                                 (return))
+                               (when has-nonascii
+                                 (multiple-value-bind (patched new-carry)
+                                     (%patch-utf8-blanks sap base limit ws)
+                                   (declare (type (unsigned-byte 64) patched)
+                                            (type (integer 0 2) new-carry))
+                                   (setf ws patched
+                                         (walk-ws-carry walk) new-carry))))
+                              (t
+                               (%with-loaded-word/tier ,tier (v0 v1 sap base)
+                                 (multiple-value-setq (nl ws has-nonascii)
+                                   (%loaded-ws-masks/tier ,tier v0 v1 cn csp ctab utf8-p)))
+                               (let ((carry saved-carry))
+                                 (declare (type (integer 0 2) carry))
+                                 (unless (zerop carry)
+                                   (setf ws (logior ws (if (= carry 1) 1 3))
+                                         (walk-ws-carry walk) 0)))
+                               (when has-nonascii
+                                 (multiple-value-bind (patched new-carry)
+                                     (%patch-utf8-blanks sap base limit ws)
+                                   (declare (type (unsigned-byte 64) patched)
+                                            (type (integer 0 2) new-carry))
+                                   (setf ws patched
+                                         (walk-ws-carry walk) new-carry)))))
+                            (let ((avail (the fixnum (- out-size out-fill))))
+                              (declare (type fixnum avail))
+                              (when (and (or (plusp nl) (plusp ws)
+                                             (and trimmed-p (not (walk-in-ws walk))))
+                                         (> (the fixnum
+                                                 (+ (the fixnum (- base (if trimmed-p
+                                                                            (if (walk-delimited walk)
+                                                                                (walk-field-start walk)
+                                                                                (walk-pending-start walk))
+                                                                            (walk-line-start walk))))
+                                                    fast-extra))
+                                            avail))
+                                (let ((need (%ws-block-need walk base ws out-delim-len
+                                                            suppress trimmed-p ranges)))
+                                  (declare (type fixnum need))
+                                  (when (> need avail)
+                                    (setf (walk-ws-carry walk) saved-carry
+                                          (outbuf-fill out) out-fill)
+                                    (return-from ,s-wswords (values base need))))))
+                            (setf out-fill
+                                  (if trimmed-p
+                                      (,s-trim walk sap out-sap out-fill base nl ws
+                                               #xffffffffffffffff 64
+                                               ranges max-field out-delim
+                                               line-delim suppress)
+                                      (,s-untr walk sap out-sap out-fill base nl ws
+                                               #xffffffffffffffff 64
+                                               ranges max-field out-delim
+                                               line-delim suppress)))
+                            (setf base (the buffer-index (+ base 64)))))
+                 (setf (outbuf-fill out) out-fill)
+                 (values full-end 0)))))))))
+
 (%define-walk-word-helpers nil)
+(%define-walk-ws-helpers nil)
 
 #+cut-avx512bw
 (%define-walk-backend :avx512)
+#+cut-avx512bw
+(%define-walk-ws-helpers :avx512)
+#+cut-avx512bw
+(%define-walk-ws-words :avx512)
 
 #+cut-avx2
 (%define-walk-backend :avx2)
+#+cut-avx2
+(%define-walk-ws-helpers :avx2)
+#+cut-avx2
+(%define-walk-ws-words :avx2)
 
 #+cut-swar
 (%define-walk-backend :swar)
+#+cut-swar
+(%define-walk-ws-helpers :swar)
+#+cut-swar
+(%define-walk-ws-words :swar)
 
 (defun walk-chunk (plan out walk sap start end)
   "Walk all full 64-byte blocks in SAP[START..END). Returns the offset where
@@ -628,7 +1028,7 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
              (unless (zerop (logior nl dl))
                (when (walk-open walk)
                  (%flush-open-prefix plan out walk sap pos))
-               (let ((need (%block-need walk pos dl out-delim-len sup)))
+               (let ((need (%block-need walk pos dl out-delim-len sup ranges)))
                  (declare (type fixnum need))
                  (when (> need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
                    (outbuf-reserve out need))
@@ -796,5 +1196,189 @@ scanning from (MAX START PROBE) through the last full 64-byte block. Returns
                (when (< pos full-end)
                  (outbuf-reserve out need)))
           finally (return (values line-start pos)))))
+
+(defun walk-ws-chunk (plan out walk sap start end)
+  "Walk full 64-byte blocks in SAP[START..END) in whitespace mode. Returns the
+offset where the remaining tail begins (leaving 2 bytes of lookahead in UTF-8)."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index start end))
+  (let* ((tier (%resolve-simd-tier (cut-plan-scanner plan)))
+         (limit (if (cut-plan-utf8 plan)
+                    (max start (the fixnum (- end 2)))
+                    end))
+         (full-end (the buffer-index
+                        (+ start (logand (the fixnum (- limit start)) -64)))))
+    (declare (type buffer-index limit full-end))
+    (unless tier
+      (return-from walk-ws-chunk start))
+    (loop with pos of-type buffer-index = start
+          while (and (< pos full-end) (null (outbuf-error out)))
+          do (multiple-value-bind (stopped need)
+                 (cond
+                   #+cut-avx512bw
+                   ((eq tier :avx512)
+                    (%walk-ws-words/avx512 plan out walk sap pos full-end end))
+                   #+cut-avx2
+                   ((eq tier :avx2)
+                    (%walk-ws-words/avx2 plan out walk sap pos full-end end))
+                   #+cut-swar
+                   ((eq tier :swar)
+                    (%walk-ws-words/swar plan out walk sap pos full-end end))
+                   (t (values pos 0)))
+               (declare (type buffer-index stopped)
+                        (type fixnum need))
+               (setf pos stopped)
+               (when (< pos full-end)
+                 (when (> need (the fixnum (- (outbuf-size out)
+                                              (outbuf-fill out))))
+                   (outbuf-reserve out need))))
+          finally (return pos))))
+
+(defun walk-ws-tail (plan out walk sap start to &optional (end to))
+  "Walk remaining bytes SAP[START..TO) in 64-byte slices in whitespace mode,
+peeking up to END for 3-byte UTF-8 blanks."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index start to end))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with tier = (%resolve-simd-tier (cut-plan-scanner plan))
+        with ranges = (cut-plan-ranges plan)
+        with ranges-len = (length ranges)
+        with max-field = (if (zerop ranges-len) 0 (aref ranges (1- ranges-len)))
+        with out-delim = (the (simple-array (unsigned-byte 8) (*))
+                           (cut-plan-out-delim plan))
+        with out-delim-len = (max 1 (length out-delim))
+        with ld = (cut-plan-line-delim plan)
+        with sup = (cut-plan-suppress plan)
+        with trimmed-p = (eq (cut-plan-whitespace plan) :trimmed)
+        with utf8-p = (cut-plan-utf8 plan)
+        for pos of-type buffer-index = start then slice-end
+        while (and (< pos to) (null (outbuf-error out)))
+        for slice-end of-type buffer-index = (min to (the buffer-index (+ pos 64)))
+        for nbytes of-type (integer 1 64) = (the fixnum (- slice-end pos))
+        for valid-mask of-type (unsigned-byte 64)
+          = (if (= nbytes 64)
+                #xffffffffffffffff
+                (1- (the (unsigned-byte 64) (ash 1 nbytes))))
+        do (multiple-value-bind (nl ws new-carry)
+               (%scalar-ws-word-values sap pos slice-end end ld utf8-p
+                                       (walk-ws-carry walk))
+             (declare (type (unsigned-byte 64) nl ws)
+                      (type (integer 0 2) new-carry))
+             (setf (walk-ws-carry walk) new-carry)
+             (let ((need (%ws-block-need walk pos ws out-delim-len sup trimmed-p ranges)))
+               (declare (type fixnum need))
+               (when (> need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
+                 (outbuf-reserve out need))
+               (setf (outbuf-fill out)
+                     (if trimmed-p
+                         (cond
+                           #+cut-avx512bw
+                           ((eq tier :avx512)
+                            (%walk-ws-trimmed-word/avx512
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           #+cut-avx2
+                           ((eq tier :avx2)
+                            (%walk-ws-trimmed-word/avx2
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           #+cut-swar
+                           ((eq tier :swar)
+                            (%walk-ws-trimmed-word/swar
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           (t
+                            (%walk-ws-trimmed-word/scalar
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup)))
+                         (cond
+                           #+cut-avx512bw
+                           ((eq tier :avx512)
+                            (%walk-ws-untrimmed-word/avx512
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           #+cut-avx2
+                           ((eq tier :avx2)
+                            (%walk-ws-untrimmed-word/avx2
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           #+cut-swar
+                           ((eq tier :swar)
+                            (%walk-ws-untrimmed-word/swar
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup))
+                           (t
+                            (%walk-ws-untrimmed-word/scalar
+                             walk sap (outbuf-sap out) (outbuf-fill out)
+                             pos nl ws valid-mask nbytes
+                             ranges max-field out-delim ld sup)))))))))
+
+(defun walk-ws-finish-eof (plan out walk sap end)
+  "Finish any incomplete line in SAP[0..END) at EOF in whitespace mode."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum end))
+  (let ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
+        (ranges (cut-plan-ranges plan))
+        (out-delim (the (simple-array (unsigned-byte 8) (*))
+                     (cut-plan-out-delim plan)))
+        (ld (cut-plan-line-delim plan))
+        (sup (cut-plan-suppress plan)))
+    (when (and (null (outbuf-error out))
+               (or (walk-delimited walk) (< (walk-line-start walk) end)))
+      (cond
+        (trimmed-p
+         (cond
+           ((walk-delimited walk)
+            (when (and (not (walk-done walk)) (walk-in-ws walk))
+              (multiple-value-bind (sel where)
+                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                (setf (walk-range walk) where)
+                (when sel
+                  (when (walk-printed walk)
+                    (outbuf-put-octets out out-delim))
+                  (outbuf-put-span out sap (walk-field-start walk) end)
+                  (setf (walk-printed walk) t))))
+            (outbuf-put-byte out ld))
+           ((not sup)
+            (when (= (walk-index walk) 1)
+              (let ((pend (if (walk-in-ws walk) end (walk-pending-end walk))))
+                (when (< (walk-pending-start walk) pend)
+                  (outbuf-put-span out sap (walk-pending-start walk) pend))))
+            (outbuf-put-byte out ld))))
+        (t
+         (cond
+           ((walk-delimited walk)
+            (unless (walk-done walk)
+              (multiple-value-bind (sel where)
+                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                (setf (walk-range walk) where)
+                (when sel
+                  (when (walk-printed walk)
+                    (outbuf-put-octets out out-delim))
+                  (unless (walk-in-ws walk)
+                    (outbuf-put-span out sap (walk-field-start walk) end))
+                  (setf (walk-printed walk) t))))
+            (outbuf-put-byte out ld))
+           ((not sup)
+            (when (< (walk-line-start walk) end)
+              (outbuf-put-span out sap (walk-line-start walk) end))
+            (outbuf-put-byte out ld))))))
+    (%reset-walk walk 0 (if trimmed-p 0 1))))
 
 ;;; walk.cl ends here
