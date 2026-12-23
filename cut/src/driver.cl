@@ -24,61 +24,84 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
+(defun %config-delim (config)
+  "Return the field delimiter of CONFIG as two values: its bytes if it is more
+than one byte long, else nil, and the byte itself, 0 in the former case."
+  (let ((bytes (cut-config-delim config)))
+    (cond ((null bytes) (values nil 9))
+          ((> (length bytes) 1) (values bytes 0))
+          (t (values nil (aref bytes 0))))))
+
+(defun %config-out-delim (config fields-p delim-bytes delim)
+  "Return the bytes to write between selected ranges, or nil for none."
+  (let ((name (cut-config-out-delim config)))
+    (cond (name
+           (let ((bytes (%arg-bytes (cstr name))))
+             (if (zerop (length bytes))
+                 (make-array 1 :element-type '(unsigned-byte 8)
+                               :initial-element 0)
+                 bytes)))
+          (fields-p
+           (or delim-bytes
+               (make-array 1 :element-type '(unsigned-byte 8)
+                             :initial-element delim))))))
+
+(defun %config-ranges (config fields-p out-delim)
+  "Return the ranges that the LIST of CONFIG selects."
+  (let ((ranges (handler-case
+                    (parse-range-list (cut-config-list config) fields-p
+                                      (null out-delim))
+                  (list-error (e)
+                    (program-usage-failure "~a" (list-error-text e))))))
+    (if (cut-config-complement config)
+        (complement-ranges ranges)
+        ranges)))
+
+(defun %config-merge-p (config delim-bytes delim out-delim)
+  "True if the output delimiter of CONFIG equals its field delimiter."
+  (declare (type (or null (simple-array (unsigned-byte 8) (*)))
+                 delim-bytes out-delim)
+           (type (unsigned-byte 8) delim))
+  (and (null (cut-config-whitespace config))
+       (if delim-bytes
+           (equalp out-delim delim-bytes)
+           (and (= (length out-delim) 1)
+                (= (aref out-delim 0) delim)))))
+
+(defun %config-scanner (config fields-p utf8-p delim)
+  "Return the SIMD tier to scan with, or nil to cut line by line. DELIM is a
+single byte."
+  (declare (type (unsigned-byte 8) delim))
+  (let ((line-delim (if (cut-config-zero config) 0 10)))
+    (and (or (not fields-p)
+             (cut-config-whitespace config)
+             (and (/= delim line-delim)
+                  (or (not utf8-p) (< delim 128))))
+         (simd-tier))))
+
 (defun %config-plan (config)
   "Make a plan from CONFIG.  A bad LIST is a usage error."
-  (let* ((utf8-p (utf8-locale-p))
-         (mode (cut-config-mode config))
-         (fields-p (eq mode :fields))
-         (chars-p (and utf8-p (eq mode :chars)))
-         (no-partial (and utf8-p (eq mode :bytes) (cut-config-no-partial config)))
-         (delim-vec (cut-config-delim config))
-         (delim-bytes (and delim-vec (> (length delim-vec) 1) delim-vec))
-         (delim (cond (delim-bytes 0)
-                      (delim-vec (aref delim-vec 0))
-                      (t 9)))
-         (line-delim (if (cut-config-zero config) 0 10))
-         (out-str (cut-config-out-delim config))
-         (out-delim (cond (out-str
-                           (let ((b (%arg-bytes (cstr out-str))))
-                             (if (zerop (length b))
-                                 (make-array 1 :element-type '(unsigned-byte 8)
-                                               :initial-element 0)
-                                 b)))
-                          (fields-p
-                           (or delim-bytes
-                               (make-array 1 :element-type '(unsigned-byte 8)
-                                             :initial-element delim)))))
-         (ranges (handler-case
-                     (parse-range-list (cut-config-list config) fields-p
-                                       (null out-delim))
-                   (list-error (e)
-                     (program-usage-failure "~a" (list-error-text e))))))
-    (make-cut-plan
-     :ranges (if (cut-config-complement config)
-                 (complement-ranges ranges)
-                 ranges)
-     :fields-p fields-p
-     :chars-p chars-p
-     :no-partial no-partial
-     :utf8 utf8-p
-     :delim delim
-     :delim-bytes delim-bytes
-     :out-delim out-delim
-     :suppress (cut-config-suppress config)
-     :line-delim line-delim
-     :whitespace (cut-config-whitespace config)
-     :merge (and fields-p
-                 (null (cut-config-whitespace config))
-                 (if delim-bytes
-                     (equalp out-delim delim-bytes)
-                     (and (= (length out-delim) 1)
-                          (= (aref out-delim 0) delim))))
-     :scanner (and (null delim-bytes)
-                   (or (not fields-p)
-                       (cut-config-whitespace config)
-                       (and (/= delim line-delim)
-                            (or (not utf8-p) (< delim 128))))
-                   (simd-tier)))))
+  (multiple-value-bind (delim-bytes delim) (%config-delim config)
+    (let* ((utf8-p (utf8-locale-p))
+           (mode (cut-config-mode config))
+           (fields-p (eq mode :fields))
+           (out-delim (%config-out-delim config fields-p delim-bytes delim)))
+      (make-cut-plan
+       :ranges (%config-ranges config fields-p out-delim)
+       :fields-p fields-p
+       :chars-p (and utf8-p (eq mode :chars))
+       :no-partial (and utf8-p (eq mode :bytes) (cut-config-no-partial config))
+       :utf8 utf8-p
+       :delim delim
+       :delim-bytes delim-bytes
+       :out-delim out-delim
+       :suppress (cut-config-suppress config)
+       :line-delim (if (cut-config-zero config) 0 10)
+       :whitespace (cut-config-whitespace config)
+       :merge (and fields-p
+                   (%config-merge-p config delim-bytes delim out-delim))
+       :scanner (and (null delim-bytes)
+                     (%config-scanner config fields-p utf8-p delim))))))
 
 (defun %open-input (name)
   "Open the input NAME and return its descriptor. If that fails, print a message
