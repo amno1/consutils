@@ -275,7 +275,8 @@ combinations or range lists."
       (error "cut: only-delimited makes sense only when operating on fields"))
     (let ((ranges (handler-case
                       (cut.api:parse-range-list
-                       (conslib.common:cstr (string list-spec)) fields-p)
+                       (conslib.common:cstr (string list-spec)) fields-p
+                       (null out-delim))
                     (cut.api:list-error (e)
                       (error "cut: ~a" (cut.api:list-error-text e))))))
       (cut.api:make-cut-plan
@@ -286,7 +287,6 @@ combinations or range lists."
        :utf8 utf8-p
        :delim delim
        :delim-bytes delim-bytes
-       :delim-simd-p (and delim-bytes (cut.api:cons-re-simd-safe-p) t)
        :out-delim out-delim
        :suppress (not (null only-delimited))
        :line-delim line-delim
@@ -297,9 +297,9 @@ combinations or range lists."
                        (equalp out-delim delim-bytes)
                        (and (= (length out-delim) 1)
                             (= (aref out-delim 0) delim))))
-       :scanner (and (null ws-mode)
-                     (null delim-bytes)
+       :scanner (and (null delim-bytes)
                      (or (not fields-p)
+                         ws-mode
                          (and (/= delim line-delim)
                               (or (not utf8-p) (< delim 128))))
                      (cut.api:simd-tier))))))

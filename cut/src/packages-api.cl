@@ -57,7 +57,6 @@
    #:single-char-bytes-p
    #:simd-tier
    #:reset-simd-tier-cache
-   #:cons-re-simd-safe-p
    #:cut-fd
    #:cut-fd-parallel
    #:cut-octets))

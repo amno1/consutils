@@ -94,6 +94,19 @@ advance START to the start of the remaining tail."
       (unless (outbuf-error out)
         (%cut-plain-lines plan out reader)))))
 
+(defun %cut-scanned-chars (plan out reader)
+  "Walk all full 64-byte blocks before any trailing incomplete UTF-8 lead in
+READER and advance START to the remaining tail."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  (let* ((sap (reader-sap reader))
+         (start (reader-start reader))
+         (safe-end (max start (%chars-holdback-end sap start (reader-fill reader)))))
+    (declare (type buffer-index start safe-end))
+    (setf (reader-start reader)
+          (walk-chars-chunk plan out (reader-walk reader) sap start safe-end))))
+
 (defun %cut-complete-lines (plan out reader)
   "Cut every complete line in READER and move START past them."
   (declare (type cut-plan plan)
@@ -102,6 +115,7 @@ advance START to the start of the remaining tail."
   (cond
     ((not (cut-plan-scanner plan)) (%cut-plain-lines plan out reader))
     ((cut-plan-fields-p plan)      (%cut-scanned-lines plan out reader))
+    ((cut-plan-chars-p plan)       (%cut-scanned-chars plan out reader))
     (t                             (%cut-scanned-bytes plan out reader))))
 
 (defun %make-room-plain (reader)
@@ -129,9 +143,23 @@ the buffer while skipping (DONE) or streaming (OPEN) long lines."
          (walk (reader-walk reader))
          (start (reader-start reader))
          (ws-p (not (null (cut-plan-whitespace plan))))
+         (chars-p (cut-plan-chars-p plan))
          (trimmed-p (eq (cut-plan-whitespace plan) :trimmed)))
     (declare (type fixnum fill start))
     (cond
+      (chars-p
+       (let* ((safe-end (max start (%chars-holdback-end sap start fill)))
+              (consumed (walk-chars-tail plan out walk sap start safe-end fill))
+              (kept (- fill consumed)))
+         (declare (type fixnum safe-end consumed kept))
+         (multiple-value-bind (new-sap size)
+             (%realloc-pages sap (reader-size reader) consumed kept)
+           (setf (walk-line-start walk) 0
+                 (walk-field-start walk) 0
+                 (reader-sap reader) new-sap
+                 (reader-size reader) size
+                 (reader-fill reader) kept
+                 (reader-start reader) 0))))
       (ws-p
        (let ((tail-end (max start (%ws-holdback-end plan sap start fill))))
          (declare (type fixnum tail-end))
@@ -141,20 +169,7 @@ the buffer while skipping (DONE) or streaming (OPEN) long lines."
            (declare (type fixnum keep-from kept))
            (multiple-value-bind (new-sap size)
                (%realloc-pages sap (reader-size reader) keep-from kept)
-             (cond
-               ((and trimmed-p (not (walk-delimited walk)) (= (walk-index walk) 1))
-                (decf (walk-pending-start walk) keep-from)
-                (when (not (walk-in-ws walk))
-                  (decf (walk-pending-end walk) keep-from))
-                (setf (walk-line-start walk) 0
-                      (walk-field-start walk) 0))
-               ((and (walk-delimited walk) (not (walk-done walk))
-                     (if trimmed-p (walk-in-ws walk) (not (walk-in-ws walk))))
-                (setf (walk-line-start walk) 0
-                      (walk-field-start walk) (max 0 (- (walk-field-start walk) keep-from))))
-               (t
-                (setf (walk-line-start walk) 0
-                      (walk-field-start walk) 0)))
+             (%shift-ws-walk-offsets walk trimmed-p keep-from)
              (setf (reader-sap reader) new-sap
                    (reader-size reader) size
                    (reader-fill reader) kept
@@ -229,9 +244,12 @@ input, or minus the errno if the read failed."
            (type outbuf out))
   (let* ((reader (make-reader fd))
          (ws-p (not (null (cut-plan-whitespace plan))))
+         (scanned-chars-p (and (cut-plan-scanner plan)
+                               (cut-plan-chars-p plan)))
          (scanned-fields-p (and (cut-plan-scanner plan)
-                                (cut-plan-fields-p plan))))
-    (when scanned-fields-p
+                                (cut-plan-fields-p plan)))
+         (scanned-walk-p (or scanned-fields-p scanned-chars-p)))
+    (when scanned-walk-p
       (%reset-walk (reader-walk reader) 0
                    (if (eq (cut-plan-whitespace plan) :trimmed) 0 1)))
     (unwind-protect
@@ -241,11 +259,14 @@ input, or minus the errno if the read failed."
            (cond
              ((< n 0) (return (- n)))
              ((= n 0)
-              (if scanned-fields-p
+              (if scanned-walk-p
                   (let ((walk (reader-walk reader))
                         (sap (reader-sap reader))
                         (fill (reader-fill reader)))
                     (cond
+                      (scanned-chars-p
+                       (walk-chars-tail plan out walk sap (reader-start reader) fill fill)
+                       (walk-chars-finish-eof plan out walk sap fill))
                       (ws-p
                        (walk-ws-tail plan out walk sap (reader-start reader) fill fill)
                        (walk-ws-finish-eof plan out walk sap fill))
@@ -259,7 +280,7 @@ input, or minus the errno if the read failed."
              (t (%cut-complete-lines plan out reader)
                 (when (and (null (outbuf-error out))
                            (= (reader-fill reader) (reader-size reader)))
-                  (if scanned-fields-p
+                  (if scanned-walk-p
                       (%make-room-scanned plan out reader)
                       (%make-room-plain reader))))))
       (%free (reader-sap reader)))))
@@ -326,38 +347,7 @@ a fresh (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (*)). Uses no temporary files or FDs."
                   (incf total n)))
               nil))
       (sb-sys:with-pinned-objects (octets)
-        (let ((sap (sb-sys:vector-sap octets))
-              (scanned-fields-p (and (cut-plan-scanner plan)
-                                     (cut-plan-fields-p plan))))
-          (cond
-            (scanned-fields-p
-             (let ((walk (make-walk)))
-               (cond
-                 ((cut-plan-whitespace plan)
-                  (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
-                  (let ((pos (walk-ws-chunk plan out walk sap 0 len)))
-                    (walk-ws-tail plan out walk sap pos len len)
-                    (walk-ws-finish-eof plan out walk sap len)))
-                 (t
-                  (let ((pos (walk-chunk plan out walk sap 0 len)))
-                    (walk-tail plan out walk sap pos len)
-                    (walk-finish-eof plan out walk sap len))))))
-            (t
-             (let ((start 0)
-                   (probe 0)
-                   (line-delim (cut-plan-line-delim plan)))
-               (declare (type fixnum start probe)
-                        (type (unsigned-byte 8) line-delim))
-               (when (cut-plan-scanner plan)
-                 (multiple-value-setq (start probe)
-                   (walk-bytes-chunk plan out sap 0 0 len)))
-               (loop for nl of-type fixnum = (find-byte sap probe len line-delim)
-                     while (>= nl 0)
-                     do (%put-line plan out sap start nl)
-                        (setf start (1+ nl)
-                              probe start))
-               (when (< start len)
-                 (%put-line plan out sap start len)))))))
+        (%cut-region plan out (make-walk) (sb-sys:vector-sap octets) len))
       (outbuf-flush out))
     (cond
       ((null chunks)
