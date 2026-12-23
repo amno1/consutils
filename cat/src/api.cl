@@ -48,11 +48,24 @@
        (sb-simd-internals:avx2-supported-p)
        t))
 
+(defvar *cached-implementations* :unset)
+
+(defun reset-implementation-cache ()
+  "Clear the cached list of usable SIMD/generic implementations."
+  (setf *cached-implementations* :unset))
+
+(pushnew 'reset-implementation-cache sb-ext:*init-hooks*)
+(pushnew 'reset-implementation-cache sb-ext:*save-hooks*)
+
 (defun available-implementations ()
   "Kernels this binary has and this CPU can run, the slowest first."
-  (append (list :generic)
-          #+cat-avx2 (when (avx2-usable-p) (list :avx2))
-          #+cat-avx512 (when (avx512-usable-p) (list :avx512))))
+  (let ((cached *cached-implementations*))
+    (if (eq cached :unset)
+        (setf *cached-implementations*
+              (append (list :generic)
+                      #+cat-avx2 (when (avx2-usable-p) (list :avx2))
+                      #+cat-avx512 (when (avx512-usable-p) (list :avx512))))
+        cached)))
 
 (defun resolve-implementation (requested)
   "Map the user's choice (NIL for the best, or a kernel name) to a
@@ -142,23 +155,25 @@ NEWLINES and LINE; return the bytes and the final NEWLINES."
            (unwind-protect
                 (progn
                   (setf (fmt-newlines fmt) newlines)
-                  (line-counter-set (fmt-counter fmt) line)
+                  (when (fmt-counter fmt)
+                    (line-counter-set (fmt-counter fmt) line))
                   (%format-in-blocks src bsize fmt in sink)
                   (values (%sink-result sink) (fmt-newlines fmt)))
              (free-buffer in)))
       (free-fmt fmt))))
 
 (defun format-octets (octets &key number nonblank squeeze ends vmode tabs
-                               (implementation :generic)
+                               (implementation nil)
                                block-size
                                (newlines 0)
                                (line 0))
   "Format OCTETS as cat would with the given options and return
    (values BYTE-VECTOR NEWLINES).  NONBLANK implies NUMBER.  Input is
-   delivered to the engine in BLOCK-SIZE chunks (all at once if NIL),
-   mimicking successive read(2) calls.  NEWLINES (-1 mid-line, 0 at start
-   after non-empty line, 1..2 consecutive blank lines) and LINE set the
-   initial stream state."
+   delivered to the engine in BLOCK-SIZE chunks (up to +COPY-BUFFER-SIZE+
+   if NIL), mimicking successive read(2) calls.  IMPLEMENTATION defaults to
+   NIL (best available kernel).  NEWLINES (-1 mid-line, 0 at start after
+   non-empty line, 1..2 consecutive blank lines) and LINE set the initial
+   stream state."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (check-type block-size (or null (integer 1 #.most-positive-fixnum)))
   (let* ((impl (resolve-implementation implementation))
@@ -167,7 +182,9 @@ NEWLINES and LINE; return the bytes and the final NEWLINES."
                   (coerce octets '(simple-array (unsigned-byte 8) (*)))))
          (n (length src))
          (max-bsize (max 1 n))
-         (bsize (the fixnum (if block-size (min block-size max-bsize) max-bsize)))
+         (bsize (the fixnum (if block-size
+                                (min block-size max-bsize)
+                                (min max-bsize +copy-buffer-size+))))
          (config (make-cat-config :number (or number nonblank)
                                   :number-nonblank nonblank
                                   :squeeze-blank squeeze

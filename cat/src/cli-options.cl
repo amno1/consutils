@@ -73,7 +73,7 @@ With no FILE, or when FILE is -, read standard input.
 Options that GNU cat does not have:
       --implementation=KIND   formatting kernel: auto, generic, avx2 or avx512
       --threads=N             worker threads for formatting a large regular
-                              file (default: up to 4; 1 disables them)
+                              file (default: up to 8; 1 disables them)
       --chunk-size=BYTES      bytes per worker task (default 1048576)
 
 Examples:
@@ -115,15 +115,17 @@ Richard M. Stallman"
     (#\u nil)
     (#\v (setf (cat-config-show-nonprinting config) t))
     (:implementation
-     (setf (cat-config-implementation config)
-           (cond ((string-equal value "auto") nil)
-                 ((string-equal value "generic") :generic)
-                 ((string-equal value "avx2") :avx2)
-                 ((string-equal value "avx512") :avx512)
-                 (t (usage-failure
-                     "invalid argument ~a for '--implementation'~%~
-                      Valid arguments are: auto, generic, avx2, avx512"
-                     (quote-arg value))))))
+     (let ((impl (cond ((string-equal value "auto") nil)
+                       ((string-equal value "generic") :generic)
+                       ((string-equal value "avx2") :avx2)
+                       ((string-equal value "avx512") :avx512)
+                       (t (usage-failure
+                           "invalid argument ~a for '--implementation'~%~
+                            Valid arguments are: auto, generic, avx2, avx512"
+                           (quote-arg value))))))
+       (when (and impl (not (member impl (available-implementations))))
+         (usage-failure "the ~(~a~) kernel is not available here" impl))
+       (setf (cat-config-implementation config) impl)))
     (:threads
      (setf (cat-config-threads config)
            (%parse-integer-option "threads" value 1 +max-threads+)))

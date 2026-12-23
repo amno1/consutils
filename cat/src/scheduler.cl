@@ -60,6 +60,8 @@
     (start 0 :type fixnum)                ; region of the file to format
     (end 0 :type fixnum)
     (chunk 0 :type fixnum)
+    (in-stride 0 :type fixnum)
+    (out-cap 0 :type fixnum)
     (nchunks 0 :type fixnum)
     (proto nil :type (or null fmt))       ; options and tables; workers clone it
     (entry-newlines 0 :type fixnum)       ; state at START
@@ -86,11 +88,11 @@
 
 (defmacro pjob-wait-until (job queue test)
   "Block on QUEUE until TEST (evaluated with the job's mutex held) is true or
-   the job has been aborted.  Returns true if TEST holds."
+   the job has been aborted.  Returns true iff TEST holds and JOB is not aborted."
   `(sb-thread:with-mutex ((pjob-mutex ,job))
      (loop
-       (cond (,test (return t))
-             ((pjob-aborted ,job) (return nil))
+       (cond ((pjob-aborted ,job) (return nil))
+             (,test (return t))
              (t (sb-thread:condition-wait ,queue (pjob-mutex ,job)))))))
 
 (defun %virtual-window (state)
@@ -339,23 +341,19 @@ Returns false when the job was aborted."
 
 (defun %format-and-write (job fmt in len lookahead k chunk-base)
   "Pass 2: format chunk K and write it when it is its turn.
-
-Buffers formatted segments locally before waiting for turn so workers format
-in parallel even when output exceeds FMT-OUT-CAP.  Returns false when the job
-was aborted."
+   Returns (VALUES OK HAVE-TURN)."
   (declare (type pjob job)
            (type fmt fmt)
            (type sb-sys:system-area-pointer in)
-           (type fixnum len lookahead k chunk-base))
-  ;; Chunks are processed through raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type fixnum len lookahead k chunk-base)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((spill (make-spill))
         (pos 0))
     (declare (dynamic-extent spill)
              (type fixnum pos))
     (loop while (< pos len)
           do (when (pjob-aborted job)
-               (return-from %format-and-write nil))
+               (return-from %format-and-write (values nil nil)))
              (setf pos (format-block fmt in pos len lookahead))
              (let ((out-len (fmt-out-len fmt)))
                (declare (type fixnum out-len))
@@ -365,25 +363,27 @@ was aborted."
                      (let ((status (%write-output job fmt spill k chunk-base)))
                        (cond
                          ((null status)
-                          (return-from %format-and-write nil))
+                          (return-from %format-and-write (values nil nil)))
                          ((eq status :reformat)
                           (setf pos 0))))))))
-    (or (null (spill-segments spill))
-        (%write-held-back job fmt in len lookahead k chunk-base spill))))
+    (when (or (spill-segments spill)
+              (and (not (spill-have-turn spill))
+                   (> k 0)
+                   (fmt-cr-event-p fmt)))
+      (unless (%write-held-back job fmt in len lookahead k chunk-base spill)
+        (return-from %format-and-write (values nil nil))))
+    (values t (spill-have-turn spill))))
 
-(defun %pass-turn (job fmt k len)
+(defun %pass-turn (job fmt k len &optional have-turn)
   "Let the chunk after K write; return false when the job was aborted."
   (declare (type pjob job)
            (type fmt fmt)
-           (type fixnum k len))
-  ;; Counters are boxed words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type fixnum k len)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-thread:with-mutex ((pjob-mutex job))
-    ;; Only the turn counter, not the buffer, orders output: a chunk that
-    ;; produced nothing still has to pass the turn on, but must wait for its
-    ;; own first.
-    (loop until (or (= (pjob-turn job) k) (pjob-aborted job))
-          do (sb-thread:condition-wait (pjob-turn-queue job) (pjob-mutex job)))
+    (unless have-turn
+      (loop until (or (= (pjob-turn job) k) (pjob-aborted job))
+            do (sb-thread:condition-wait (pjob-turn-queue job) (pjob-mutex job))))
     (unless (pjob-aborted job)
       (when (> len 0)
         (setf (pjob-last-newlines job) (fmt-newlines fmt)
@@ -408,7 +408,7 @@ was aborted."
            (if (and (fmt-number fmt)
                     (not (%claim-line-numbers job fmt in 0 k nil nil)))
                t
-               (not (%pass-turn job fmt k 0))))
+               (not (%pass-turn job fmt k 0 nil))))
           (t
            ;; State at the start of the chunk, from the bytes before it.
            (multiple-value-bind (b1 b2 b3) (%entry-newlines-before job in nback)
@@ -426,9 +426,9 @@ was aborted."
                         (fmt-pending-cr fmt)
                         (and (zerop k) (pjob-entry-cr job))
                         (fmt-out-len fmt) 0)
-                  (not (and (%format-and-write job fmt in len lookahead k
-                                               chunk-base)
-                            (%pass-turn job fmt k len))))))))))))
+                  (multiple-value-bind (ok have-turn)
+                      (%format-and-write job fmt in len lookahead k chunk-base)
+                    (not (and ok (%pass-turn job fmt k len have-turn)))))))))))))
 
 (defun %worker-out-cap (chunk)
   "Size a worker's output buffer to fit a full formatted chunk in the common
@@ -439,27 +439,31 @@ was aborted."
        (min (* 8 1024 1024)
             (+ (* 5 chunk) (* 2 +out-headroom+)))))
 
-(defun pjob-worker (job tid in)
+(defun pjob-worker (job tid buf-sap)
   (declare (type pjob job) (type fixnum tid)
-           (type sb-sys:system-area-pointer in)
-           (ignore tid))
-  ;; Chunks are processed through raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type sb-sys:system-area-pointer buf-sap)
+           (ignore tid)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((fmt nil)
         (done nil))
     (unwind-protect
          (handler-case
-             (progn
-               (setf fmt (fmt-clone (pjob-proto job)
-                                    (%worker-out-cap (pjob-chunk job))))
+             (let ((out-sap (sb-sys:sap+ buf-sap (pjob-in-stride job))))
+               (setf fmt (fmt-clone-borrowed (pjob-proto job)
+                                             out-sap
+                                             (pjob-out-cap job)))
                (loop
                  (let ((k (sb-ext:atomic-incf (pjob-next-chunk job))))
                    (when (or (>= k (pjob-nchunks job)) (pjob-aborted job))
                      (return))
-                   (when (pjob-process-chunk job fmt in k)
+                   (when (pjob-process-chunk job fmt buf-sap k)
                      (return))))
                (setf done t))
-           ((or error storage-condition) (e)
+           (storage-condition (e)
+             (declare (ignore e))
+             (pjob-fail job :read sb-posix:enomem)
+             (setf done t))
+           (error (e)
              (declare (ignore e))
              (pjob-fail job :read sb-posix:eio)
              (setf done t)))
@@ -470,28 +474,34 @@ was aborted."
 
 (defun format-file-parallel (fmt fd out-fd start end chunk threads)
   "Format bytes [START, END) of the regular file FD onto OUT-FD with up
-   to THREADS threads, continuing the state in FMT (which holds the
-   state at START and is updated to the state at END).  Returns NIL, or
+   to THREADS threads, continuing the state in FMT. Returns NIL, or
    :READ / :WRITE and an errno."
-  (declare (type fmt fmt) (type fixnum fd out-fd start end chunk threads))
-  ;; Chunks are processed through raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type fmt fmt) (type fixnum fd out-fd start end chunk threads)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (>= start end)
+    (return-from format-file-parallel nil))
+  (let ((err (fmt-flush fmt out-fd)))
+    (when err
+      (return-from format-file-parallel (values :write err))))
   (let* ((nchunks (ceiling (- end start) chunk))
          (nthreads (min threads nchunks))
          (nbases (if (fmt-number fmt)
                      (min (1+ nchunks) (max 16 (* 4 nthreads)))
                      0))
+         (in-stride (logandc2 (+ chunk +buffer-back-slack+ 63) 63))
+         (out-cap (%worker-out-cap chunk))
          (job (make-pjob :fd fd :out-fd out-fd :start start :end end
                          :chunk chunk :nchunks nchunks
+                         :in-stride in-stride :out-cap out-cap
                          :proto fmt
                          :entry-newlines (fmt-newlines fmt)
                          :entry-cr (fmt-pending-cr fmt)
                          :last-newlines (fmt-newlines fmt)
                          :last-cr (fmt-pending-cr fmt)
-                         :bases (make-array nbases :initial-element -1)))
-         (counter-value (line-counter-value (fmt-counter fmt))))
+                         :bases (make-array nbases :initial-element -1))))
     (when (fmt-number fmt)
-      (setf (svref (pjob-bases job) 0) counter-value))
+      (setf (svref (pjob-bases job) 0)
+            (line-counter-value (fmt-counter fmt))))
     (multiple-value-bind (actual worker-err)
         (conslib.pool:run-parallel
          nthreads
@@ -500,7 +510,7 @@ was aborted."
                     (type sb-sys:system-area-pointer buf-sap)
                     (ignore actual-n))
            (pjob-worker job tid buf-sap))
-         :buffer-size (+ chunk 16)
+         :buffer-size (+ in-stride out-cap +buffer-back-slack+)
          :pad-before 64
          :pad-after 64)
       (declare (ignore actual))

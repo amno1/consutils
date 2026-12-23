@@ -77,14 +77,22 @@
   (threads-explicit nil)
   (chunk 0 :type fixnum))
 
-(defun %open-input (name)
+(defun %flush-before-diag (output)
+  "Flush buffered formatted output so diagnostics on stderr stay ordered."
+  (declare (type output output)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (and (output-fmt output) (plusp (fmt-out-len (output-fmt output))))
+    (fmt-flush (output-fmt output) (output-fd output))))
+
+(defun %open-input (output name)
   "Return a descriptor for the input NAME, or NIL, diagnosed."
-  ;; Names are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type output output)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (string= name "-")
       0
       (handler-case (sb-posix:open name sb-posix:o-rdonly)
         (sb-posix:syscall-error (e)
+          (%flush-before-diag output)
           (%report name :read (sb-posix:syscall-errno e))
           nil))))
 
@@ -120,13 +128,15 @@
                          (output-threads-explicit output)
                          (output-chunk output))
            (when kind
+             (when (eq kind :read)
+               (%flush-before-diag output))
              (%report name kind errno)
              (if (eq kind :write) :write-failed :failed))))))))
 
 (defun %cat-input (output name)
   "Copy the input NAME; return NIL, :FAILED or :WRITE-FAILED."
   (declare (type output output))
-  (let ((in-fd (%open-input name))
+  (let ((in-fd (%open-input output name))
         (result :failed))
     (when in-fd
       (let ((closed t))
@@ -187,7 +197,7 @@ input afterwards, if FILES name it."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((not (cat-config-formatting-p config)) 1)
         ((cat-config-threads config))
-        (t (min 4 (ncpus)))))
+        (t (min 8 (ncpus)))))
 
 (defun %prepare-output (output)
   "Allocate what OUTPUT needs for its config."
@@ -280,7 +290,8 @@ Returns NIL or :READ/:WRITE and an errno."
                    ;; Everything, or whatever follows the parallel region
                    ;; (a file that grew), on the sequential path.
                    (format-stream fmt in-fd out-fd (%copy-buffer)
-                                  +copy-buffer-size+))))))))
+                                  +copy-buffer-size+
+                                  :flush-each (not (sb-posix:s-isreg in-mode))))))))))
 
 (defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
                        show-ends ends show-nonprinting vmode show-tabs tabs

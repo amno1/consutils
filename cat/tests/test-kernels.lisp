@@ -202,19 +202,23 @@
         (unwind-protect
              (progn
                (sb-posix:setenv "CAT_NO_SIMD" "" 1)
+               (cat.api:reset-implementation-cache)
                (check "CAT_NO_SIMD=\"\" does not disable SIMD"
                       (equal (let ((before (cat:available-implementations)))
                                (sb-posix:unsetenv "CAT_NO_SIMD")
+                               (cat.api:reset-implementation-cache)
                                (equal before (cat:available-implementations)))
                              t))
                (sb-posix:setenv "CAT_NO_SIMD" "1" 1)
+               (cat.api:reset-implementation-cache)
                (check "CAT_NO_SIMD=1 disables SIMD"
                       (equal (cat:available-implementations) '(:generic)))
                (check "format-octets rejects :avx512 when disabled"
                       (%expect-error (cat:format-octets #(1 2 3) :implementation :avx512))))
           (if orig
               (sb-posix:setenv "CAT_NO_SIMD" orig 1)
-              (sb-posix:unsetenv "CAT_NO_SIMD"))))
+              (sb-posix:unsetenv "CAT_NO_SIMD"))
+          (cat.api:reset-implementation-cache)))
 
       ;; 3. count-numbered never reads past IN + N (guard-page check).
       (let* ((page 4096)

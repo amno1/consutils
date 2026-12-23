@@ -38,23 +38,28 @@
       (setf (fmt-out-len fmt) 0)
       (full-write fd (fmt-out fmt) n))))
 
-(defun format-stream (fmt in out ibuf isize)
+(defun format-stream (fmt in out ibuf isize &key (flush-each t))
   "Read descriptor IN to the end, formatting onto descriptor OUT.
-   IBUF must have at least 63 readable bytes past ISIZE.  Returns NIL on
-   success, or :READ / :WRITE and an errno."
+   IBUF must have at least 63 readable bytes past ISIZE. When FLUSH-EACH is NIL,
+   formatted output stays buffered in FMT until full (or FINISH-FORMAT).
+   Returns NIL on success, or :READ / :WRITE and an errno."
   (declare (type fmt fmt)
            (type fixnum in out isize)
            (type sb-sys:system-area-pointer ibuf)
            (optimize (speed 3) (safety 1)))
+  (when (and flush-each (plusp (fmt-out-len fmt)))
+    (let ((e (fmt-flush fmt out)))
+      (when e (return-from format-stream (values :write e)))))
   (loop for n of-type fixnum = (%read in ibuf isize)
         do (cond
              ((> n 0)
               (loop with start of-type fixnum = 0
-                    with e = nil
                     while (< start n)
-                    do (setf start (format-block fmt ibuf start n -1)
-                             e (fmt-flush fmt out))
-                    when e do (return-from format-stream (values :write e))))
+                    do (setf start (format-block fmt ibuf start n -1))
+                       (when (or flush-each (< start n))
+                         (let ((e (fmt-flush fmt out)))
+                           (when e
+                             (return-from format-stream (values :write e)))))))
              ((= n 0) (return nil))
              (t (let ((e (errno)))
                   (unless (= e sb-posix:eintr)

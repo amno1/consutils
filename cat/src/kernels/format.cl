@@ -74,8 +74,10 @@
     (counter nil :type (or null line-counter))
     ;; table: 256 x u64 emit entries
     (etab (sb-sys:int-sap 0) :type sb-sys:system-area-pointer)
+    (etab-owned-p nil :type boolean)
     ;; output buffer
     (out (sb-sys:int-sap 0) :type sb-sys:system-area-pointer)
+    (out-owned-p nil :type boolean)
     (out-cap 0 :type fixnum)
     (out-len 0 :type fixnum)))
 
@@ -136,17 +138,18 @@
       (setf (sb-sys:sap-ref-64 etab (* 8 b)) (aref tables (+ start b))))))
 
 (defun %allocate-fmt (fmt)
-  "Give FMT its own counter, table and output buffer.  If one cannot be had,
-release what FMT holds."
-  (declare (type fmt fmt))
-  ;; Buffers are raw memory.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  "Give FMT its own counter (when numbering), table, and output buffer."
+  (declare (type fmt fmt)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((done nil))
     (unwind-protect
          (progn
-           (setf (fmt-counter fmt) (make-line-counter)
-                 (fmt-etab fmt) (make-buffer (* 8 256))
-                 (fmt-out fmt) (make-buffer (fmt-out-cap fmt)))
+           (when (fmt-number fmt)
+             (setf (fmt-counter fmt) (make-line-counter)))
+           (setf (fmt-etab fmt) (make-buffer (* 8 256))
+                 (fmt-etab-owned-p fmt) t
+                 (fmt-out fmt) (make-buffer (fmt-out-cap fmt))
+                 (fmt-out-owned-p fmt) t)
            (%fill-tables fmt)
            (setf done t)
            fmt)
@@ -169,10 +172,42 @@ release what FMT holds."
                   :out-cap out-cap)))
 
 (defun free-fmt (fmt)
-  (free-buffer (fmt-etab fmt))
-  (free-buffer (fmt-out fmt))
+  "Release owned foreign buffers and counter in FMT. Safe to call repeatedly."
+  (declare (type fmt fmt)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when (fmt-etab-owned-p fmt)
+    (free-buffer (fmt-etab fmt)))
+  (setf (fmt-etab fmt) (sb-sys:int-sap 0)
+        (fmt-etab-owned-p fmt) nil)
+  (when (fmt-out-owned-p fmt)
+    (free-buffer (fmt-out fmt)))
+  (setf (fmt-out fmt) (sb-sys:int-sap 0)
+        (fmt-out-owned-p fmt) nil
+        (fmt-out-cap fmt) 0
+        (fmt-out-len fmt) 0)
   (when (fmt-counter fmt)
-    (free-line-counter (fmt-counter fmt))))
+    (free-line-counter (fmt-counter fmt))
+    (setf (fmt-counter fmt) nil))
+  nil)
+
+(defun fmt-clone-borrowed (fmt out-sap out-cap)
+  "Clone FMT for a worker thread, borrowing its read-only ETAB and using the
+   pooled OUT-SAP / OUT-CAP as its output buffer. Allocates a line counter only
+   when FMT numbers lines."
+  (declare (type fmt fmt)
+           (type sb-sys:system-area-pointer out-sap)
+           (type fixnum out-cap)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (assert (> out-cap (* 2 +out-headroom+)))
+  (let ((new (copy-fmt-struct fmt)))
+    (setf (fmt-counter new) (when (fmt-number fmt) (make-line-counter))
+          (fmt-etab new) (fmt-etab fmt)
+          (fmt-etab-owned-p new) nil
+          (fmt-out new) out-sap
+          (fmt-out-owned-p new) nil
+          (fmt-out-cap new) out-cap
+          (fmt-out-len new) 0)
+    new))
 
 (defun fmt-clone (fmt &optional (out-cap (fmt-out-cap fmt)))
   "A new FMT with the same options and tables but its own state and
@@ -210,35 +245,33 @@ release what FMT holds."
 (defconstant +highs+ #x8080808080808080)
 (defconstant +lows7+ #x7F7F7F7F7F7F7F7F)
 
-(declaim (inline %swar-eq %swar-printable %swar-gather))
+(declaim (inline %swar-eq %swar-nonprintable %swar-gather))
 (defun %swar-eq (w byte)
-  "High bit of each byte of W that equals BYTE (exact, no carries
-   between bytes)."
+  "High bit of each byte of W that equals BYTE."
   (declare (type (unsigned-byte 64) w)
            (type (unsigned-byte 8) byte)
-           (optimize (speed 3) (safety 1)))
-  ;; The result is an unsigned word, boxed in the out-of-line copy.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((x (logxor w (* byte +ones+))))
-    (declare (type (unsigned-byte 64) x))
-    (logandc2 +highs+
-              (logior (ldb (byte 64 0) (+ (logand x +lows7+) +lows7+))
-                      x))))
+           (optimize (speed 3) (safety 0))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((x (logxor w (* byte +ones+)))
+         (sub (ldb (byte 64 0) (- (logior x +highs+) +ones+))))
+    (declare (type (unsigned-byte 64) x sub))
+    (logandc2 +highs+ (logior sub x))))
 
-(defun %swar-printable (w)
-  "High bit of each byte of W in 32..126."
-  (declare (type (unsigned-byte 64) w) (optimize (speed 3) (safety 1)))
-  ;; The result is an unsigned word, boxed in the out-of-line copy.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defun %swar-nonprintable (w)
+  "High bit of each byte of W outside 32..126 (< 32 or >= 127)."
+  (declare (type (unsigned-byte 64) w)
+           (optimize (speed 3) (safety 0))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((low (logand w +lows7+))
-         (ge32 (logand (ldb (byte 64 0) (+ low (* #x60 +ones+))) +highs+))
-         (is127 (logand (ldb (byte 64 0) (+ low +ones+)) +highs+)))
+         (ge32 (ldb (byte 64 0) (+ low (* #x60 +ones+))))
+         (is127 (ldb (byte 64 0) (+ low +ones+))))
     (declare (type (unsigned-byte 64) low ge32 is127))
-    (logandc2 (logandc2 ge32 is127) w)))
+    (logandc2 +highs+ (logandc2 ge32 (logior w is127)))))
 
 (defun %swar-gather (m)
   "Collect the high bit of each byte of M into the low 8 bits."
-  (declare (type (unsigned-byte 64) m) (optimize (speed 3) (safety 1)))
+  (declare (type (unsigned-byte 64) m)
+           (optimize (speed 3) (safety 0)))
   (ldb (byte 8 56)
        (ldb (byte 64 0)
             (* (ash m -7) #x0102040810204080))))
@@ -288,20 +321,61 @@ release what FMT holds."
      (declare (type (unsigned-byte 64) w))
      ,(%combine-classify-mask
        vmode-p tabs-p nl-p cr-p
-       '(logxor +highs+ (%swar-printable w))
+       '(%swar-nonprintable w)
        (lambda (b) `(%swar-eq w ,b))
        (lambda (a b) `(logandc2 ,a ,b))
        (lambda (a b) `(logior ,a ,b)))))
 
-(defmacro %classify-generic-any (vmode-p tabs-p nl-p cr-p)
-  "Non-zero iff any byte in IN[I..I+63] needs attention (no %SWAR-GATHER)."
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+(defmacro %swar-gather-4 (m0 m1 m2 m3 base-shift)
+  (declare (type (integer 0 32) base-shift))
+  `(logior ,(if (zerop base-shift)
+                `(%swar-gather ,m0)
+                `(ldb (byte 64 0) (ash (%swar-gather ,m0) ,base-shift)))
+           (ldb (byte 64 0) (ash (%swar-gather ,m1) ,(+ base-shift 8)))
+           (ldb (byte 64 0) (ash (%swar-gather ,m2) ,(+ base-shift 16)))
+           (ldb (byte 64 0) (ash (%swar-gather ,m3) ,(+ base-shift 24)))))
+
+(defmacro %format-chunk64-generic (vmode-p tabs-p nl-p cr-p)
+  "Single-pass 64B SWAR classifier in two 32B halves (<= 4 live masks, zero
+   reloads, zero multiplies on plain halves)."
   (if (not (or vmode-p tabs-p nl-p cr-p))
-      0
-      (%reduce-tree
-       'logior
-       (loop for k of-type fixnum from 0 below 64 by 8
-             collect `(%word-swar-mask ,k ,vmode-p ,tabs-p ,nl-p ,cr-p)))))
+      `(let ((vn 64))
+         (declare (type (integer 1 64) vn))
+         (%format-plain-chunk (%copy64-generic) ,nl-p ,cr-p)
+         (incf i 64))
+      `(let ((m0 (%word-swar-mask 0 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+             (m1 (%word-swar-mask 8 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+             (m2 (%word-swar-mask 16 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+             (m3 (%word-swar-mask 24 ,vmode-p ,tabs-p ,nl-p ,cr-p)))
+         (declare (type (unsigned-byte 64) m0 m1 m2 m3))
+         (if (zerop (logior m0 m1 m2 m3))
+             (let ((m4 (%word-swar-mask 32 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                   (m5 (%word-swar-mask 40 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                   (m6 (%word-swar-mask 48 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                   (m7 (%word-swar-mask 56 ,vmode-p ,tabs-p ,nl-p ,cr-p)))
+               (declare (type (unsigned-byte 64) m4 m5 m6 m7))
+               (if (zerop (logior m4 m5 m6 m7))
+                   (let ((vn 64))
+                     (declare (type (integer 1 64) vn))
+                     (%format-plain-chunk (%copy64-generic) ,nl-p ,cr-p))
+                   (let ((vn 64)
+                         (sp (%swar-gather-4 m4 m5 m6 m7 32)))
+                     (declare (type (integer 1 64) vn)
+                              (type (unsigned-byte 64) sp))
+                     (%format-marked-chunk %copy-run-generic ,nl-p ,cr-p))))
+             (let* ((lo (%swar-gather-4 m0 m1 m2 m3 0))
+                    (m4 (%word-swar-mask 32 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                    (m5 (%word-swar-mask 40 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                    (m6 (%word-swar-mask 48 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                    (m7 (%word-swar-mask 56 ,vmode-p ,tabs-p ,nl-p ,cr-p))
+                    (vn 64)
+                    (sp (if (zerop (logior m4 m5 m6 m7))
+                            lo
+                            (logior lo (%swar-gather-4 m4 m5 m6 m7 32)))))
+               (declare (type (unsigned-byte 64) lo m4 m5 m6 m7 sp)
+                        (type (integer 1 64) vn))
+               (%format-marked-chunk %copy-run-generic ,nl-p ,cr-p)))
+         (incf i 64))))
 
 (defmacro %classify-generic (vmode-p tabs-p nl-p cr-p)
   "64-bit attention mask for IN[I..I+63], tree-reduced."
@@ -353,9 +427,19 @@ release what FMT holds."
          (lambda (a b) `(logior ,a ,b)))))
 
   (defmacro %copy64-avx512 (run)
-    (declare (ignore run))
-    `(setf (avx512bw:u8.64-sap-ref out o)
-           (avx512bw:u8.64-sap-ref in (+ i q))))
+    `(let ((n ,run)
+           (si (the fixnum (+ i q))))
+       (declare (type (integer 1 63) n)
+                (type fixnum si))
+       (cond
+         ((<= n 8)
+          (setf (sb-sys:sap-ref-64 out o) (sb-sys:sap-ref-64 in si)))
+         #+cat-avx2
+         ((<= n 32)
+          (setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in si)))
+         (t
+          (setf (avx512bw:u8.64-sap-ref out o)
+                (avx512bw:u8.64-sap-ref in si))))))
 
   ;; A plain chunk is V as it stands, with no second load.
   (defmacro %store64-avx512 ()
@@ -364,32 +448,40 @@ release what FMT holds."
 #+cat-avx2
 (progn
   (defmacro %classify-avx2 (vmode-p tabs-p nl-p cr-p)
-    "Two 32-byte halves, V0 and V1, which the kernel has loaded; each yields a
-32-bit movemask."
-    `(macrolet ((half (v)
-                  `(let ((v ,v))
-                     (declare (type avx2:u8.32 v)
-                              (ignorable v))
-                     (macrolet ((bits (form)
-                                  `(ldb (byte 32 0)
-                                        (avx2:u8.32-movemask ,form))))
-                       ,(%combine-classify-mask
-                         ,vmode-p ,tabs-p ,nl-p ,cr-p
-                         '(let ((tt (avx2:u8.32- v c32)))
-                            (bits (avx2:u8.32= (avx2:u8.32-max tt c95) tt)))
-                         (lambda (b)
-                           `(bits (avx2:u8.32= v ,(ecase b (9 'c9) (10 'c10) (13 'c13)))))
-                         (lambda (a b) `(logandc2 ,a ,b))
-                         (lambda (a b) `(logior ,a ,b)))))))
-       (logior (the (unsigned-byte 32) (half v0))
-               (the (unsigned-byte 64)
-                    (ash (the (unsigned-byte 32) (half v1)) 32)))))
+    "Combine byte-class masks in YMM registers with one movemask per 32B half."
+    (if (not (or vmode-p tabs-p nl-p cr-p))
+        0
+        `(macrolet ((half (v)
+                      `(let ((v ,v))
+                         (declare (type avx2:u8.32 v)
+                                  (ignorable v))
+                         (ldb (byte 32 0)
+                              (avx2:u8.32-movemask
+                               ,(%combine-classify-mask
+                                 ,vmode-p ,tabs-p ,nl-p ,cr-p
+                                 '(avx2:u8.32>= (avx2:u8.32- v c32) c95)
+                                 (lambda (b)
+                                   `(avx2:u8.32= v ,(ecase b (9 'c9) (10 'c10) (13 'c13))))
+                                 (lambda (a b) `(avx2:u8.32-andc1 ,b ,a))
+                                 (lambda (a b) `(avx2:u8.32-or ,a ,b))))))))
+           (logior (the (unsigned-byte 32) (half v0))
+                   (the (unsigned-byte 64)
+                        (ash (the (unsigned-byte 32) (half v1)) 32))))))
 
   (defmacro %copy64-avx2 (run)
-    (declare (ignore run))
-    `(setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in (+ i q))
-           (avx2:u8.32-sap-ref out (+ o 32))
-           (avx2:u8.32-sap-ref in (+ i q 32))))
+    `(let ((n ,run)
+           (si (the fixnum (+ i q))))
+       (declare (type (integer 1 63) n)
+                (type fixnum si))
+       (cond
+         ((<= n 8)
+          (setf (sb-sys:sap-ref-64 out o) (sb-sys:sap-ref-64 in si)))
+         ((<= n 32)
+          (setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in si)))
+         (t
+          (setf (avx2:u8.32-sap-ref out o) (avx2:u8.32-sap-ref in si)
+                (avx2:u8.32-sap-ref out (the fixnum (+ o 32)))
+                (avx2:u8.32-sap-ref in (the fixnum (+ si 32))))))))
 
   (defmacro %store64-avx2 ()
     `(setf (avx2:u8.32-sap-ref out o) v0
@@ -493,7 +585,7 @@ release what FMT holds."
   `(let ((q 0))
      (declare (type fixnum q))
      (loop
-       (let ((p (sb-kernel:count-trailing-zeros sp)))
+       (let ((p (ftzcnt sp)))
          (declare (type (integer 0 63) p))
          (setf sp (logand sp (1- sp)))
          (when (> p q)
@@ -532,7 +624,8 @@ release what FMT holds."
           (limit (- (fmt-out-cap fmt) +out-headroom+))
           (etab (fmt-etab fmt))
           ,@(when nl-p
-              `((cbuf (line-counter-sap (fmt-counter fmt)))
+              `((cbuf (let ((lc (fmt-counter fmt)))
+                        (if lc (line-counter-sap lc) (sb-sys:int-sap 0))))
                 (flags (logior (if (fmt-number fmt) +flag-number+ 0)
                                (if (and (fmt-number fmt)
                                         (not (fmt-nonblank fmt)))
@@ -570,7 +663,7 @@ release what FMT holds."
             :cat.api)))
 
 (defmacro %define-format-variant
-    (fn-name classify copy-run vector-constants block plain plain-any
+    (fn-name classify copy-run vector-constants block plain chunk64
      vmode-k tabs-k nl-k cr-k)
   `(defun ,fn-name (fmt in start end lookahead)
      (declare (type fmt fmt)
@@ -582,30 +675,20 @@ release what FMT holds."
                   (when sym `((,sym))))
               (sb-ext:muffle-conditions sb-ext:compiler-note))
      (%with-format-state (,vector-constants ,nl-k ,cr-k)
-       (loop while (and (<= (+ i 64) end) (<= o limit))
-             do ,(if (and plain-any (not nl-k) (or vmode-k tabs-k cr-k))
-                     `(if (zerop (,plain-any ,vmode-k ,tabs-k ,nl-k ,cr-k))
-                          (let ((vn 64))
-                            (declare (type (integer 1 64) vn))
-                            (%format-plain-chunk ,plain ,nl-k ,cr-k)
-                            (incf i 64))
-                          (let* (,@block
-                                 (vn 64)
-                                 (sp (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k)))
-                            (declare (type (integer 1 64) vn)
-                                     (type (unsigned-byte 64) sp))
-                            (%format-marked-chunk ,copy-run ,nl-k ,cr-k)
-                            (incf i 64)))
-                     `(%format-chunk ,block
-                                     (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k)
-                                     64 ,copy-run ,plain ,nl-k ,cr-k)))
-       (when (and (<= o limit) (< i end))
-         (let ((rest (- end i)))
-           (declare (type (integer 1 63) rest))
-           (%format-chunk ,block
-                          (logand (ldb (byte 64 0) (1- (ash 1 rest)))
-                                  (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k))
-                          rest ,copy-run ,plain ,nl-k ,cr-k)))
+       (locally (declare (optimize (speed 3) (safety 0)))
+         (loop while (and (<= (+ i 64) end) (<= o limit))
+               do ,(if chunk64
+                       `(,chunk64 ,vmode-k ,tabs-k ,nl-k ,cr-k)
+                       `(%format-chunk ,block
+                                       (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k)
+                                       64 ,copy-run ,plain ,nl-k ,cr-k)))
+         (when (and (<= o limit) (< i end))
+           (let ((rest (- end i)))
+             (declare (type (integer 1 63) rest))
+             (%format-chunk ,block
+                            (logand (ldb (byte 64 0) (1- (ash 1 rest)))
+                                    (,classify ,vmode-k ,tabs-k ,nl-k ,cr-k))
+                            rest ,copy-run ,plain ,nl-k ,cr-k))))
        ,@(when nl-k
            `((setf (fmt-newlines fmt) nls)))
        ,@(when cr-k
@@ -614,7 +697,7 @@ release what FMT holds."
        i)))
 
 (defmacro define-format-kernel
-    (name classify copy-run &key vector-constants block plain plain-any)
+    (name classify copy-run &key vector-constants block plain chunk64)
   "Define NAME, (fmt in start end lookahead) => position reached.
 
    Formats the bytes IN[START, END) onto the output buffer of FMT,
@@ -636,47 +719,36 @@ release what FMT holds."
                   (nil nil t t)
                   (nil nil t nil)
                   (nil nil nil nil))))
-    `(progn
-       ,@(loop for (vk tk nk ck) in combos
-               for vname = (%variant-name name vk tk nk ck)
-               collect `(%define-format-variant
-                         ,vname ,classify ,copy-run ,vector-constants ,block
-                         ,plain ,plain-any ,vk ,tk ,nk ,ck))
-       (defun ,name (fmt in start end lookahead)
-         (declare (type fmt fmt)
-                  (type sb-sys:system-area-pointer in)
-                  (type fixnum start end lookahead)
-                  (optimize (speed 3) (safety 1))
-                  (sb-ext:muffle-conditions sb-ext:compiler-note))
-         (let ((vmode (fmt-vmode fmt))
-               (tabs (fmt-tabs fmt))
-               (nl (fmt-need-newlines-p fmt))
-               (cr-event (fmt-cr-event-p fmt)))
-           (if vmode
-               (if tabs
-                   (if nl
-                       (,(%variant-name name t t t nil) fmt in start end lookahead)
-                       (,(%variant-name name t t nil nil) fmt in start end lookahead))
-                   (if nl
-                       (,(%variant-name name t nil t nil) fmt in start end lookahead)
-                       (,(%variant-name name t nil nil nil) fmt in start end lookahead)))
-               (if tabs
-                   (if nl
-                       (if cr-event
-                           (,(%variant-name name nil t t t) fmt in start end lookahead)
-                           (,(%variant-name name nil t t nil) fmt in start end lookahead))
-                       (,(%variant-name name nil t nil nil) fmt in start end lookahead))
-                   (if nl
-                       (if cr-event
-                           (,(%variant-name name nil nil t t) fmt in start end lookahead)
-                           (,(%variant-name name nil nil t nil) fmt in start end lookahead))
-                       (,(%variant-name name nil nil nil nil) fmt in start end lookahead)))))))))
+    (flet ((combo-key (vk tk nk ck)
+             (logior (if vk 8 0) (if tk 4 0) (if nk 2 0) (if ck 1 0))))
+      `(progn
+         ,@(loop for (vk tk nk ck) in combos
+                 for vname = (%variant-name name vk tk nk ck)
+                 collect `(%define-format-variant
+                           ,vname ,classify ,copy-run ,vector-constants ,block
+                           ,plain ,chunk64 ,vk ,tk ,nk ,ck))
+         (defun ,name (fmt in start end lookahead)
+           (declare (type fmt fmt)
+                    (type sb-sys:system-area-pointer in)
+                    (type fixnum start end lookahead)
+                    (optimize (speed 3) (safety 1))
+                    (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (let ((key (logior (if (fmt-vmode fmt) 8 0)
+                              (if (fmt-tabs fmt) 4 0)
+                              (if (fmt-need-newlines-p fmt) 2 0)
+                              (if (fmt-cr-event-p fmt) 1 0))))
+             (declare (type (unsigned-byte 4) key))
+             (ecase key
+               ,@(loop for (vk tk nk ck) in combos
+                       collect `(,(combo-key vk tk nk ck)
+                                 (,(%variant-name name vk tk nk ck)
+                                  fmt in start end lookahead))))))))))
 
 (define-format-kernel format-block-generic
   %classify-generic
   %copy-run-generic
   :plain (%copy64-generic)
-  :plain-any %classify-generic-any)
+  :chunk64 %format-chunk64-generic)
 
 #+cat-avx2
 (define-format-kernel format-block-avx2
@@ -730,28 +802,57 @@ release what FMT holds."
 ;;;       -b, which does not number empty lines), and
 ;;;   (b) for a non-newline byte that follows a newline.
 
-;; One chunk of VN bytes, of which VALID has the bits.  The variables are
-;; those of the kernel.
-(defmacro %count-chunk (newline-bits vn valid)
-  `(let* ((m (logand ,valid ,newline-bits))
-          ;; bit k of P1 / P2: was byte k-1 / k-2 a newline?
+(defun %count-nl-swar (in n)
+  "Count newline bytes (10) in IN[0..N) with a 255-word SWAR byte-sum
+   accumulator (zero multiplies, zero popcounts in the inner loop)."
+  (declare (type sb-sys:system-area-pointer in)
+           (type fixnum n)
+           (optimize (speed 3) (safety 0))
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((total 0)
+        (i 0)
+        (limit8 (logand n -8)))
+    (declare (type fixnum total i limit8))
+    (loop while (< i limit8)
+          do (let ((batch-end (min limit8 (the fixnum (+ i (* 255 8)))))
+                   (acc 0))
+               (declare (type fixnum batch-end)
+                        (type (unsigned-byte 64) acc))
+               (loop while (< i batch-end)
+                     do (setf acc (ldb (byte 64 0)
+                                       (+ acc (ash (%swar-eq (sb-sys:sap-ref-64 in i) 10)
+                                                   -7)))
+                              i (the fixnum (+ i 8))))
+               (let* ((s1 (ldb (byte 64 0)
+                               (+ (logand acc #x00ff00ff00ff00ff)
+                                  (logand (ash acc -8) #x00ff00ff00ff00ff))))
+                      (s2 (ldb (byte 64 0) (+ s1 (ash s1 -16)))))
+                 (declare (type (unsigned-byte 64) s1 s2))
+                 (incf total (ldb (byte 16 0) (+ s2 (ash s2 -32)))))))
+    (loop while (< i n)
+          do (when (= (sb-sys:sap-ref-8 in i) 10)
+               (incf total))
+             (incf i))
+    total))
+
+;; One full 64-byte chunk.  The variables are those of the kernel.
+(defmacro %count-chunk64 (newline-bits mode)
+  `(let* ((m ,newline-bits)
           (p1 (logior (ldb (byte 64 0) (ash m 1)) prev1))
-          (p2 (logior (ldb (byte 64 0) (ash m 2)) prev2 (ash prev1 1))))
-     (declare (type (unsigned-byte 64) m p1 p2))
+          ,@(when (eq mode :squeeze)
+              `((p2 (logior (ldb (byte 64 0) (ash m 2)) prev2 (ash prev1 1))))))
+     (declare (type (unsigned-byte 64) m p1 ,@(when (eq mode :squeeze) '(p2))))
      (incf count
            (the fixnum
-                (+ (if nonblank
-                       0
-                       (fpopcount (logandc2 (logand m p1)
-                                             (if squeeze p2 0))))
-                   (fpopcount (logandc2 (logand p1 ,valid) m)))))
-     (setf prev2 (if (>= ,vn 2)
-                     (ldb (byte 1 0) (ash m (- 2 ,vn)))
-                     prev1)
-           prev1 (ldb (byte 1 0) (ash m (- 1 ,vn))))
-     (incf i ,vn)))
+                ,(ecase mode
+                   (:nonblank `(fpopcount (logandc2 p1 m)))
+                   (:squeeze  `(fpopcount (logandc2 p1 (logand m p2)))))))
+     ,@(when (eq mode :squeeze)
+         `((setf prev2 (ldb (byte 1 62) m))))
+     (setf prev1 (ldb (byte 1 63) m))
+     (incf i 64)))
 
-(defmacro define-count-kernel (name newline-bits &optional vector-constants)
+(defmacro define-count-kernel (name nl-mask-at &key vector-constants plain-nl-form)
   `(defun ,name (in n prev1 prev2 squeeze nonblank)
      (declare (type sb-sys:system-area-pointer in)
               (type fixnum n)
@@ -759,51 +860,98 @@ release what FMT holds."
               (type boolean squeeze nonblank)
               (optimize (speed 3) (safety 1))
               (sb-ext:muffle-conditions sb-ext:compiler-note))
-     (let ((count 0)
-           (i 0)
-           ,@vector-constants)
-       (declare (type fixnum count i)
-                (ignorable ,@(mapcar #'car vector-constants)))
-       ;; Whole chunks first, where the sizes are constants.
-       (loop while (<= (+ i 64) n)
-             do (%count-chunk ,newline-bits 64 #xFFFFFFFFFFFFFFFF))
-       ;; Tail (< 64 bytes): scalar loop so we never read past IN + N.
-       (loop while (< i n)
-             do (let ((nl (if (= (sb-sys:sap-ref-8 in i) 10) 1 0)))
-                  (declare (type (integer 0 1) nl))
-                  (if (= nl 1)
-                      (when (and (= prev1 1)
-                                 (not nonblank)
-                                 (not (and squeeze (= prev2 1))))
-                        (incf count))
-                      (when (= prev1 1)
-                        (incf count)))
-                  (setf prev2 prev1
-                        prev1 nl))
-                (incf i))
-       count)))
+     (when (zerop n)
+       (return-from ,name 0))
+     (locally (declare (optimize (speed 3) (safety 0)))
+       (let ((count 0)
+             (i 0)
+             ,@vector-constants)
+         (declare (type fixnum count i)
+                  (ignorable ,@(mapcar #'car vector-constants)))
+         (cond
+           ;; Plain -n: sum(p1[0..n-1]) = prev1 + total_nl(0..n-1) - last_byte_is_nl.
+           ((and (not nonblank) (not squeeze))
+            (let ((nl-total
+                    ,(or plain-nl-form
+                         `(let ((acc 0))
+                            (declare (type fixnum acc))
+                            (loop while (<= (+ i 256) n)
+                                  do (incf acc
+                                           (the fixnum
+                                                (+ (fpopcount (,nl-mask-at i))
+                                                   (fpopcount (,nl-mask-at (+ i 64)))
+                                                   (fpopcount (,nl-mask-at (+ i 128)))
+                                                   (fpopcount (,nl-mask-at (+ i 192))))))
+                                     (incf i 256))
+                            (loop while (<= (+ i 64) n)
+                                  do (incf acc (fpopcount (,nl-mask-at i)))
+                                     (incf i 64))
+                            (loop while (< i n)
+                                  do (when (= (sb-sys:sap-ref-8 in i) 10)
+                                       (incf acc))
+                                     (incf i))
+                            acc))))
+              (declare (type fixnum nl-total))
+              (the fixnum
+                   (+ prev1 nl-total
+                      (if (= (sb-sys:sap-ref-8 in (the fixnum (1- n))) 10) -1 0)))))
+           (t
+            (if nonblank
+                (loop while (<= (+ i 64) n)
+                      do (%count-chunk64 (,nl-mask-at i) :nonblank))
+                (loop while (<= (+ i 64) n)
+                      do (%count-chunk64 (,nl-mask-at i) :squeeze)))
+            (loop while (< i n)
+                  do (let ((nl (if (= (sb-sys:sap-ref-8 in i) 10) 1 0)))
+                       (declare (type (integer 0 1) nl))
+                       (if (= nl 1)
+                           (when (and (= prev1 1)
+                                      (not nonblank)
+                                      (not (and squeeze (= prev2 1))))
+                             (incf count))
+                           (when (= prev1 1)
+                             (incf count)))
+                       (setf prev2 prev1
+                             prev1 nl))
+                     (incf i))
+            count))))))
+
+(defmacro %nl-mask-generic-at (pos)
+  `(let ((i ,pos))
+     (declare (type fixnum i))
+     (%classify-generic nil nil t nil)))
 
 (define-count-kernel count-numbered-generic
-  (%classify-generic nil nil t nil))
+  %nl-mask-generic-at
+  :plain-nl-form (%count-nl-swar in n))
 
 #+cat-avx2
-(define-count-kernel count-numbered-avx2
-  (let ((lo (ldb (byte 32 0)
-                 (avx2:u8.32-movemask
-                  (avx2:u8.32= (avx2:u8.32-sap-ref in i) c10))))
-        (hi (ldb (byte 32 0)
-                 (avx2:u8.32-movemask
-                  (avx2:u8.32= (avx2:u8.32-sap-ref in (+ i 32)) c10)))))
-    (declare (type (unsigned-byte 32) lo hi))
-    (logior lo (the (unsigned-byte 64) (ash hi 32))))
-  ((c10 (avx2:u8.32 10))))
+(progn
+  (defmacro %nl-mask-avx2-at (pos)
+    (let ((p (gensym "P")))
+      `(let* ((,p ,pos)
+              (lo (ldb (byte 32 0)
+                       (avx2:u8.32-movemask
+                        (avx2:u8.32= (avx2:u8.32-sap-ref in ,p) c10))))
+              (hi (ldb (byte 32 0)
+                       (avx2:u8.32-movemask
+                        (avx2:u8.32= (avx2:u8.32-sap-ref in (+ ,p 32)) c10)))))
+         (declare (type fixnum ,p)
+                  (type (unsigned-byte 32) lo hi))
+         (logior lo (the (unsigned-byte 64) (ash hi 32))))))
+  (define-count-kernel count-numbered-avx2
+    %nl-mask-avx2-at
+    :vector-constants ((c10 (avx2:u8.32 10)))))
 
 #+cat-avx512
-(define-count-kernel count-numbered-avx512
-  (the (unsigned-byte 64)
-       (avx512bw:m8.64-value
-        (avx512bw:u8.64-mask= (avx512bw:u8.64-sap-ref in i) c10)))
-  ((c10 (avx512bw:u8.64 10))))
+(progn
+  (defmacro %nl-mask-avx512-at (pos)
+    `(the (unsigned-byte 64)
+          (avx512bw:m8.64-value
+           (avx512bw:u8.64-mask= (avx512bw:u8.64-sap-ref in ,pos) c10))))
+  (define-count-kernel count-numbered-avx512
+    %nl-mask-avx512-at
+    :vector-constants ((c10 (avx512bw:u8.64 10)))))
 
 (declaim (ftype (function (t) (values keyword &optional)) resolve-implementation))
 
@@ -822,11 +970,12 @@ release what FMT holds."
     (:generic (count-numbered-generic in n prev1 prev2 squeeze nonblank))))
 
 (defun count-numbered
-    (in n prev1 prev2 &key squeeze nonblank (implementation :generic))
+    (in n prev1 prev2 &key squeeze nonblank (implementation nil))
   "How many line numbers the N bytes at IN consume when numbering with
    -n (or -b if NONBLANK), given that the byte before them was a newline
-   if PREV1 is 1 and the one before that if PREV2 is 1.  Only bytes in
-   [IN, IN + N) are read."
+   if PREV1 is 1 and the one before that if PREV2 is 1.  IMPLEMENTATION
+   defaults to NIL (best available kernel).  Only bytes in [IN, IN + N)
+   are read."
   (check-type n (integer 0 #.most-positive-fixnum))
   (%count-numbered (resolve-implementation implementation)
                    in n prev1 prev2 (and squeeze t) (and nonblank t)))

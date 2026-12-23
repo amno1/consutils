@@ -205,20 +205,36 @@
    to 7 bytes past the printed form."
   (declare (type sb-sys:system-area-pointer sap out)
            (type fixnum o)
-           (optimize (speed 3) (safety 1)))
-  ;; The word holds bytes 24 to 31: digits, the last one at 30, and the tab.
+           (optimize (speed 3) (safety 0)))
+  ;; Bytes 24..31 hold the last 7 digits (byte 30 = ones) and the trailing TAB.
   (let ((first (sb-sys:sap-ref-8 sap +counter-first-slot+))
         (word (sb-sys:sap-ref-64 sap 24)))
     (declare (type (unsigned-byte 8) first)
              (type (unsigned-byte 64) word))
     (cond
-      ((and (>= first 24) (< (ldb (byte 8 48) word) 57))
-       (let ((next (ldb (byte 64 0) (+ word (ash 1 48))))
-             (start (min first +counter-min-width-index+)))
-         (declare (type (integer 24 25) start))
-         (setf (sb-sys:sap-ref-64 sap 24) next
-               (sb-sys:sap-ref-64 out o) (ash next (* -8 (- start 24))))
-         (the fixnum (+ o (- (1+ +counter-tab+) start)))))
+      ((< (ldb (byte 8 48) word) 57)
+       (let ((next (ldb (byte 64 0) (+ word (ash 1 48)))))
+         (declare (type (unsigned-byte 64) next))
+         (cond
+           ((>= first 25)
+            (setf (sb-sys:sap-ref-64 sap 24) next
+                  (sb-sys:sap-ref-64 out o) (ash next -8))
+            (the fixnum (+ o 7)))
+           ((= first 24)
+            (setf (sb-sys:sap-ref-64 sap 24) next
+                  (sb-sys:sap-ref-64 out o) next)
+            (the fixnum (+ o 8)))
+           (t
+            ;; Copy untouched prefix [first..24) before storing NEXT to sap[24]
+            ;; to avoid a store-to-load forwarding stall on overlapping loads.
+            (let ((prefix (the fixnum (- 24 first))))
+              (declare (type fixnum prefix))
+              (loop for k of-type fixnum from 0 below prefix by 8
+                    do (setf (sb-sys:sap-ref-64 out (the fixnum (+ o k)))
+                             (sb-sys:sap-ref-64 sap (the fixnum (+ first k)))))
+              (setf (sb-sys:sap-ref-64 out (the fixnum (+ o prefix))) next
+                    (sb-sys:sap-ref-64 sap 24) next)
+              (the fixnum (+ o prefix 8)))))))
       (t
        (counter-next sap)
        (%counter-copy sap out o)))))

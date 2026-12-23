@@ -29,6 +29,7 @@
    #:file-status-size
    #:*invocation-name*
    #:fpopcount
+   #:ftzcnt
    #:%pread
    #:%copy-file-range
    #:%posix-fadvise
@@ -41,13 +42,11 @@
    #:ncpus)
   (:import-from #:conslib.io
    #:+posix-fadv-sequential+
-   #:%write
    #:%splice
    #:%aligned-alloc
    #:%free
    #:full-pread
    #:full-write
-   #:set-pipe-size
    #:grow-pipe
    #:null-sap)
   (:local-nicknames #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
@@ -81,6 +80,7 @@
 
    ;; Formatting engine & implementations
    #:available-implementations
+   #:reset-implementation-cache
    #:resolve-implementation
    #:format-octets
    #:count-numbered
