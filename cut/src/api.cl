@@ -132,78 +132,104 @@ READER and advance START to the remaining tail."
             (reader-start reader) 0
             (reader-probe reader) kept))))
 
+(declaim (inline %move-reader-tail %make-room-chars %make-room-ws
+                 %make-room-bytes))
+
+(defun %move-reader-tail (reader from new-start)
+  "Move what READER holds from offset FROM on to the front of its buffer, which
+grows if that leaves no room. NEW-START is where cutting goes on."
+  (declare (type reader reader)
+           (type fixnum from new-start))
+  (let ((kept (- (reader-fill reader) from)))
+    (declare (type fixnum kept))
+    (multiple-value-bind (sap size)
+        (%realloc-pages (reader-sap reader) (reader-size reader) from kept)
+      (setf (reader-sap reader) sap
+            (reader-size reader) size
+            (reader-fill reader) kept
+            (reader-start reader) new-start))))
+
+(defun %make-room-chars (plan out reader)
+  "Make room in READER in UTF-8 -c mode."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  ;; The pointer is boxed when it is passed to a function that is not inline.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((sap (reader-sap reader))
+         (fill (reader-fill reader))
+         (walk (reader-walk reader))
+         (start (reader-start reader))
+         (safe-end (max start (%chars-holdback-end sap start fill)))
+         (consumed (walk-chars-tail plan out walk sap start safe-end fill)))
+    (declare (type fixnum fill start safe-end consumed))
+    (setf (walk-line-start walk) 0
+          (walk-field-start walk) 0)
+    (%move-reader-tail reader consumed 0)))
+
+(defun %make-room-ws (plan out reader)
+  "Make room in READER in whitespace mode."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  ;; The pointer is boxed when it is passed to a function that is not inline.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((sap (reader-sap reader))
+         (fill (reader-fill reader))
+         (walk (reader-walk reader))
+         (start (reader-start reader))
+         (tail-end (max start (%ws-holdback-end plan sap start fill))))
+    (declare (type fixnum fill start tail-end))
+    (walk-ws-tail plan out walk sap start tail-end fill)
+    (let ((keep-from (min tail-end (%walk-ws-keep-from plan walk tail-end))))
+      (declare (type fixnum keep-from))
+      (%shift-ws-walk-offsets walk (eq (cut-plan-whitespace plan) :trimmed)
+                              keep-from)
+      (%move-reader-tail reader keep-from (- tail-end keep-from)))))
+
+(defun %make-room-bytes (plan out reader)
+  "Make room in READER when cutting bytes or delimited fields."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type reader reader))
+  (let ((sap (reader-sap reader))
+        (fill (reader-fill reader))
+        (walk (reader-walk reader)))
+    (declare (type fixnum fill))
+    (walk-tail plan out walk sap (reader-start reader) fill)
+    (setf (reader-start reader) fill)
+    (cond
+      ((walk-open walk)
+       (%flush-open-prefix plan out walk sap fill)
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0
+             (walk-pending-start walk) 0
+             (walk-pending-end walk) 0
+             (reader-fill reader) 0
+             (reader-start reader) 0))
+      ((walk-done walk)
+       (walk-flush-pending plan out walk sap)
+       (setf (walk-line-start walk) 0
+             (walk-field-start walk) 0
+             (reader-fill reader) 0
+             (reader-start reader) 0))
+      (t
+       (let ((keep-from (%walk-keep-from plan out walk sap fill)))
+         (declare (type fixnum keep-from))
+         (setf (walk-line-start walk) 0
+               (walk-field-start walk) 0)
+         (%move-reader-tail reader keep-from (- fill keep-from)))))))
+
 (defun %make-room-scanned (plan out reader)
   "Flush the tail in READER and make room for the next read without growing
 the buffer while skipping (DONE) or streaming (OPEN) long lines."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  (let* ((sap (reader-sap reader))
-         (fill (reader-fill reader))
-         (walk (reader-walk reader))
-         (start (reader-start reader))
-         (ws-p (not (null (cut-plan-whitespace plan))))
-         (chars-p (cut-plan-chars-p plan))
-         (trimmed-p (eq (cut-plan-whitespace plan) :trimmed)))
-    (declare (type fixnum fill start))
-    (cond
-      (chars-p
-       (let* ((safe-end (max start (%chars-holdback-end sap start fill)))
-              (consumed (walk-chars-tail plan out walk sap start safe-end fill))
-              (kept (- fill consumed)))
-         (declare (type fixnum safe-end consumed kept))
-         (multiple-value-bind (new-sap size)
-             (%realloc-pages sap (reader-size reader) consumed kept)
-           (setf (walk-line-start walk) 0
-                 (walk-field-start walk) 0
-                 (reader-sap reader) new-sap
-                 (reader-size reader) size
-                 (reader-fill reader) kept
-                 (reader-start reader) 0))))
-      (ws-p
-       (let ((tail-end (max start (%ws-holdback-end plan sap start fill))))
-         (declare (type fixnum tail-end))
-         (walk-ws-tail plan out walk sap start tail-end fill)
-         (let* ((keep-from (min tail-end (%walk-ws-keep-from plan walk tail-end)))
-                (kept (- fill keep-from)))
-           (declare (type fixnum keep-from kept))
-           (multiple-value-bind (new-sap size)
-               (%realloc-pages sap (reader-size reader) keep-from kept)
-             (%shift-ws-walk-offsets walk trimmed-p keep-from)
-             (setf (reader-sap reader) new-sap
-                   (reader-size reader) size
-                   (reader-fill reader) kept
-                   (reader-start reader) (- tail-end keep-from))))))
-      (t
-       (walk-tail plan out walk sap start fill)
-       (setf (reader-start reader) fill)
-       (cond
-         ((walk-open walk)
-          (%flush-open-prefix plan out walk sap fill)
-          (setf (walk-line-start walk) 0
-                (walk-field-start walk) 0
-                (walk-pending-start walk) 0
-                (walk-pending-end walk) 0
-                (reader-fill reader) 0
-                (reader-start reader) 0))
-         ((walk-done walk)
-          (walk-flush-pending plan out walk sap)
-          (setf (walk-line-start walk) 0
-                (walk-field-start walk) 0
-                (reader-fill reader) 0
-                (reader-start reader) 0))
-         (t
-          (let* ((keep-from (%walk-keep-from plan out walk sap fill))
-                 (kept (- fill keep-from)))
-            (declare (type fixnum keep-from kept))
-            (multiple-value-bind (new-sap size)
-                (%realloc-pages sap (reader-size reader) keep-from kept)
-              (setf (walk-line-start walk) 0
-                    (walk-field-start walk) 0
-                    (reader-sap reader) new-sap
-                    (reader-size reader) size
-                    (reader-fill reader) kept
-                    (reader-start reader) kept)))))))))
+  (cond
+    ((cut-plan-chars-p plan)     (%make-room-chars plan out reader))
+    ((cut-plan-whitespace plan)  (%make-room-ws plan out reader))
+    (t                           (%make-room-bytes plan out reader))))
 
 (defun %read-more (reader)
   "Read more into READER. Returns the number of bytes read, 0 at the end of the
