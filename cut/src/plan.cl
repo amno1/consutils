@@ -369,6 +369,112 @@ invalid single byte) covering relative byte REL in [FLOOR..LEN)."
                (return-from %utf8-char-span-at (values p next-rel)))))
          (values rel (1+ rel)))))))
 
+(declaim (inline %char-selection %put-split-char %put-head-char
+                 %put-range-bytes))
+
+(defun %char-selection (ranges first-byte last-byte hint)
+  "Look up the 1-based byte numbers FIRST-BYTE to LAST-BYTE of one character in
+RANGES, starting at HINT. Returns the first range that selects one of them, or
+-1, then the last such range, and true if the character is to be written."
+  (declare (type (simple-array fixnum (*)) ranges)
+           (type fixnum first-byte last-byte hint))
+  (loop with scan of-type fixnum = hint
+        with first of-type fixnum = -1
+        with last of-type fixnum = -1
+        with last-selected = nil
+        with gap = nil
+        for byte of-type fixnum from first-byte to last-byte
+        do (multiple-value-bind (selected where)
+               (%field-selected-p ranges byte scan)
+             (declare (type fixnum where))
+             (setf scan where)
+             (cond (selected
+                    (when (minusp first)
+                      (setf first where))
+                    (setf last where)
+                    (when (= byte last-byte)
+                      (setf last-selected t)))
+                   ((>= first 0)
+                    (setf gap t))))
+        finally (return (values first last (and last-selected (not gap))))))
+
+(defun %put-split-char
+    (plan out sap start c-start c-end hint last-range printed)
+  "Write the character at C-START to C-END of the line at SAP+START, which the
+ranges may select only in part. HINT is the range to look from, LAST-RANGE the
+range of the last selected byte, and PRINTED true once output has been written.
+Returns the new LAST-RANGE and PRINTED."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start c-start c-end hint last-range))
+  (multiple-value-bind (first last whole-p)
+      (%char-selection (cut-plan-ranges plan) (1+ c-start) c-end hint)
+    (declare (type fixnum first last))
+    (when (minusp first)
+      (return-from %put-split-char (values last-range printed)))
+    (when whole-p
+      (let ((out-delim (cut-plan-out-delim plan)))
+        (when (and printed out-delim (>= last-range 0) (/= first last-range))
+          (outbuf-put-octets out out-delim)))
+      (outbuf-put-span out sap
+                       (the fixnum (+ start c-start))
+                       (the fixnum (+ start c-end)))
+      (setf printed t))
+    (values last printed)))
+
+(defun %put-head-char (plan out sap start len r lo0 pos last-range printed)
+  "Deal with the character covering byte LO0, where range R begins, if it starts
+before LO0. POS is how far the line of LEN bytes has been done. Returns the new
+POS, LAST-RANGE and PRINTED."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start len r lo0 pos last-range))
+  ;; The pointer is boxed in the copy of this function that is not inlined.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (c-start c-end)
+      (%utf8-char-span-at sap start lo0 pos len)
+    (declare (type fixnum c-start c-end))
+    (cond
+      ((< c-start lo0)
+       (multiple-value-bind (new-last new-printed)
+           (%put-split-char plan out sap start c-start c-end r
+                            last-range printed)
+         (declare (type fixnum new-last))
+         (values c-end new-last new-printed)))
+      (t
+       (values c-start last-range printed)))))
+
+(defun %put-range-bytes (plan out sap start len r hi pos last-range printed)
+  "Write the bytes of range R, which ends at byte HI, from POS on. Returns the
+new POS, LAST-RANGE and PRINTED."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start len r hi pos last-range))
+  (multiple-value-bind (c-start c-end)
+      (%utf8-char-span-at sap start (1- hi) pos len)
+    (declare (type fixnum c-start c-end))
+    (let ((bulk-end (if (= c-end hi) c-end c-start))
+          (out-delim (cut-plan-out-delim plan)))
+      (declare (type fixnum bulk-end))
+      (when (< pos bulk-end)
+        (when (and printed out-delim (>= last-range 0) (/= r last-range))
+          (outbuf-put-octets out out-delim))
+        (outbuf-put-span out sap
+                         (the fixnum (+ start pos))
+                         (the fixnum (+ start bulk-end)))
+        (setf printed t
+              last-range r
+              pos bulk-end))
+      (when (and (> c-end hi) (= pos c-start))
+        (multiple-value-setq (last-range printed)
+          (%put-split-char plan out sap start c-start c-end r
+                           last-range printed))
+        (setf pos c-end))
+      (values pos last-range printed))))
+
 (defun %put-selected-bytes-no-partial (plan out sap start end)
   "Write the selected bytes of SAP[START..END) without splitting multibyte
 UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
@@ -376,92 +482,25 @@ UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start end))
-  (let* ((ranges (cut-plan-ranges plan))
-         (size (length ranges))
-         (len (the fixnum (- end start))))
-    (declare (type fixnum size len))
-    (when (or (zerop size) (zerop len))
-      (return-from %put-selected-bytes-no-partial nil))
-    (let ((out-delim (cut-plan-out-delim plan))
-          (pos 0)
-          (last-range -1)
-          (printed nil))
-      (declare (type fixnum pos last-range))
-      (flet ((handle-one-char (c-start c-end r-hint)
-               (declare (type fixnum c-start c-end r-hint))
-               (let ((b-start (1+ c-start))
-                     (b-end c-end)
-                     (r-scan r-hint)
-                     (first-sel-range -1)
-                     (saw-sel nil)
-                     (gap-after-sel nil)
-                     (last-sel nil)
-                     (char-last-range -1))
-                 (declare (type fixnum b-start b-end r-scan
-                                first-sel-range char-last-range))
-                 (loop for bi of-type fixnum from b-start to b-end
-                       do (multiple-value-bind (sel where)
-                              (%field-selected-p ranges bi r-scan)
-                            (declare (type fixnum where))
-                            (setf r-scan where)
-                            (cond
-                              (sel
-                               (unless saw-sel
-                                 (setf first-sel-range where
-                                       saw-sel t))
-                               (setf char-last-range where)
-                               (when (= bi b-end)
-                                 (setf last-sel t)))
-                              (saw-sel
-                               (setf gap-after-sel t)))))
-                 (when saw-sel
-                   (when (and last-sel (not gap-after-sel))
-                     (when (and printed out-delim (>= last-range 0)
-                                (/= first-sel-range last-range))
-                       (outbuf-put-octets out out-delim))
-                     (outbuf-put-span out sap
-                                      (the fixnum (+ start c-start))
-                                      (the fixnum (+ start c-end)))
-                     (setf printed t))
-                   (setf last-range char-last-range)))))
-        (declare (inline handle-one-char))
-        (loop for r of-type fixnum from 0 below size by 2
-              for lo of-type fixnum = (aref ranges r)
-              for hi of-type fixnum = (aref ranges (1+ r))
-              while (<= lo len)
-              do (let ((hi-eff (min hi len))
-                       (lo0 (1- lo)))
-                   (declare (type fixnum hi-eff lo0))
-                   (when (< pos hi-eff)
-                     (when (< pos lo0)
-                       (multiple-value-bind (c-start c-end)
-                           (%utf8-char-span-at sap start lo0 pos len)
-                         (declare (type fixnum c-start c-end))
-                         (cond
-                           ((< c-start lo0)
-                            (handle-one-char c-start c-end r)
-                            (setf pos c-end))
-                           (t
-                            (setf pos c-start)))))
-                     (when (< pos hi-eff)
-                       (multiple-value-bind (lc-start lc-end)
-                           (%utf8-char-span-at sap start (1- hi-eff) pos len)
-                         (declare (type fixnum lc-start lc-end))
-                         (let ((bulk-end (if (= lc-end hi-eff) lc-end lc-start)))
-                           (declare (type fixnum bulk-end))
-                           (when (< pos bulk-end)
-                             (when (and printed out-delim (>= last-range 0)
-                                        (/= r last-range))
-                               (outbuf-put-octets out out-delim))
-                             (outbuf-put-span out sap
-                                              (the fixnum (+ start pos))
-                                              (the fixnum (+ start bulk-end)))
-                             (setf printed t
-                                   last-range r
-                                   pos bulk-end))
-                           (when (and (> lc-end hi-eff) (= pos lc-start))
-                             (handle-one-char lc-start lc-end r)
-                             (setf pos lc-end))))))))))))
+  (loop with ranges = (cut-plan-ranges plan)
+        with size of-type fixnum = (length ranges)
+        with len of-type fixnum = (- end start)
+        with pos of-type fixnum = 0
+        with last-range of-type fixnum = -1
+        with printed = nil
+        for r of-type fixnum from 0 below size by 2
+        for lo of-type fixnum = (aref ranges r)
+        for hi of-type fixnum = (min (aref ranges (1+ r)) len)
+        while (<= lo len)
+        when (< pos hi)
+          do (when (< pos (1- lo))
+               (multiple-value-setq (pos last-range printed)
+                 (%put-head-char plan out sap start len r (1- lo) pos
+                                 last-range printed)))
+             (when (< pos hi)
+               (multiple-value-setq (pos last-range printed)
+                 (%put-range-bytes plan out sap start len r hi pos
+                                   last-range printed)))))
 
 ;;; UTF-8 blank scanning and multibyte delimiters
 
