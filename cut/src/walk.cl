@@ -1285,6 +1285,26 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
 #+cut-swar
 (%define-walk-backend :swar)
 
+(defmacro %tier-call (tier (avx512 avx2 swar scalar) &rest args)
+  "Call the kernel that fits the SIMD tier in the variable TIER with ARGS."
+  (declare (ignorable avx512 avx2 swar))
+  `(cond
+     #+cut-avx512bw
+     ((eq ,tier :avx512) (,avx512 ,@args))
+     #+cut-avx2
+     ((eq ,tier :avx2) (,avx2 ,@args))
+     #+cut-swar
+     ((eq ,tier :swar) (,swar ,@args))
+     (t (,scalar ,@args))))
+
+(declaim (inline %ensure-room))
+(defun %ensure-room (out need)
+  "Grow OUT unless NEED more bytes fit in it."
+  (declare (type outbuf out)
+           (type fixnum need))
+  (when (> need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
+    (outbuf-reserve out need)))
+
 (defun walk-chunk (plan out walk sap start end)
   "Walk all full 64-byte blocks in SAP[START..END). Returns the offset where
 the remaining < 64-byte tail begins."
@@ -1363,31 +1383,13 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
              (unless (zerop (logior nl dl))
                (when (walk-open walk)
                  (%flush-open-prefix plan out walk sap pos))
-               (let ((need (%block-need walk pos dl out-delim-len sup ranges)))
-                 (declare (type fixnum need))
-                 (when (> need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
-                   (outbuf-reserve out need))
-                 (setf (outbuf-fill out)
-                       (cond
-                         #+cut-avx512bw
-                         ((eq tier :avx512)
-                          (%walk-word/avx512 walk sap (outbuf-sap out) (outbuf-fill out)
-                                             pos nl dl ranges max-field out-delim
-                                             ld sup mrg))
-                         #+cut-avx2
-                         ((eq tier :avx2)
-                          (%walk-word/avx2 walk sap (outbuf-sap out) (outbuf-fill out)
-                                           pos nl dl ranges max-field out-delim
-                                           ld sup mrg))
-                         #+cut-swar
-                         ((eq tier :swar)
-                          (%walk-word/swar walk sap (outbuf-sap out) (outbuf-fill out)
-                                           pos nl dl ranges max-field out-delim
-                                           ld sup mrg))
-                         (t
-                          (%walk-word/scalar walk sap (outbuf-sap out) (outbuf-fill out)
-                                             pos nl dl ranges max-field out-delim
-                                             ld sup mrg)))))))))
+               (%ensure-room out (%block-need walk pos dl out-delim-len sup ranges))
+               (setf (outbuf-fill out)
+                     (%tier-call tier (%walk-word/avx512 %walk-word/avx2
+                                       %walk-word/swar %walk-word/scalar)
+                                 walk sap (outbuf-sap out) (outbuf-fill out)
+                                 pos nl dl ranges max-field out-delim
+                                 ld sup mrg))))))
 
 (defun walk-finish-eof (plan out walk sap end)
   "Finish any incomplete line in SAP[0..END) at EOF, using checked writes."
@@ -1606,60 +1608,24 @@ peeking up to END for 3-byte UTF-8 blanks."
              (declare (type (unsigned-byte 64) nl ws)
                       (type (integer 0 2) new-carry))
              (setf (walk-ws-carry walk) new-carry)
-             (let ((need (%ws-block-need walk pos ws out-delim-len sup trimmed-p ranges)))
-               (declare (type fixnum need))
-               (when (> need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
-                 (outbuf-reserve out need))
-               (setf (outbuf-fill out)
-                     (if trimmed-p
-                         (cond
-                           #+cut-avx512bw
-                           ((eq tier :avx512)
-                            (%walk-ws-trimmed-word/avx512
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           #+cut-avx2
-                           ((eq tier :avx2)
-                            (%walk-ws-trimmed-word/avx2
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           #+cut-swar
-                           ((eq tier :swar)
-                            (%walk-ws-trimmed-word/swar
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           (t
-                            (%walk-ws-trimmed-word/scalar
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup)))
-                         (cond
-                           #+cut-avx512bw
-                           ((eq tier :avx512)
-                            (%walk-ws-untrimmed-word/avx512
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           #+cut-avx2
-                           ((eq tier :avx2)
-                            (%walk-ws-untrimmed-word/avx2
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           #+cut-swar
-                           ((eq tier :swar)
-                            (%walk-ws-untrimmed-word/swar
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup))
-                           (t
-                            (%walk-ws-untrimmed-word/scalar
-                             walk sap (outbuf-sap out) (outbuf-fill out)
-                             pos nl ws valid-mask nbytes
-                             ranges max-field out-delim ld sup)))))))))
+             (%ensure-room out (%ws-block-need walk pos ws out-delim-len sup
+                                               trimmed-p ranges))
+             (setf (outbuf-fill out)
+                   (if trimmed-p
+                       (%tier-call tier (%walk-ws-trimmed-word/avx512
+                                         %walk-ws-trimmed-word/avx2
+                                         %walk-ws-trimmed-word/swar
+                                         %walk-ws-trimmed-word/scalar)
+                                   walk sap (outbuf-sap out) (outbuf-fill out)
+                                   pos nl ws valid-mask nbytes
+                                   ranges max-field out-delim ld sup)
+                       (%tier-call tier (%walk-ws-untrimmed-word/avx512
+                                         %walk-ws-untrimmed-word/avx2
+                                         %walk-ws-untrimmed-word/swar
+                                         %walk-ws-untrimmed-word/scalar)
+                                   walk sap (outbuf-sap out) (outbuf-fill out)
+                                   pos nl ws valid-mask nbytes
+                                   ranges max-field out-delim ld sup))))))
 
 (defun walk-ws-finish-eof (plan out walk sap end)
   "Finish any incomplete line in SAP[0..END) at EOF in whitespace mode."
@@ -1772,36 +1738,21 @@ offset actually consumed."
         with ld = (cut-plan-line-delim plan)
         with pos of-type buffer-index = start
         while (and (< pos limit) (null (outbuf-error out)))
-        do (let ((slice-end (min limit (the buffer-index (+ pos 64)))))
-             (declare (type buffer-index slice-end))
-             (multiple-value-bind (nl cs nbytes)
-                 (%scalar-utf8-char-starts-and-nl sap pos slice-end end ld)
-               (declare (type (unsigned-byte 64) nl cs)
-                        (type (integer 1 64) nbytes))
-               (when (> block-need (the fixnum (- (outbuf-size out) (outbuf-fill out))))
-                 (outbuf-reserve out block-need))
-               (setf (outbuf-fill out)
-                     (cond
-                       #+cut-avx512bw
-                       ((eq tier :avx512)
-                        (%walk-chars-word/avx512
-                         walk sap (outbuf-sap out) (outbuf-fill out)
-                         pos nl cs nbytes nil ranges ranges-len out-delim ld))
-                       #+cut-avx2
-                       ((eq tier :avx2)
-                        (%walk-chars-word/avx2
-                         walk sap (outbuf-sap out) (outbuf-fill out)
-                         pos nl cs nbytes nil ranges ranges-len out-delim ld))
-                       #+cut-swar
-                       ((eq tier :swar)
-                        (%walk-chars-word/swar
-                         walk sap (outbuf-sap out) (outbuf-fill out)
-                         pos nl cs nbytes nil ranges ranges-len out-delim ld))
-                       (t
-                        (%walk-chars-word/scalar
-                         walk sap (outbuf-sap out) (outbuf-fill out)
-                         pos nl cs nbytes nil ranges ranges-len out-delim ld))))
-               (setf pos (the buffer-index (+ pos nbytes)))))
+        do (multiple-value-bind (nl cs nbytes)
+               (%scalar-utf8-char-starts-and-nl
+                sap pos (min limit (the buffer-index (+ pos 64))) end ld)
+             (declare (type (unsigned-byte 64) nl cs)
+                      (type (integer 1 64) nbytes))
+             (%ensure-room out block-need)
+             (setf (outbuf-fill out)
+                   (%tier-call tier (%walk-chars-word/avx512
+                                     %walk-chars-word/avx2
+                                     %walk-chars-word/swar
+                                     %walk-chars-word/scalar)
+                               walk sap (outbuf-sap out) (outbuf-fill out)
+                               pos nl cs nbytes nil ranges ranges-len
+                               out-delim ld))
+             (setf pos (the buffer-index (+ pos nbytes))))
         finally (return pos)))
 
 (defun walk-chars-finish-eof (plan out walk sap end)
