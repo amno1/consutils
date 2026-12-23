@@ -324,7 +324,7 @@ aborted."
                       (pjob-fail job :read err)
                       (return-from %stream-long-scanned-line t))
                     (when (zerop got)
-                      (return))
+                      (loop-finish))
                     (incf file-pos got)
                     (let* ((fill (the buffer-index (+ kept got)))
                            (nl (find-byte sap resume fill line-delim)))
