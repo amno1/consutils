@@ -373,30 +373,78 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
                       (type (simple-array fixnum (*)) ranges)
                       (type (simple-array (unsigned-byte 8) (*)) out-delim)
                       (type (unsigned-byte 8) line-delim))
-             (loop with all of-type (unsigned-byte 64) = (logior nl dl)
+             (loop with ranges-len of-type fixnum = (length ranges)
+                   with all of-type (unsigned-byte 64) = (logior nl dl)
                    with events of-type (unsigned-byte 64) = (if (walk-done walk) nl all)
                    until (zerop events)
-                   do (let ((bit (the (mod 64) (ftzcnt events))))
-                        (declare (type (mod 64) bit))
-                        (setf events (logand events (1- events)))
-                        (cond
-                          ((logbitp bit nl)
-                           (setf out-fill (,s-eline walk sap out-sap out-fill
-                                                    (the fixnum (+ base bit))
-                                                    ranges out-delim line-delim
-                                                    suppress merge))
-                           (setf events
-                                 (logand all
-                                         (ldb (byte 64 0)
-                                              (ash #xfffffffffffffffe bit)))))
-                          (t
-                           (setf out-fill (,s-efield walk sap out-sap out-fill
-                                                     (the fixnum (+ base bit))
-                                                     ranges out-delim merge))
-                           (when (or (walk-open walk)
-                                     (> (walk-index walk) max-field))
-                             (setf (walk-done walk) t
-                                   events (logand events nl)))))))
+                   do (tagbody
+                         (unless (walk-done walk)
+                           (let ((idx (walk-index walk))
+                                 (r (walk-range walk)))
+                             (declare (type fixnum idx r))
+                             (loop while (and (< r ranges-len)
+                                              (< (aref ranges (1+ r)) idx))
+                                   do (incf r 2))
+                             (setf (walk-range walk) r)
+                             (when (and (< r ranges-len) (< idx (aref ranges r)))
+                               (let* ((lo (aref ranges r))
+                                      (skip (the fixnum (- lo idx)))
+                                      (nl-rem (logand events nl))
+                                      (dl-line (if (zerop nl-rem)
+                                                   events
+                                                   (logand events
+                                                           (1- (logand nl-rem
+                                                                       (ldb (byte 64 0)
+                                                                            (- nl-rem))))))))
+                                 (declare (type fixnum lo skip)
+                                          (type (unsigned-byte 64) nl-rem dl-line))
+                                 (unless (zerop dl-line)
+                                   (let ((cnt (fpopcount dl-line)))
+                                     (declare (type (integer 1 64) cnt))
+                                     (setf (walk-delimited walk) t)
+                                     (cond
+                                       ((> skip cnt)
+                                        (setf (walk-index walk) (the fixnum (+ idx cnt))
+                                              (walk-field-start walk) (the fixnum (+ base 64))
+                                              events (logxor events dl-line)))
+                                       ((= skip cnt)
+                                        (setf (walk-index walk) lo
+                                              (walk-field-start walk)
+                                              (the fixnum (+ base (the (integer 1 64)
+                                                                       (integer-length dl-line))))
+                                              events (logxor events dl-line)))
+                                       (t
+                                        (loop repeat (the fixnum (1- skip))
+                                              do (setf events (logand events (1- events))))
+                                        (let ((bit (the (mod 64) (ftzcnt events))))
+                                          (declare (type (mod 64) bit))
+                                          (setf events (logand events (1- events))
+                                                (walk-index walk) lo
+                                                (walk-field-start walk)
+                                                (the fixnum (+ base 1 bit))))))
+                                     (go next-iter)))))))
+                         (let ((bit (the (mod 64) (ftzcnt events))))
+                           (declare (type (mod 64) bit))
+                           (setf events (logand events (1- events)))
+                           (cond
+                             ((logbitp bit nl)
+                              (setf out-fill (,s-eline walk sap out-sap out-fill
+                                                       (the fixnum (+ base bit))
+                                                       ranges out-delim line-delim
+                                                       suppress merge))
+                              (setf events
+                                    (logand all
+                                            (ldb (byte 64 0)
+                                                 (ash #xfffffffffffffffe bit)))))
+                             (t
+                              (setf out-fill (,s-efield walk sap out-sap out-fill
+                                                        (the fixnum (+ base bit))
+                                                        ranges out-delim merge))
+                              (when (or (walk-open walk)
+                                        (> (walk-index walk) max-field))
+                                (setf (walk-done walk) t
+                                      events (logand events nl))))))
+                       next-iter))
              out-fill)
 
            (defun ,s-bline (sap out-sap out-fill start end
