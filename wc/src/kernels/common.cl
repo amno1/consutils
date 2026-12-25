@@ -242,7 +242,7 @@ say.  With STRICT-P the UTF-8 state is returned as well."
 
 ;;; AVX2 helpers
 
-#+avx2
+#+wc-avx2
 (progn
   (declaim (inline sum-lanes))
   (defun sum-lanes (acc)
@@ -341,27 +341,27 @@ say.  With STRICT-P the UTF-8 state is returned as well."
 
 ;;; AVX-512 helpers
 
-#+avx512
+#+wc-avx512
 (declaim (inline mask64-bits))
 
-#+avx512
+#+wc-avx512
 (defun mask64-bits (m)
   (declare (type avx512bw:m8.64 m)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (the (unsigned-byte 64) (avx512bw:m8.64-value m)))
 
-#+avx512
+#+wc-avx512
 (declaim (inline popcount64))
 
-#+avx512
+#+wc-avx512
 (defun popcount64 (m)
   (declare (type (unsigned-byte 64) m)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (the (unsigned-byte 64) (fpopcount m)))
 
-#+avx512
+#+wc-avx512
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-ext:defglobal +ws-lut+
     (avx512bw:u8.64!
@@ -371,61 +371,61 @@ say.  With STRICT-P the UTF-8 state is returned as well."
       #x20 #x0d0c0b0a0900
       #x20 #x0d0c0b0a0900))))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +lf-vec+
   (avx512bw:u8.64 10))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +cont-c0+
   (avx512bw:u8.64 #xC0))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +cont-80+
   (avx512bw:u8.64 #x80))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-v7f+  (avx512bw:u8.64 #x7F))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-v8f+  (avx512bw:u8.64 #x8F))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-v9f+  (avx512bw:u8.64 #x9F))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vbf+  (avx512bw:u8.64 #xBF))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vc1+  (avx512bw:u8.64 #xC1))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vdf+  (avx512bw:u8.64 #xDF))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vef+  (avx512bw:u8.64 #xEF))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vf4+  (avx512bw:u8.64 #xF4))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-ve0+  (avx512bw:u8.64 #xE0))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-ved+  (avx512bw:u8.64 #xED))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +utf8-vf0+  (avx512bw:u8.64 #xF0))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +ascii-33-vec+ (avx512bw:u8.64 33))
 
-#+avx512
+#+wc-avx512
 (sb-ext:defglobal +ascii-93-vec+ (avx512bw:u8.64 93))
 
-#+avx512
+#+wc-avx512
 (declaim (inline ws-bits-512 vis-bits-512))
 
-#+avx512
+#+wc-avx512
 (defun ws-bits-512 (chunk ws-lut)
   (declare (type avx512bw:u8.64 chunk ws-lut)
            (optimize (speed 3) (safety 1))
@@ -435,14 +435,14 @@ say.  With STRICT-P the UTF-8 state is returned as well."
     (avx512bw:u8.64-shuffle ws-lut chunk)
     chunk)))
 
-#+avx512
+#+wc-avx512
 (defun vis-bits-512 (chunk v33 v93)
   (declare (type avx512bw:u8.64 chunk v33 v93)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (mask64-bits (avx512bw:u8.64-mask<= (avx512bw:u8.64- chunk v33) v93)))
 
-#+avx512
+#+wc-avx512
 (defmacro step-3state-64! (ws-bits vis-bits prev-in-word words-acc
                            any-event starts-with-vis)
   (let ((ws (gensym "WS"))
@@ -462,20 +462,20 @@ say.  With STRICT-P the UTF-8 state is returned as well."
          (setf ,prev-in-word ,cout)
          (latch-first-event! ,ws ,vis ,any-event ,starts-with-vis)))))
 
-#+avx512
+#+wc-avx512
 (declaim (inline line-bits-512))
 
-#+avx512
+#+wc-avx512
 (defun line-bits-512 (chunk lf-vec)
   (declare (type avx512bw:u8.64 chunk lf-vec)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (mask64-bits (avx512bw:u8.64-mask= chunk lf-vec)))
 
-#+avx512
+#+wc-avx512
 (declaim (inline cont-bits-512))
 
-#+avx512
+#+wc-avx512
 (defun cont-bits-512 (chunk c0-vec 80-vec)
   (declare (type avx512bw:u8.64 chunk c0-vec 80-vec)
            (optimize (speed 3) (safety 1))
@@ -485,10 +485,10 @@ say.  With STRICT-P the UTF-8 state is returned as well."
     (avx512bw:u8.64-and chunk c0-vec)
     80-vec)))
 
-#+avx512
+#+wc-avx512
 (declaim (inline utf8-validate-64))
 
-#+avx512
+#+wc-avx512
 (defun utf8-validate-64
     (chunk state v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
   "Validate 64 bytes against exact RFC 3629 UTF-8 rules.
@@ -687,7 +687,7 @@ counting C1 controls and whitespace."
 (sb-ext:defglobal +vis-lo-bytes+
   #.(nth-value 1 (%make-utf8-vis-lut16)))
 
-#+avx2
+#+wc-avx2
 (progn
   (declaim (type u8.32 +v32-ws-hi-lut+ +v32-ws-lo-lut+
                  +v32-ws-posix-hi-lut+ +v32-ws-posix-lo-lut+
@@ -738,7 +738,7 @@ counting C1 controls and whitespace."
   (sb-ext:defglobal +v32-v94+ (u8.32 #x94))
   (sb-ext:defglobal +v32-v17+ (u8.32 #x17)))
 
-#+avx512
+#+wc-avx512
 (progn
   (declaim (type avx512bw:u8.64
                  +utf8-ws-hi-lut+ +utf8-ws-lo-lut+
@@ -1877,18 +1877,18 @@ as in %WORD-SWAR-GENERAL."
                  starts-with-vis
                  word-state)))))
 
-#+avx2
+#+wc-avx2
 (defmacro sh1-32 (mask carry-bit)
   "MASK moved up one byte, with CARRY-BIT from the last word as bit 0."
   `(logand (logior (ash ,mask 1) ,carry-bit) #xFFFFFFFF))
 
-#+avx2
+#+wc-avx2
 (defmacro %tag-bits-32 (tags shift)
   "The mask made of one tag bit from each byte of TAGS, the one that shifting
 left by SHIFT brings to the top."
   `(u8.32-movemask (u8.32! (u64.4-shiftl ,tags ,shift))))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-four-byte
     (c sc m-ascii m-ge-f0 vis-tag m-lead4 m-80-8f m-f0 m-f4 m-emoji-b2)
   "Find the parts of the 4 byte characters in the block C.  SC is C as
@@ -1912,7 +1912,7 @@ signed bytes.  Sets M-LEAD4, M-80-8F, M-F0, M-F4 and M-EMOJI-B2."
                             +v32-v0+))
                    (u8.32-movemask ,vis-tag)))))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-classify
     (sap i m-ascii m-cont m-lead2 m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4 m-80-9f
       m-80-8f m-c2 m-e1 m-e2 m-e3 t-80 t-81 t-e280-b3 t-e281-b3 t-9a t-a0 t-9f
@@ -1957,7 +1957,7 @@ says if characters are counted."
                         ,any-event
                         ,starts-with-vis))))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-two-byte
     (sap i c m-ascii m-cont m-lead2 m-c2 m-80-9f guar-lead ws-ascii vis-ascii
       word-state prev-in-word words any-event starts-with-vis posixly-correct
@@ -2000,7 +2000,7 @@ says if characters are counted."
      (step-3state-32! ws-all vis ,prev-in-word ,words
                       ,any-event ,starts-with-vis)))
 
-#+avx2
+#+wc-avx2
 (defmacro %with-ws-tags-32 ((ws-hi-lut ws-lo-lut hi-nib lo-nib vis-tag)
                             &body body)
   "Run BODY with the masks of the tag bits bound: T-80, T-81, T-80-8A, T-AX,
@@ -2028,7 +2028,7 @@ parameters are the tables and vectors that the tags are looked up with."
                     t-e280-b3 t-e281-b3 t-82 t-97-98 t-83))
      ,@body))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-general
     (sap i c sc m-ascii m-cont m-80-9f m-ge-e0 m-lead2 m-c2 lo-nib hi-nib
       vis-tag guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut word-state
@@ -2074,14 +2074,14 @@ characters are counted."
          ,any-event ,starts-with-vis ,posixly-correct ,chars
          ,chars-p))))
 
-#+avx2
+#+wc-avx2
 (defmacro %ascii-ws-32 (c hi-mask)
   "The white space mask of the ASCII bytes of C.  HI-MASK marks the others."
   `(if (= ,hi-mask #xFFFFFFFF)
        0
        (ws-bits-32 ,c +v32-v0+ +v32-v9+ +v32-v4+ +v32-v32+)))
 
-#+avx2
+#+wc-avx2
 (defmacro %ascii-vis-32 (c hi-mask)
   "The visible character mask of the ASCII bytes of C.  HI-MASK marks the
 others."
@@ -2089,7 +2089,7 @@ others."
        0
        (vis-bits-32 ,c +v32-v0+ +v32-v33+ +v32-v93+)))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-non-ascii
     (sap i c hi-mask word-state prev-in-word words any-event starts-with-vis
       posixly-correct ws-hi-lut ws-lo-lut chars chars-p)
@@ -2142,7 +2142,7 @@ HI-MASK marks those bytes.  CHARS-P says if characters are counted."
            ,word-state ,prev-in-word ,words ,any-event
            ,starts-with-vis ,posixly-correct ,chars ,chars-p))))
 
-#+avx2
+#+wc-avx2
 (defmacro %word-avx2-loop
     (sap loop-end word-state prev-in-word words any-event starts-with-vis
       lines chars posixly-correct ws-hi-lut ws-lo-lut lines-p chars-p)
@@ -2166,7 +2166,7 @@ say what else is counted."
                   ,prev-in-word ,words ,any-event ,starts-with-vis
                   ,posixly-correct ,ws-hi-lut ,ws-lo-lut ,chars ,chars-p))))
 
-#+avx2
+#+wc-avx2
 (defmacro def-utf8-word-avx2-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2208,28 +2208,28 @@ say what else is counted."
                starts-with-vis
                word-state))))
 
-#+avx512
+#+wc-avx512
 (defmacro sh1-64 (mask carry-bit)
   "MASK moved up one byte, with CARRY-BIT from the last word as bit 0."
   `(logand (logior (ash ,mask 1) ,carry-bit) #xFFFFFFFFFFFFFFFF))
 
-#+avx512
+#+wc-avx512
 (defmacro %le-mask-64 (c limit)
   "The mask of the bytes of C that are at most the byte of the vector LIMIT."
   `(mask64-bits (avx512bw:u8.64-mask<= ,c ,limit)))
 
-#+avx512
+#+wc-avx512
 (defmacro %eq-mask-64 (c byte)
   "The mask of the bytes of C that equal the byte of the vector BYTE."
   `(mask64-bits (avx512bw:u8.64-mask= ,c ,byte)))
 
-#+avx512
+#+wc-avx512
 (defmacro %tag-mask-64 (tags bit)
   "The mask of the bytes of TAGS that have the bit of the vector BIT set."
   `(mask64-bits (avx512bw:u8.64-mask/= (avx512bw:u8.64-and ,tags ,bit)
                                        +utf8-v00+)))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-burst
     (sap i loop-end word-state prev-in-word words any-event starts-with-vis
       lines chars ws-lut lf-vec v33 v93 v7f lines-p chars-p)
@@ -2276,7 +2276,7 @@ LINES-P and CHARS-P say what else is counted."
                     (incf ,i 256))
                   (return)))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-four-byte
     (c vis-tag m-ascii m-00-ef m-80-8f m-lead4 m-f0 m-f4 m-emoji-b2)
   "Find the parts of the 4 byte characters in the block C.  Sets M-80-8F,
@@ -2295,7 +2295,7 @@ M-LEAD4, M-F0, M-F4 and M-EMOJI-B2."
                      +utf8-v0e+))
                    t-a4-a7))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-classify
     (sap i m-ascii m-cont m-lead2 m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4 m-80-9f
       m-80-8f m-c2 m-e1 m-e2 m-e3 t-80 t-81 t-e280-b3 t-e281-b3 t-9a t-a0 t-9f
@@ -2339,7 +2339,7 @@ says if characters are counted."
                         ,any-event
                         ,starts-with-vis))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-two-byte
     (sap i c m-ascii m-00-c1 m-cont m-c2 m-80-9f guar-lead ws-ascii vis-ascii
       word-state prev-in-word words any-event starts-with-vis posixly-correct
@@ -2380,7 +2380,7 @@ says if characters are counted."
      (step-3state-64! ws-all vis ,prev-in-word ,words
                       ,any-event ,starts-with-vis)))
 
-#+avx512
+#+wc-avx512
 (defmacro %with-ws-tags-64 ((ws-hi-lut ws-lo-lut hi-nib lo-nib vis-tag)
                             &body body)
   "Run BODY with the masks of the tag bits bound: T-80, T-81, T-E280-B3,
@@ -2404,7 +2404,7 @@ tables and vectors that the tags are looked up with."
                     t-97-98 t-83))
      ,@body))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-general
     (sap i c vis-tag m-ascii m-cont m-80-9f m-c2 m-00-c1 m-00-df lo-nib
       hi-nib guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut word-state
@@ -2446,7 +2446,7 @@ characters are counted."
          ,vis-ascii ,word-state ,prev-in-word ,words ,any-event
          ,starts-with-vis ,posixly-correct ,chars ,chars-p))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-non-ascii
     (sap i c m-ascii word-state prev-in-word words any-event starts-with-vis
       posixly-correct ws-lut v33 v93 ws-hi-lut ws-lo-lut chars chars-p)
@@ -2501,7 +2501,7 @@ M-ASCII marks the other bytes.  CHARS-P says if characters are counted."
            ,word-state ,prev-in-word ,words ,any-event
            ,starts-with-vis ,posixly-correct ,chars ,chars-p))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-step
     (sap i loop-end word-state prev-in-word words any-event starts-with-vis
       lines chars posixly-correct ws-lut lf-vec v33 v93 v7f ws-hi-lut
@@ -2529,7 +2529,7 @@ say what else is counted."
              ,chars-p))
      (incf ,i 64))))
 
-#+avx512
+#+wc-avx512
 (defmacro %word-avx512-finish
     (sap loop-end size words chars lines prev-in-word any-event
       starts-with-vis word-state posixly-correct lines-p chars-p)
@@ -2548,7 +2548,7 @@ LINES-P and CHARS-P say if lines and characters are counted."
              ,starts-with-vis
              ,word-state)))
 
-#+avx512
+#+wc-avx512
 (defmacro def-utf8-word-avx512-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))

@@ -32,7 +32,7 @@
            (optimize (speed 3) (safety 1)))
   (values nil nil size))
 
-#+avx2
+#+wc-avx2
 (defun count-chars-utf8-avx2 (sap size)
   (declare (type fixnum size)
            (type sb-sys:system-area-pointer sap)
@@ -84,7 +84,7 @@
          (declare (type fixnum chars tail))
          (return (values nil nil (the fixnum (+ chars tail)))))))
 
-#+avx2
+#+wc-avx2
 (defun count-chars-utf8-strict-avx2 (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
            (type (unsigned-byte 10) init-utf8-state)
@@ -114,7 +114,7 @@
                (setf utf8-state next-state)))
     (values nil nil chars utf8-state)))
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-chars-utf8-avx2 (sap size)
     (count-chars-utf8 sap size))
@@ -124,12 +124,12 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (defun count-chars-ascii-avx512 (sap size)
   (declare (ignore sap))
   (values nil nil size))
 
-#+avx512
+#+wc-avx512
 (defun count-chars-utf8-avx512 (sap size)
   (declare (type fixnum size)
            (type sb-sys:system-area-pointer sap)
@@ -162,7 +162,7 @@
           do (incf chars)
           finally (return (values nil nil (the fixnum chars))))))
 
-#+avx512
+#+wc-avx512
 (defun count-chars-utf8-strict-avx512 (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
            (type (unsigned-byte 10) init-utf8-state)

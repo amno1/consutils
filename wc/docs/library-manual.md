@@ -206,8 +206,8 @@ Each backend (`generic`, `avx2`, `avx512`) implements seven low-level
 Within each family, three implementation variants exist for each kernel operation:
 
 - `<name>` (unadorned, base name) — portable SWAR implementation in standard Common Lisp, always compiled and available on every platform.
-- `-avx2` — 256-bit AVX2 SIMD vector kernel (`sb-simd-avx2`), compiled when `:avx2` is in `*features*`. On non-AVX2 hosts (`#-avx2`), it aliases the base SWAR kernel.
-- `-avx512` — 512-bit AVX-512 SIMD vector kernel (`sb-simd-avx512bw`), compiled when `:avx512` is in `*features*`. When `:avx512` is not present, `kernel-call` dispatches to AVX2 or the base SWAR kernel.
+- `-avx2` — 256-bit AVX2 SIMD vector kernel (`sb-simd-avx2`), compiled when `:wc-avx2` is in `*features*`. On non-AVX2 hosts (`#-wc-avx2`), it aliases the base SWAR kernel.
+- `-avx512` — 512-bit AVX-512 SIMD vector kernel (`sb-simd-avx512bw`), compiled when `:wc-avx512` is in `*features*`. When `:wc-avx512` is not present, `kernel-call` dispatches to AVX2 or the base SWAR kernel.
 
 The character modes are:
 

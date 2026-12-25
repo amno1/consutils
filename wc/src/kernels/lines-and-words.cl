@@ -20,7 +20,7 @@
 
 ;;; AVX2 implementation
 
-#+avx2
+#+wc-avx2
 (defun count-lines-and-words-ascii-avx2 (sap size init-in-word)
   (declare (type fixnum size)
            (type bit init-in-word)
@@ -62,10 +62,10 @@
                                any-event starts-with-vis))
     (values lines words nil prev-in-word any-event starts-with-vis)))
 
-#+avx2
+#+wc-avx2
 (def-utf8-word-avx2-kernel count-lines-and-words-utf8-avx2 :lines t)
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-lines-and-words-ascii-avx2 (sap size init-in-word)
     (count-lines-and-words-ascii sap size init-in-word))
@@ -77,7 +77,7 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (progn
   (defun count-lines-and-words-512 (sap size init-in-word)
     (declare (type fixnum size)

@@ -30,11 +30,11 @@
 
 ;;; AVX2 implementation
 
-#+avx2
+#+wc-avx2
 (def-utf8-word-avx2-kernel count-lines-words-and-chars-utf8-avx2
   :lines t :chars t)
 
-#+avx2
+#+wc-avx2
 (defun count-lines-words-and-chars-utf8-strict-avx2
     (sap size init-in-word &optional (init-utf8-state 0) (posixly-correct nil))
   (declare (type fixnum size)
@@ -46,7 +46,7 @@
   (count-lines-words-and-chars-utf8-avx2 sap size init-in-word init-utf8-state
                                          posixly-correct))
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-lines-words-and-chars-ascii-avx2 (sap size init-in-word)
     (count-lines-words-and-chars-ascii sap size init-in-word))
@@ -61,7 +61,7 @@
     (count-lines-words-and-chars-utf8-strict sap size init-in-word
                                              init-utf8-state posixly-correct)))
 
-#+avx2
+#+wc-avx2
 (defun count-lines-words-and-chars-ascii-avx2 (sap size init-in-word)
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum size)
@@ -75,11 +75,11 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (def-utf8-word-avx512-kernel count-lines-words-and-chars-utf8-avx512
   :lines t :chars t)
 
-#+avx512
+#+wc-avx512
 (defun count-lines-words-and-chars-utf8-strict-avx512
     (sap size init-in-word &optional (init-utf8-state 0) (posixly-correct nil))
   (declare (type fixnum size)
@@ -91,7 +91,7 @@
   (count-lines-words-and-chars-utf8-avx512 sap size init-in-word
                                            init-utf8-state posixly-correct))
 
-#+avx512
+#+wc-avx512
 (defun count-lines-words-and-chars-ascii-avx512 (sap size init-in-word)
   (multiple-value-bind (lines words chars end any first)
       (count-lines-and-words-512 sap size init-in-word)

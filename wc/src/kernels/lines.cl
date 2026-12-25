@@ -11,10 +11,10 @@
 
 (declaim (inline count-lines count-lines-ascii count-lines-utf8
                  count-lines-avx2 count-lines-ascii-avx2 count-lines-utf8-avx2
-                 #+avx512 count-lines-512
-                 #+avx512 count-lines-avx512
-                 #+avx512 count-lines-ascii-avx512
-                 #+avx512 count-lines-utf8-avx512))
+                 #+wc-avx512 count-lines-512
+                 #+wc-avx512 count-lines-avx512
+                 #+wc-avx512 count-lines-ascii-avx512
+                 #+wc-avx512 count-lines-utf8-avx512))
 
 
 ;;; Generic SWAR implementation
@@ -30,7 +30,7 @@
 
 ;;; AVX2 implementation
 
-#+avx2
+#+wc-avx2
 (progn
   (defun count-lines-ascii-avx2 (sap size)
     (declare (type fixnum size)
@@ -81,7 +81,7 @@
   (defun count-lines-avx2 (sap size)
     (count-lines-ascii-avx2 sap size)))
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-lines-ascii-avx2 (sap size)
     (count-lines-ascii sap size))
@@ -93,7 +93,7 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (progn
   (defun count-lines-512 (sap size)
     (declare (type fixnum size)

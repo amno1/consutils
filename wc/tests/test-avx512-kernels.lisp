@@ -12,7 +12,7 @@
 (load (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))
 (ql:quickload :parachute :silent t)
 
-;; packages.cl's AVX512BW/AVX512F local-nicknames are gated on :AVX512
+;; packages.cl's AVX512BW/AVX512F local-nicknames are gated on :WC-AVX512
 ;; being pushed onto *FEATURES* normally done once by wordcount.asd's
 ;; own eval-when, which this standalone test never loads. Add it here
 ;; so packages.cl sees the same feature it would under the real build.
@@ -20,10 +20,10 @@
 (progn
   (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx2 *features*)))
+      (pushnew :wc-avx2 *features*)))
   (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx512 *features*))))
+      (pushnew :wc-avx512 *features*))))
 
 ;; packages.cl :uses with-user-abort just for a condition type we don't
 ;; need for these correctness checks; stub it so packages.cl loads.
@@ -312,14 +312,14 @@
               (let ((c2-chars (nth-value 2 (count-chars-utf8-strict
                                             c2-sap (length chunk2) st1))))
                 (parachute:is = total-chars (+ c1-chars c2-chars))
-                #+avx2
+                #+wc-avx2
                 (parachute:is eql t
                               (equal
                                (multiple-value-list (count-chars-utf8-strict
                                                      c2-sap (length chunk2) st1))
                                (multiple-value-list (count-chars-utf8-strict-avx2
                                                      c2-sap (length chunk2) st1))))
-                #+avx512
+                #+wc-avx512
                 (parachute:is eql t
                               (equal
                                (multiple-value-list (count-chars-utf8-strict
@@ -440,7 +440,7 @@
 
 (parachute:define-test three-state-associative-word-engine
   ;; Transparent bytes in ASCII mode must not split words or count as words.
-  (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+  (dolist (impl '(:generic #+wc-avx2 :avx2 #+wc-avx512 :avx512))
     (dolist (pair (list (list #(#x61 #x00 #x62) 1 1 1)          ; "a\0b"
                         (list #(#x00 #x01 #x7F #xFF) 0 0 0)     ; all transparent
                         (list #(#x20 #x00 #x62) 1 1 0)          ; " \0b"
@@ -495,7 +495,7 @@
                          #x2005 #x2006 #x2007 #x2008 #x2009 #x200A #x2028
                          #x2029 #x202F #x205F #x3000))
         (nbspaces '(#x00A0 #x2007 #x202F #x2060))
-        (impls '(:generic #+avx2 :avx2 #+avx512 :avx512)))
+        (impls '(:generic #+wc-avx2 :avx2 #+wc-avx512 :avx512)))
     (dolist (impl impls)
       ;; All non-ASCII Unicode White_Space (except nbspace under POSIXLY_CORRECT)
       (dolist (cp ws-separators)
@@ -595,7 +595,7 @@
                 (list #(#x80 #xBF #xFF) 0 0)              ; stray continuations + FF
                 (list #(#x61 #xE2 #x82 #x62) 2 1)         ; truncated 3B between a and b
                 (list #(#x61 #xF0 #x9F #x98 #x62) 2 1)))) ; truncated 4B between a and b
-    (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+    (dolist (impl '(:generic #+wc-avx2 :avx2 #+wc-avx512 :avx512))
       (dolist (c cases)
         (destructuring-bind (bytes want-c want-w) c
           (let ((vec (coerce bytes '(simple-array (unsigned-byte 8) (*)))))
@@ -643,7 +643,8 @@
                                   (when (plusp offset)
                                     (sb-posix:lseek fd1 offset sb-posix:seek-set)
                                     (sb-posix:lseek fd4 offset sb-posix:seek-set))
-                                  (let ((impl (or #+avx512 :avx512 #+avx2 :avx2 :generic)))
+                                  (let ((impl (or #+wc-avx512 :avx512 #+wc-avx2 :avx2
+                                                  :generic)))
                                     (multiple-value-bind (l1 w1 c1 b1 e1)
                                         (process-fd fd1 mask cmode impl 1 256 utf8-w posix)
                                       (multiple-value-bind (l4 w4 c4 b4 e4)
@@ -679,7 +680,8 @@
                                                              (- len written))))))
                           (sb-posix:close wfd)
                           (setf wfd -1)
-                          (let ((impl (or #+avx512 :avx512 #+avx2 :avx2 :generic)))
+                          (let ((impl (or #+wc-avx512 :avx512 #+wc-avx2 :avx2
+                                          :generic)))
                             (multiple-value-bind (pl pw pc pb pe)
                                 (process-fd-linear rfd mask :chars-strict impl 64 t nil)
                               (parachute:is eql nil pe)
@@ -729,7 +731,7 @@
                                     (dispatch-kernel :generic mask cmode sap len
                                                      0 0 utf8-w posix))))
                           ;; Cross-backend agreement
-                          (dolist (impl '(#+avx2 :avx2 #+avx512 :avx512))
+                          (dolist (impl '(#+wc-avx2 :avx2 #+wc-avx512 :avx512))
                             (let ((got (multiple-value-list
                                         (dispatch-kernel impl mask cmode sap len
                                                          0 0 utf8-w posix))))
@@ -737,7 +739,8 @@
                           ;; Associative split agreement at midpoint across all backends
                           (when (>= len 2)
                             (let ((split (ash len -1)))
-                              (dolist (impl '(:generic #+avx2 :avx2 #+avx512 :avx512))
+                              (dolist (impl '(:generic #+wc-avx2 :avx2
+                                              #+wc-avx512 :avx512))
                                 (let* ((c1 (multiple-value-list
                                             (dispatch-kernel impl mask cmode sap split
                                                              0 0 utf8-w posix)))

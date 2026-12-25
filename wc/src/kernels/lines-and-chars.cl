@@ -26,7 +26,7 @@
 (defun count-lines-and-chars-ascii-avx2 (sap size)
   (values (count-lines-ascii-avx2 sap size) nil size))
 
-#+avx2
+#+wc-avx2
 (defun count-lines-and-chars-utf8-avx2 (sap size)
   (declare (type fixnum size)
            (type sb-sys:system-area-pointer sap)
@@ -86,7 +86,7 @@
                          nil
                          (the fixnum (+ chars tchars)))))))
 
-#+avx2
+#+wc-avx2
 (defun count-lines-and-chars-utf8-strict-avx2
     (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
@@ -123,7 +123,7 @@
                (setf utf8-state next-state)))
     (values lines nil chars utf8-state)))
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-lines-and-chars-ascii-avx2 (sap size)
     (count-lines-and-chars-ascii sap size))
@@ -136,11 +136,11 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (defun count-lines-and-chars-ascii-avx512 (sap size)
   (values (nth-value 0 (count-lines-ascii-avx512 sap size)) nil size))
 
-#+avx512
+#+wc-avx512
 (defun count-lines-and-chars-utf8-avx512 (sap size)
   (declare (type fixnum size)
            (type sb-sys:system-area-pointer sap)
@@ -179,7 +179,7 @@
           finally (return (values (the fixnum lines) nil
                                   (the fixnum chars))))))
 
-#+avx512
+#+wc-avx512
 (defmacro %strict-tail (sap from size line-count chars state)
   "Count the lines and characters of the bytes FROM to SIZE at SAP one at a
 time, going on from LINE-COUNT lines, CHARS characters and the UTF-8 STATE.
@@ -195,7 +195,7 @@ Return the line count, NIL, the character count and the new state."
          finally (return (values (the fixnum lines) nil (the fixnum ,chars)
                                  ,state))))
 
-#+avx512
+#+wc-avx512
 (defun count-lines-and-chars-utf8-strict-avx512
     (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)

@@ -27,7 +27,7 @@
 
 ;; SB-SIMD-AVX512BW/-AVX512F only exist in an SBCL build whose sb-simd
 ;; contrib carries the AVX-512 instruction-set additions (mask64,
-;; u8.64, u64.8, ...) -- the same #+avx512 feature that gates
+;; u8.64, u64.8, ...) -- the same #+wc-avx512 feature that gates
 ;; kernels-assembly-512(-vops).lisp, checked once in wordcount.asd.
 ;;
 ;; They're deliberately NOT :USE'd directly: SB-SIMD-AVX512BW/-AVX512F

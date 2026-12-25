@@ -35,12 +35,12 @@
           (intern (concatenate 'string name-string "-AVX512") :wordcount.api)))
     `(ecase ,implementation
        (:generic (,base-name ,@args))
-       (:avx2    ,(if (find :avx2 *features*)
+       (:avx2    ,(if (find :wc-avx2 *features*)
                       `(,avx2-fn ,@args)
                       `(,base-name ,@args)))
        (:avx512  ,(cond
-                    ((find :avx512 *features*) `(,avx512-fn ,@args))
-                    ((find :avx2 *features*)   `(,avx2-fn ,@args))
+                    ((find :wc-avx512 *features*) `(,avx512-fn ,@args))
+                    ((find :wc-avx2 *features*)   `(,avx2-fn ,@args))
                     (t                         `(,base-name ,@args)))))))
 
 (defmacro %with-kernel-calls (&body body)

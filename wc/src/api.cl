@@ -44,20 +44,20 @@
    no AVX2 support."
   (case requested
     ((nil :auto)
-     #+avx512 :avx512
-     #+(and avx2 (not avx512)) :avx2
-     #-(or avx2 avx512) :generic)
+     #+wc-avx512 :avx512
+     #+(and wc-avx2 (not wc-avx512)) :avx2
+     #-(or wc-avx2 wc-avx512) :generic)
     (:avx512
-     #+avx512 :avx512
-     #-avx512 (progn
+     #+wc-avx512 :avx512
+     #-wc-avx512 (progn
                 (format *error-output*
                         "wc: --implementation avx512 requested, but this build ~
                          has no AVX-512 support -- falling back to ~a~%"
-                        #+avx2 "avx2" #-avx2 "generic")
-                #+avx2 :avx2 #-avx2 :generic))
+                        #+wc-avx2 "avx2" #-wc-avx2 "generic")
+                #+wc-avx2 :avx2 #-wc-avx2 :generic))
     (:avx2
-     #+avx2 :avx2
-     #-avx2 (progn
+     #+wc-avx2 :avx2
+     #-wc-avx2 (progn
               (format *error-output*
                       "wc: --implementation avx2 requested, but this build has ~
                        no AVX2 support -- falling back to generic~%")

@@ -34,7 +34,7 @@
            #:word-crossing-count))
 
 (defpackage #:wordcount.api
-  (:use #:cl #+avx2 #:sb-simd-avx2)
+  (:use #:cl #+wc-avx2 #:sb-simd-avx2)
   (:import-from #:conslib.common
    #:fpopcount
    #:ftzcnt
@@ -50,11 +50,11 @@
    #:with-cstrings)
   (:shadow #:debug)
   (:local-nicknames (#:swar #:swar)
-                    #+avx2 (#:avx2 #:sb-simd-avx2)
-                    #+avx2 (#:avx #:sb-simd-avx)
-                    #+avx2 (#:sse4.1 #:sb-simd-sse4.1)
-                    #+avx512 (#:avx512bw #:sb-simd-avx512bw)
-                    #+avx512 (#:avx512f #:sb-simd-avx512f))
+                    #+wc-avx2 (#:avx2 #:sb-simd-avx2)
+                    #+wc-avx2 (#:avx #:sb-simd-avx)
+                    #+wc-avx2 (#:sse4.1 #:sb-simd-sse4.1)
+                    #+wc-avx512 (#:avx512bw #:sb-simd-avx512bw)
+                    #+wc-avx512 (#:avx512f #:sb-simd-avx512f))
   (:export
    ;; Configuration and helpers
    #:+default-chunk-size+

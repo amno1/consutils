@@ -18,19 +18,24 @@
           (pushnew char-classes asdf:*central-registry* :test #'equal))
         (pushnew common asdf:*central-registry* :test #'equal)))))
 
+;; The AVX2 and AVX-512 kernels are compiled in when the SBCL that loads this
+;; system supports them, and WC_NO_SIMD builds the portable version only.  The
+;; features have names of their own, because SBCL warns about every #+AVX2 it
+;; reads while :AVX2 is an internal feature that is missing from *FEATURES*.
 #+sbcl
 (progn
   (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx2 *features*)))
+      (pushnew :wc-avx2 *features*)))
   (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx512 *features*))))
+      (pushnew :wc-avx512 *features*))))
 
 (in-package :wordcount.system)
 
 (defclass src (cl-source-file)
   ((type :initform "cl")))
+
 
 (defsystem :wordcount/api
   :description "Wordcount program (API)"

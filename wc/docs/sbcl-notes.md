@@ -25,12 +25,17 @@ The kernels and scheduler need:
 (progn
   (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx2 *features*)))
+      (pushnew :wc-avx2 *features*)))
   (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
-      (pushnew :avx512 *features*))))
+      (pushnew :wc-avx512 *features*))))
 ```
 
+
+The features are named `:wc-avx2` and `:wc-avx512` rather than `:avx2` and
+`:avx512`.  SBCL counts the latter two among its internal features, and warns
+about every `#+avx2` it reads while `:avx2` is missing from `*features*`, which
+made the `WC_NO_SIMD` build fail.
 
 This runs while ASDF is loading the system definition — i.e. **at build time**,
 not at the run time of the resulting executable.  `sb-impl:+internal-features+`
@@ -143,13 +148,13 @@ Details for each binding:
 
 ```lisp
 (defpackage #:wordcount
-  (:use #:cl #:with-user-abort #+avx2 #:sb-simd-avx2)
+  (:use #:cl #:with-user-abort #+wc-avx2 #:sb-simd-avx2)
   (:shadow #:debug)
-  (:local-nicknames #+avx2 (#:avx2    #:sb-simd-avx2)
-                    #+avx2 (#:avx    #:sb-simd-avx)
-                    #+avx2 (#:sse4.1 #:sb-simd-sse4.1)
-                    #+avx512 (#:avx512bw #:sb-simd-avx512bw)
-                    #+avx512 (#:avx512f  #:sb-simd-avx512f))
+  (:local-nicknames #+wc-avx2 (#:avx2    #:sb-simd-avx2)
+                    #+wc-avx2 (#:avx    #:sb-simd-avx)
+                    #+wc-avx2 (#:sse4.1 #:sb-simd-sse4.1)
+                    #+wc-avx512 (#:avx512bw #:sb-simd-avx512bw)
+                    #+wc-avx512 (#:avx512f  #:sb-simd-avx512f))
   ...)
 ```
 
@@ -197,13 +202,13 @@ Three rules apply to every buffer used by the kernels:
 
 The AVX-512 kernels use `sb-simd-avx512bw:u8.64` and related vector and mask
 types. In stock SBCL, `sb-simd`'s AVX-512 support is incomplete, so if built
-against stock SBCL, `#+avx512` is not enabled, and the system automatically
+against stock SBCL, `#+wc-avx512` is not enabled, and the system automatically
 compiles and runs with AVX2 or generic fallbacks. The author maintains [a
 compiler branch, sb-simd-512, that includes it](https://github.com/amno1/sbcl).
 
 ## Build determinism
 
-The resulting binary is **hardware-specific**. The `#+avx2` / `#+avx512` reader
+The resulting binary is **hardware-specific**. The `#+wc-avx2` / `#+wc-avx512` reader
 conditionals bake kernel availability into the compiled fasl
 files. `resolve-implementation` returns `:avx512` (on an AVX-512 build) for
 `:auto` without runtime CPUID queries. `kernel-call` macro-expands to concrete

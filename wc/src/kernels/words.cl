@@ -19,7 +19,7 @@
 
 ;;; AVX2 implementation
 
-#+avx2
+#+wc-avx2
 (progn
   (defun count-words-ascii-avx2 (sap size init-in-word)
     (declare (type fixnum size)
@@ -58,7 +58,7 @@
 
   (def-utf8-word-avx2-kernel count-words-utf8-avx2))
 
-#-avx2
+#-wc-avx2
 (progn
   (defun count-words-ascii-avx2 (sap size init-in-word)
     (count-words-ascii sap size init-in-word))
@@ -69,7 +69,7 @@
 
 ;;; AVX-512 implementation
 
-#+avx512
+#+wc-avx512
 (progn
   (defun count-words-512 (sap size init-in-word)
     (declare (type fixnum size)
