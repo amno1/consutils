@@ -277,6 +277,7 @@ multiplies for the non-ASCII test."
              (setf dl (logior dl (ash 1 (the (integer 0 63) bit)))))
         finally (return (values nl dl))))
 
+#+cut-avx2
 (defmacro %avx2-ws-masks (v0 v1 cn csp ctab utf8-p)
   "Return the values of %LOADED-WS-MASKS/TIER for two AVX2 vectors."
   `(values
