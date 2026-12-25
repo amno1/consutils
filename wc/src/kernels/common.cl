@@ -1422,6 +1422,69 @@ and adds to NEXT-WS."
            e3 ,m-lead3 m-e0 m-ed ok3-2nd m-e1 m-e2 m-e3
            s-want80 s-e2-80 s-e2-81 s-e3-81 s-e3-82 g3-1 g3-2)))))
 
+(defmacro %swar-emoji-second (hi lo sh-f09f)
+  "The mask of the second bytes that follow F0 9F in visible symbols."
+  `(if (zerop ,sh-f09f)
+       0
+       (logior
+        (logandc2 (swar:gen-ge-hi-mask ,lo ,hi
+                                       #x8C)
+                  (swar:gen-ge-hi-mask ,lo ,hi
+                                       #x9B))
+        (logandc2 (swar:gen-ge-hi-mask ,lo ,hi
+                                       #xA4)
+                  (swar:gen-ge-hi-mask
+                   ,lo ,hi #xA8)))))
+
+(defmacro %swar-four-byte-stage
+    (hi lo m-ge-f0 m-cont word-state end4 guar4 next-ws)
+  "Classify the 4 byte characters.  Sets END4 and GUAR4, and adds to
+NEXT-WS."
+  `(unless (and (zerop ,m-ge-f0)
+                (zerop (logand ,word-state #xC003E0)))
+     (let* ((m-ge-f5 (swar:gen-ge-hi-mask ,lo ,hi #xF5))
+            (l4 (logxor ,m-ge-f0 m-ge-f5))
+            (f0 (logandc2 l4 (swar:gen-ge-hi-mask ,lo ,hi #xF1)))
+            (f4 (logand   l4 (swar:gen-ge-hi-mask ,lo ,hi #xF4)))
+            (sh-l4 (sh1-80 l4 (ldb (byte 1 5) ,word-state)))
+            (sh-f0 (sh1-80 f0 (ldb (byte 1 6) ,word-state)))
+            (sh-f4 (sh1-80 f4 (ldb (byte 1 7) ,word-state)))
+            (m808f (logandc2 ,hi
+                             (swar:gen-ge-hi-mask ,lo ,hi #x90)))
+            (m-90-bf (logandc2 ,m-cont m808f))
+            (sh-plain (logandc2 sh-l4 (logior sh-f0 sh-f4)))
+            (ok2 (logior (logand sh-f0 m-90-bf)
+                         (logand sh-f4 m808f)
+                         (logand sh-plain ,m-cont)))
+            (ok3 (logand ,m-cont
+                         (sh1-80 ok2
+                                 (ldb (byte 1 8) ,word-state))))
+            (e4  (logand ,m-cont
+                         (sh1-80 ok3
+                                 (ldb (byte 1 9) ,word-state))))
+            (t-9f (logandc2 (swar:gen-ge-hi-mask ,lo ,hi #x9F)
+                            (swar:gen-ge-hi-mask ,lo ,hi #xA0)))
+            (sf09f (logand sh-f0 t-9f))
+            (sh-f09f (sh1-80 sf09f
+                             (ldb (byte 1 22) ,word-state)))
+            (m-eb2 (%swar-emoji-second ,hi ,lo sh-f09f))
+            (g4-3 (logand sh-f09f m-eb2)))
+       (declare (type (unsigned-byte 64)
+                      m-ge-f5 l4 f0 f4 sh-l4 sh-f0 sh-f4
+                      m808f m-90-bf sh-plain ok2 ok3 e4
+                      t-9f sf09f sh-f09f m-eb2 g4-3))
+       (setf ,end4 e4
+             ,guar4 (logand e4 (sh1-80 g4-3 (ldb (byte 1 23)
+                                                ,word-state)))
+             ,next-ws (logior ,next-ws
+                             (ash (ash l4 -63) 5)
+                             (ash (ash f0 -63) 6)
+                             (ash (ash f4 -63) 7)
+                             (ash (ash ok2 -63) 8)
+                             (ash (ash ok3 -63) 9)
+                             (ash (ash sf09f -63) 22)
+                             (ash (ash g4-3 -63) 23))))))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
      (declaim (notinline ,name)
@@ -1495,60 +1558,8 @@ and adds to NEXT-WS."
                    (%swar-three-byte-stage c hi lo m-lead3 m-cont word-state
                      posixly-correct end3 guar3 ws3 next-ws)
                    ;; Stage 3: 4-byte + Emoji Tier-1 (gated)
-                   (unless (and (zerop m-ge-f0)
-                                (zerop (logand word-state #xC003E0)))
-                     (let* ((m-ge-f5 (swar:gen-ge-hi-mask lo hi #xF5))
-                            (l4 (logxor m-ge-f0 m-ge-f5))
-                            (f0 (logandc2 l4 (swar:gen-ge-hi-mask lo hi #xF1)))
-                            (f4 (logand   l4 (swar:gen-ge-hi-mask lo hi #xF4)))
-                            (sh-l4 (sh1-80 l4 (ldb (byte 1 5) word-state)))
-                            (sh-f0 (sh1-80 f0 (ldb (byte 1 6) word-state)))
-                            (sh-f4 (sh1-80 f4 (ldb (byte 1 7) word-state)))
-                            (m808f (logandc2 hi
-                                             (swar:gen-ge-hi-mask lo hi #x90)))
-                            (m-90-bf (logandc2 m-cont m808f))
-                            (sh-plain (logandc2 sh-l4 (logior sh-f0 sh-f4)))
-                            (ok2 (logior (logand sh-f0 m-90-bf)
-                                         (logand sh-f4 m808f)
-                                         (logand sh-plain m-cont)))
-                            (ok3 (logand m-cont
-                                         (sh1-80 ok2
-                                                 (ldb (byte 1 8) word-state))))
-                            (e4  (logand m-cont
-                                         (sh1-80 ok3
-                                                 (ldb (byte 1 9) word-state))))
-                            (t-9f (logandc2 (swar:gen-ge-hi-mask lo hi #x9F)
-                                            (swar:gen-ge-hi-mask lo hi #xA0)))
-                            (sf09f (logand sh-f0 t-9f))
-                            (sh-f09f (sh1-80 sf09f
-                                             (ldb (byte 1 22) word-state)))
-                            (m-eb2 (if (zerop sh-f09f)
-                                       0
-                                       (logior
-                                        (logandc2 (swar:gen-ge-hi-mask lo hi
-                                                                       #x8C)
-                                                  (swar:gen-ge-hi-mask lo hi
-                                                                       #x9B))
-                                        (logandc2 (swar:gen-ge-hi-mask lo hi
-                                                                       #xA4)
-                                                  (swar:gen-ge-hi-mask
-                                                   lo hi #xA8)))))
-                            (g4-3 (logand sh-f09f m-eb2)))
-                       (declare (type (unsigned-byte 64)
-                                      m-ge-f5 l4 f0 f4 sh-l4 sh-f0 sh-f4
-                                      m808f m-90-bf sh-plain ok2 ok3 e4
-                                      t-9f sf09f sh-f09f m-eb2 g4-3))
-                       (setf end4 e4
-                             guar4 (logand e4 (sh1-80 g4-3 (ldb (byte 1 23)
-                                                                word-state)))
-                             next-ws (logior next-ws
-                                             (ash (ash l4 -63) 5)
-                                             (ash (ash f0 -63) 6)
-                                             (ash (ash f4 -63) 7)
-                                             (ash (ash ok2 -63) 8)
-                                             (ash (ash ok3 -63) 9)
-                                             (ash (ash sf09f -63) 22)
-                                             (ash (ash g4-3 -63) 23)))))
+                   (%swar-four-byte-stage hi lo m-ge-f0 m-cont word-state
+                     end4 guar4 next-ws)
                    (setf word-state next-ws)
                    ,@(when chars
                        `((incf chars
