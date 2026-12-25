@@ -173,7 +173,9 @@ OCTAL-0 says that it has a leading 0 which does not count."
 (defun %numeric-report (arg problem trailing)
   (let ((q (quote-arg arg)))
     (case problem
-      (:expected-numeric (report "~a: expected a numeric value" q) (note-failure))
+      (:expected-numeric
+       (report "~a: expected a numeric value" q)
+       (note-failure))
       (:range (report "~a: ~a" q (strerror sb-posix:erange)) (note-failure))
       (:not-complete (report "~a: value not completely converted" q)
                      (note-failure))))
@@ -223,8 +225,8 @@ OCTAL-0 says that it has a leading 0 which does not count."
      (out-octets (string-bytes (format-integer (%integer-arg arg t) conv flags
                                                width precision))))
     ((#\o #\u #\x #\X)
-     (out-octets (string-bytes (format-integer (%integer-arg arg nil) conv flags
-                                               width precision))))
+     (out-octets (string-bytes (format-integer (%integer-arg arg nil)
+                                               conv flags width precision))))
     ((#\a #\A #\e #\E #\f #\F #\g #\G)
      (out-octets (string-bytes (format-float (%float-arg arg) conv flags
                                              width precision))))

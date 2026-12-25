@@ -38,7 +38,8 @@
   (floor (* (- num-bits den-bits) +log10-2+)))
 
 (defun %digit-weight (ch radix)
-  "Return numeric weight of ASCII character CH in RADIX (8, 10, or 16), or NIL."
+  "Return numeric weight of ASCII character CH in RADIX (8, 10, or 16), or
+NIL."
   (ecase radix
     (8 (octal-digit-char-p ch))
     (10 (and (decimal-digit-char-p ch :ascii)
@@ -81,7 +82,8 @@
           ((and (< i n) (= (aref s i) #.(char-code #\0)))
            (setf base 8)))
         (let ((v 0) (any nil))
-          (loop for d = (and (< i n) (%digit-weight (code-char (aref s i)) base))
+          (loop for d = (and (< i n)
+                             (%digit-weight (code-char (aref s i)) base))
                 while d
                 do (when (<= v +ulong-max+)
                      (setf v (+ (* v base) d)))
@@ -270,7 +272,8 @@ if it is a number at all."
           (loop with value = 0
                 with k = j
                 while (and (< k n)
-                           (decimal-digit-char-p (code-char (aref s k)) :ascii))
+                           (decimal-digit-char-p (code-char (aref s k))
+                                                 :ascii))
                 do (setf value (min 100000000
                                     (+ (* value 10)
                                        (- (aref s k) #.(char-code #\0)))))

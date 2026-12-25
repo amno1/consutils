@@ -50,8 +50,8 @@ where GNU does not say why.")
 ;;; Diagnostics and exit
 
 (defun flush-printed ()
-  "Write what was printed so far, and remember if that fails.  Returns the errno
-then."
+  "Write what was printed so far, and remember if that fails.  Returns the
+errno then."
   (let ((err (flush-output-buffer)))
     (when err
       (setf *write-failed* err))))

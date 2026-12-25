@@ -75,7 +75,8 @@
          (negative (and signed (< value 0)))
          (raw (if (and precision (zerop precision) (zerop value))
                   ""
-                  (let ((s (write-to-string (abs value) :base radix :radix nil)))
+                  (let ((s (write-to-string (abs value)
+                                            :base radix :radix nil)))
                     (if (char= conv #\x) (nstring-downcase s) s))))
          (zeros (max 0 (- (or precision 0) (length raw))))
          (grouped (if (and (flags-group flags) (= radix 10))
@@ -126,7 +127,8 @@
 
 (defun %write-fixed (out v precision hash &key strip)
   "Write V rounded to PRECISION decimals onto OUT.
-When STRIP is true and not HASH, omit trailing fractional zeros and any bare dot."
+When STRIP is true and not HASH, omit trailing fractional zeros and any bare
+dot."
   (let* ((n (round (* v (expt 10 precision))))
          (s (%digits n))
          (len (length s))
@@ -254,7 +256,8 @@ When STRIP is true and not HASH, omit trailing fractional zeros and any bare dot
             (when (or (plusp emit) (plusp extra) hash)
               (write-char #\. out)
               (loop for idx from (1- frac-digits) downto (- frac-digits emit)
-                    do (write-char (char hex-chars (ldb (byte 4 (* 4 idx)) frac))
+                    do (write-char (char hex-chars
+                                         (ldb (byte 4 (* 4 idx)) frac))
                                    out))
               (loop repeat extra do (write-char #\0 out)))
             (write-char (if upper #\P #\p) out)
@@ -270,8 +273,9 @@ integer part grouped if GROUP."
     (when (and (not group) (not need-point))
       (return-from %localize body))
     (let* ((end (or dot
-                    (position-if-not (lambda (c) (decimal-digit-char-p c :ascii))
-                                     body)
+                    (position-if-not
+                     (lambda (c) (decimal-digit-char-p c :ascii))
+                     body)
                     (length body)))
            (whole (if group
                       (group-digits (subseq body 0 end))
