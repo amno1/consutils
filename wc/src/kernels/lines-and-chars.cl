@@ -23,6 +23,7 @@
 
 ;;; AVX2 implementation
 
+#+wc-avx2
 (defun count-lines-and-chars-ascii-avx2 (sap size)
   (values (count-lines-ascii-avx2 sap size) nil size))
 
