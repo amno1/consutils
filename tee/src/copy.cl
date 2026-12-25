@@ -413,8 +413,9 @@ alone never needs it."
 
 (defun %splice-straight (job)
   "With no files to write, splice standard input straight into standard output,
-which works when either is a pipe.  True at end of input; NIL to have the
-general copy go on from here, which also says what failed."
+which works when either is a pipe.  Returns true at the end of input.  NIL
+means that the general copy should go on from here, and it also reports what
+failed."
   (declare (type job job))
   ;; Byte counts are signed words.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

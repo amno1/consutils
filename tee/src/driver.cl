@@ -116,8 +116,8 @@ rejects O_APPEND file descriptors."
       (throw 'tee-exit 1))))
 
 (defun %abandon (job)
-  "Release what JOB still holds, saying nothing: an output may have been left
-open by an exit part way through."
+  "Release what JOB still holds, without printing anything.  An output may
+still be open if we exited part way through."
   ;; The descriptors are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop for i from 1 to (job-nfiles job)
