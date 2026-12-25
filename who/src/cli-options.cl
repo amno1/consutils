@@ -33,16 +33,19 @@
   (format stream
           "      --lookup      attempt to canonicalize hostnames via DNS~%")
   (format stream
-          "  -m                only hostname and user associated with standard ~
-           input~%")
-  (format stream "  -p, --process     print active processes spawned by init~%")
+          "  -m                only hostname and user associated with ~
+           standard input~%")
   (format stream
-          "  -q, --count       all login names and number of users logged on~%")
+          "  -p, --process     print active processes spawned by init~%")
+  (format stream
+          "  -q, --count       all login names and number of users logged ~
+           on~%")
   (format stream "  -r, --runlevel    print current runlevel~%")
   (format stream
           "  -s, --short       print only name, line, and time (default)~%")
   (format stream "  -t, --time        print last system clock change~%")
-  (format stream "  -T, -w, --mesg    add user's message status as +, - or ?~%")
+  (format stream
+          "  -T, -w, --mesg    add user's message status as +, - or ?~%")
   (format stream
           "  -u, --users       list users logged in, including idle time~%")
   (format stream "      --message     same as -T~%")
@@ -88,7 +91,8 @@ Operands are the positional arguments remaining after options; TERMINAL is
          (operands
            (with-cli-args (args :long *long-options*
                                 :short "abdlmpqrstuwHT"
-                                :equiv (lambda (a b) (eq (second a) (second b)))
+                                :equiv (lambda (a b)
+                                         (eq (second a) (second b)))
                                 :diag-long-arg-p t
                                 :fail #'usage-failure
                                 :key key)
