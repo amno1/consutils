@@ -79,7 +79,8 @@ if a message could not be written."
     (when (and (>= saved-stderr-fd 0)
                (or (= saved-stderr-fd 2)
                    (= (%dup2 saved-stderr-fd 2) 2)))
-      (diag-errno err "failed to run command ~a" (quoteaf-arg (first command))))
+      (diag-errno err "failed to run command ~a"
+                  (quoteaf-arg (first command))))
     (when (and (>= saved-stderr-fd 0) (/= saved-stderr-fd 2))
       (%close saved-stderr-fd))
     (if (= err sb-posix:enoent) +exit-enoent+ +exit-cannot-invoke+)))

@@ -66,7 +66,8 @@ Exit status:
   (print-version-info "nohup" "Jim Meyering" stream))
 
 (defun %internal-failure-code ()
-  "Return nohup's internal failure status (+EXIT-ENOENT+ under POSIXLY_CORRECT)."
+  "Return the status for nohup's own failures, which is 127 under
+POSIXLY_CORRECT and 125 otherwise."
   (if (%getenv "POSIXLY_CORRECT")
       +exit-enoent+
       +exit-canceled+))
