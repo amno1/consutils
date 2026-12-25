@@ -1426,6 +1426,40 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
      (outbuf-put-byte out (cut-plan-line-delim plan))))
   (%reset-walk walk 0))
 
+(declaim (inline %put-next-line %walk-utf8-bytes-tier))
+
+(defun %put-next-line (plan out sap line-start from fill)
+  "Cut the line at LINE-START if its delimiter is in SAP[FROM..FILL), and return
+where the following line starts, or NIL if the delimiter is not there."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index line-start from fill))
+  (let ((nl (find-byte sap from fill (cut-plan-line-delim plan))))
+    (declare (type fixnum nl))
+    (when (>= nl 0)
+      (%put-line plan out sap line-start nl)
+      (the buffer-index (1+ nl)))))
+
+(defun %walk-utf8-bytes-tier (tier plan out sap line-start pos full-end)
+  "Walk SAP[POS..FULL-END) with the -b -n walker of SIMD TIER. Return the new
+LINE-START, where the walk stopped, and the room it needs in OUT."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index line-start pos full-end))
+  (cond
+    #+cut-avx512bw
+    ((eq tier :avx512)
+     (%walk-utf8-bytes-words/avx512 plan out sap line-start pos full-end))
+    #+cut-avx2
+    ((eq tier :avx2)
+     (%walk-utf8-bytes-words/avx2 plan out sap line-start pos full-end))
+    #+cut-swar
+    ((eq tier :swar)
+     (%walk-utf8-bytes-words/swar plan out sap line-start pos full-end))
+    (t (values line-start pos 0))))
+
 (defun walk-utf8-bytes-chunk (plan out sap start probe fill)
   "Cut complete lines for -b -n from SAP[START..FILL). Pure-ASCII lines stay
 on SIMD; non-ASCII lines fall back to %PUT-LINE."
@@ -1434,38 +1468,24 @@ on SIMD; non-ASCII lines fall back to %PUT-LINE."
            (type sb-sys:system-area-pointer sap)
            (type buffer-index start probe fill))
   (let ((tier (%resolve-simd-tier (cut-plan-scanner plan)))
-        (line-delim (cut-plan-line-delim plan))
         (line-start start))
-    (declare (type (unsigned-byte 8) line-delim)
-             (type buffer-index line-start))
+    (declare (type buffer-index line-start))
     (unless tier
       (return-from walk-utf8-bytes-chunk (values start start)))
     ;; If a partial line carried over from an earlier read, finish it first
     ;; because its prefix [START..PROBE) may contain non-ASCII bytes.
     (when (> probe start)
-      (let ((nl (find-byte sap probe fill line-delim)))
-        (declare (type fixnum nl))
-        (when (< nl 0)
-          (return-from walk-utf8-bytes-chunk (values start fill)))
-        (%put-line plan out sap start nl)
-        (setf line-start (the buffer-index (1+ nl)))))
+      (setf line-start
+            (or (%put-next-line plan out sap start probe fill)
+                (return-from walk-utf8-bytes-chunk (values start fill)))))
     (loop with pos of-type buffer-index = line-start
           with utf8-streak of-type fixnum = 0
           for full-end of-type buffer-index
             = (the buffer-index (+ pos (logand (the fixnum (- fill pos)) -64)))
           while (and (< pos full-end) (null (outbuf-error out)))
           do (multiple-value-bind (new-start stopped need)
-                 (cond
-                   #+cut-avx512bw
-                   ((eq tier :avx512)
-                    (%walk-utf8-bytes-words/avx512 plan out sap line-start pos full-end))
-                   #+cut-avx2
-                   ((eq tier :avx2)
-                    (%walk-utf8-bytes-words/avx2 plan out sap line-start pos full-end))
-                   #+cut-swar
-                   ((eq tier :swar)
-                    (%walk-utf8-bytes-words/swar plan out sap line-start pos full-end))
-                   (t (values line-start pos 0)))
+                 (%walk-utf8-bytes-tier tier plan out sap line-start pos
+                                        full-end)
                (declare (type buffer-index new-start stopped)
                         (type fixnum need))
                (when (> stopped pos)
@@ -1475,20 +1495,17 @@ on SIMD; non-ASCII lines fall back to %PUT-LINE."
                (when (< pos full-end)
                  (cond
                    ((< need 0)
-                    (let ((nl (find-byte sap pos fill line-delim)))
-                      (declare (type fixnum nl))
-                      (when (< nl 0)
-                        (return-from walk-utf8-bytes-chunk
-                          (values line-start fill)))
-                      (%put-line plan out sap line-start nl)
-                      (setf line-start (the buffer-index (1+ nl))
-                            pos line-start)
-                      (incf utf8-streak)
-                      ;; Stop ping-ponging on UTF-8-dense chunks; let
-                      ;; %CUT-PLAIN-LINES finish the rest of the buffer.
-                      (when (>= utf8-streak 4)
-                        (return-from walk-utf8-bytes-chunk
-                          (values line-start line-start)))))
+                    (setf line-start
+                          (or (%put-next-line plan out sap line-start pos fill)
+                              (return-from walk-utf8-bytes-chunk
+                                (values line-start fill)))
+                          pos line-start)
+                    (incf utf8-streak)
+                    ;; Stop ping-ponging on UTF-8-dense chunks; let
+                    ;; %CUT-PLAIN-LINES finish the rest of the buffer.
+                    (when (>= utf8-streak 4)
+                      (return-from walk-utf8-bytes-chunk
+                        (values line-start line-start))))
                    (t
                     (outbuf-reserve out need)))))
           finally (return (values line-start pos)))))
