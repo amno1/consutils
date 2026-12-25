@@ -475,6 +475,20 @@
                                                :delimiter "—" :fields "1,3"
                                                :output-delimiter "·" :utf8 t)
                         (format nil "a·c~%"))
+           (check-equal "cut-string utf8 latin1-range delim char"
+                        (shellutils:cut-string "aéb" :fields "1"
+                                               :delimiter #\é :utf8 t)
+                        (format nil "a~%"))
+           (check "cut-string utf8 latin1-range out-delim bytes"
+                  (equalp (shellutils:cut-string
+                           (sb-ext:string-to-octets "a,b" :external-format :utf-8)
+                           :delimiter "," :fields "1,2"
+                           :output-delimiter "§" :utf8 t)
+                          (sb-ext:string-to-octets (format nil "a§b~%")
+                                                   :external-format :utf-8)))
+           (check-equal "cut-string integer range spec"
+                        (shellutils:cut-string "a:b" :fields 2 :delimiter ":")
+                        (format nil "b~%"))
            (check-equal "cut-string whitespace trimmed"
                         (shellutils:cut-string (format nil "  one  two  three  ~%")
                                                :whitespace :trimmed :fields "2")

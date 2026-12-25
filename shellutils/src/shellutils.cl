@@ -188,7 +188,7 @@ when NEWROOT is `/'. Returns the child exit status."
                                  :wait t)
       (or status code))))
 
-(defun %cut-octets (value)
+(defun %cut-octets (value utf8-p)
   "Convert a delimiter designator (string, char, or octet vector) to a
 simple octet vector."
   ;; Public Lisp API: arguments are whatever the caller passes.
@@ -198,15 +198,11 @@ simple octet vector."
     ((typep value '(array (unsigned-byte 8) (*)))
      (make-array (length value) :element-type '(unsigned-byte 8)
                                 :initial-contents value))
-    ((characterp value)
-     (let ((s (string value)))
-       (if (< (char-code value) 256)
-           (conslib.common:string-bytes s)
-           (conslib.common:to-octets s))))
-    ((stringp value)
-     (if (every (lambda (c) (< (char-code c) 256)) value)
-         (conslib.common:string-bytes value)
-         (conslib.common:to-octets value)))
+    ((or (characterp value) (stringp value))
+     (let ((s (if (characterp value) (string value) value)))
+       (if utf8-p
+           (conslib.common:to-octets s)
+           (conslib.common:string-bytes s))))
     (t (error "cut: invalid delimiter designator ~s" value))))
 
 (defun %cut-whitespace-mode (whitespace)
@@ -244,7 +240,7 @@ combinations or range lists."
          (no-partial-p (and utf8-p (eq mode :bytes) (not (null no-partial))))
          (ws-mode (%cut-whitespace-mode whitespace))
          (delim-vec (when delimiter
-                      (let ((b (%cut-octets delimiter)))
+                      (let ((b (%cut-octets delimiter utf8-p)))
                         (unless (cut.api:single-char-bytes-p b utf8-p)
                           (error "cut: the delimiter must be a single character"))
                         (if (zerop (length b))
@@ -258,7 +254,7 @@ combinations or range lists."
          (line-delim (if zero 0 10))
          (out-delim (cond
                       (output-delimiter
-                       (let ((b (%cut-octets output-delimiter)))
+                       (let ((b (%cut-octets output-delimiter utf8-p)))
                          (if (zerop (length b))
                              (make-array 1 :element-type '(unsigned-byte 8)
                                            :initial-element 0)
@@ -275,7 +271,7 @@ combinations or range lists."
       (error "cut: only-delimited makes sense only when operating on fields"))
     (let ((ranges (handler-case
                       (cut.api:parse-range-list
-                       (conslib.common:cstr (string list-spec)) fields-p
+                       (conslib.common:cstr (princ-to-string list-spec)) fields-p
                        (null out-delim))
                     (cut.api:list-error (e)
                       (error "cut: ~a" (cut.api:list-error-text e))))))
