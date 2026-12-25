@@ -2187,6 +2187,27 @@ say what else is counted."
                word-state))))
 
 #+avx512
+(defmacro sh1-64 (mask carry-bit)
+  "MASK moved up one byte, with CARRY-BIT from the last word as bit 0."
+  `(logand (logior (ash ,mask 1) ,carry-bit) #xFFFFFFFFFFFFFFFF))
+
+#+avx512
+(defmacro %le-mask-64 (c limit)
+  "The mask of the bytes of C that are at most the byte of the vector LIMIT."
+  `(mask64-bits (avx512bw:u8.64-mask<= ,c ,limit)))
+
+#+avx512
+(defmacro %eq-mask-64 (c byte)
+  "The mask of the bytes of C that equal the byte of the vector BYTE."
+  `(mask64-bits (avx512bw:u8.64-mask= ,c ,byte)))
+
+#+avx512
+(defmacro %tag-mask-64 (tags bit)
+  "The mask of the bytes of TAGS that have the bit of the vector BIT set."
+  `(mask64-bits (avx512bw:u8.64-mask/= (avx512bw:u8.64-and ,tags ,bit)
+                                       +utf8-v00+)))
+
+#+avx512
 (defmacro def-utf8-word-avx512-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2234,7 +2255,7 @@ say what else is counted."
                            (c-or (avx512bw:u8.64-or
                                   (avx512bw:u8.64-or c0 c1)
                                   (avx512bw:u8.64-or c2 c3))))
-                      (if (= (mask64-bits (avx512bw:u8.64-mask<= c-or v7f))
+                      (if (= (%le-mask-64 c-or v7f)
                              #xFFFFFFFFFFFFFFFF)
                           (progn
                             ,@(when lines
@@ -2268,7 +2289,7 @@ say what else is counted."
                           (return))))
            (when (< i loop-end)
              (let* ((c (avx512bw:u8.64-sap-ref sap i))
-                    (m-ascii (mask64-bits (avx512bw:u8.64-mask<= c v7f))))
+                    (m-ascii (%le-mask-64 c v7f)))
                (declare (type avx512bw:u8.64 c)
                         (type (unsigned-byte 64) m-ascii))
                ,@(when lines
@@ -2296,17 +2317,17 @@ say what else is counted."
                                       (avx512bw:u8.64-mask/= vis-tag
                                                              +utf8-v00+)))
                           (m-00-9f
-                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-v9f+)))
+                           (%le-mask-64 c +utf8-v9f+))
                           (m-00-bf
-                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vbf+)))
+                           (%le-mask-64 c +utf8-vbf+))
                           (m-00-c1
-                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vc1+)))
+                           (%le-mask-64 c +utf8-vc1+))
                           (m-00-df
-                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vdf+)))
+                           (%le-mask-64 c +utf8-vdf+))
                           (m-80-9f (logxor m-00-9f m-ascii))
                           (m-cont  (logxor m-00-bf m-ascii))
                           (m-c2
-                           (mask64-bits (avx512bw:u8.64-mask= c +utf8-vc2+)))
+                           (%eq-mask-64 c +utf8-vc2+))
                           (ws-ascii (if (zerop m-ascii) 0
                                         (ws-bits-512 c ws-lut)))
                           (vis-ascii (if (zerop m-ascii) 0
@@ -2320,27 +2341,16 @@ say what else is counted."
                          ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
                          ;; Arabic, ...)
                          (let* ((m-lead2 (logxor #xFFFFFFFFFFFFFFFF m-00-c1))
-                                (sh-c2 (logand (logior (ash m-c2 1)
-                                                       (ldb (byte 1 10)
-                                                            word-state))
-                                               #xFFFFFFFFFFFFFFFF))
+                                (sh-c2 (sh1-64 m-c2 (ldb (byte 1 10) word-state)))
                                 (c1-ctrl (logand sh-c2 m-80-9f))
                                 (ws2 (if posixly-correct
                                          0
                                          (logand sh-c2
-                                                 (mask64-bits
-                                                  (avx512bw:u8.64-mask=
-                                                   c +utf8-va0+)))))
-                                (sh-l2 (logand (logior (ash m-lead2 1)
-                                                       (ldb (byte 1 0)
-                                                            word-state))
-                                               #xFFFFFFFFFFFFFFFF))
+                                                 (%eq-mask-64 c +utf8-va0+))))
+                                (sh-l2 (sh1-64 m-lead2 (ldb (byte 1 0) word-state)))
                                 (end2 (logand m-cont sh-l2))
                                 (g2 (logand guar-lead m-lead2))
-                                (sh-g2 (logand (logior (ash g2 1)
-                                                       (ldb (byte 1 18)
-                                                            word-state))
-                                               #xFFFFFFFFFFFFFFFF))
+                                (sh-g2 (sh1-64 g2 (ldb (byte 1 18) word-state)))
                                 (guar2 (logand sh-g2 end2))
                                 (ws-all (logior ws-ascii ws2))
                                 (non-ascii-vis (logandc2 end2
@@ -2369,70 +2379,31 @@ say what else is counted."
                                                                  hi-nib)
                                          (avx512bw:u8.64-shuffle ws-lo-lut
                                                                  lo-nib)))
-                                (t-80 (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and ws-tag +utf8-v01+)
-                                        +utf8-v00+)))
-                                (t-81 (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and ws-tag +utf8-v02+)
-                                        +utf8-v00+)))
-                                (t-e280-b3 (mask64-bits
-                                            (avx512bw:u8.64-mask/=
-                                             (avx512bw:u8.64-and ws-tag
-                                                                 +utf8-v0c+)
-                                             +utf8-v00+)))
-                                (t-e281-b3 (mask64-bits
-                                            (avx512bw:u8.64-mask/=
-                                             (avx512bw:u8.64-and ws-tag
-                                                                 +utf8-v30+)
-                                             +utf8-v00+)))
-                                (t-9a (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and ws-tag +utf8-v40+)
-                                        +utf8-v00+)))
-                                (t-a0 (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and ws-tag +utf8-v20+)
-                                        +utf8-v00+)))
-                                (t-9f (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and ws-tag +utf8-v10+)
-                                        +utf8-v00+)))
-                                (t-82 (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and vis-tag +utf8-v10+)
-                                        +utf8-v00+)))
-                                (t-97-98 (mask64-bits
-                                          (avx512bw:u8.64-mask/=
-                                           (avx512bw:u8.64-and vis-tag
-                                                               +utf8-v20+)
-                                           +utf8-v00+)))
-                                (t-83 (mask64-bits
-                                       (avx512bw:u8.64-mask/=
-                                        (avx512bw:u8.64-and vis-tag +utf8-v40+)
-                                        +utf8-v00+)))
+                                (t-80 (%tag-mask-64 ws-tag +utf8-v01+))
+                                (t-81 (%tag-mask-64 ws-tag +utf8-v02+))
+                                (t-e280-b3 (%tag-mask-64 ws-tag +utf8-v0c+))
+                                (t-e281-b3 (%tag-mask-64 ws-tag +utf8-v30+))
+                                (t-9a (%tag-mask-64 ws-tag +utf8-v40+))
+                                (t-a0 (%tag-mask-64 ws-tag +utf8-v20+))
+                                (t-9f (%tag-mask-64 ws-tag +utf8-v10+))
+                                (t-82 (%tag-mask-64 vis-tag +utf8-v10+))
+                                (t-97-98 (%tag-mask-64 vis-tag +utf8-v20+))
+                                (t-83 (%tag-mask-64 vis-tag +utf8-v40+))
                                 (m-e2-safe (mask64-bits
                                             (avx512bw:u8.64-mask<=
                                              (avx512bw:u8.64- c +utf8-v94+)
                                              +utf8-v17+)))
-                                (m-00-ef (mask64-bits (avx512bw:u8.64-mask<=
-                                                       c +utf8-vef+)))
+                                (m-00-ef (%le-mask-64 c +utf8-vef+))
                                 (has-4b (or (/= m-00-ef #xFFFFFFFFFFFFFFFF)
                                             (not (zerop (logand word-state
                                                                 #xC003E0)))))
                                 (m-lead2 (logxor m-00-df m-00-c1))
                                 (m-lead3 (logxor m-00-ef m-00-df))
-                                (m-e0    (mask64-bits
-                                          (avx512bw:u8.64-mask= c +utf8-ve0+)))
-                                (m-ed    (mask64-bits
-                                          (avx512bw:u8.64-mask= c +utf8-ved+)))
-                                (m-e1    (mask64-bits
-                                          (avx512bw:u8.64-mask= c +utf8-ve1+)))
-                                (m-e2    (mask64-bits
-                                          (avx512bw:u8.64-mask= c +utf8-ve2+)))
-                                (m-e3    (mask64-bits
-                                          (avx512bw:u8.64-mask= c +utf8-ve3+)))
+                                (m-e0    (%eq-mask-64 c +utf8-ve0+))
+                                (m-ed    (%eq-mask-64 c +utf8-ved+))
+                                (m-e1    (%eq-mask-64 c +utf8-ve1+))
+                                (m-e2    (%eq-mask-64 c +utf8-ve2+))
+                                (m-e3    (%eq-mask-64 c +utf8-ve3+))
                                 (m-80-8f 0) (m-lead4 0) (m-f0 0) (m-f4 0)
                                 (m-emoji-b2 0))
                            (declare (type (unsigned-byte 64)
@@ -2443,21 +2414,13 @@ say what else is counted."
                                           m-e1 m-e2 m-e3 m-80-8f m-lead4 m-f0
                                           m-f4 m-emoji-b2))
                            (when has-4b
-                             (let ((m-00-8f (mask64-bits (avx512bw:u8.64-mask<=
-                                                          c +utf8-v8f+)))
-                                   (m-00-f4 (mask64-bits (avx512bw:u8.64-mask<=
-                                                          c +utf8-vf4+)))
-                                   (t-a4-a7 (mask64-bits
-                                             (avx512bw:u8.64-mask/=
-                                              (avx512bw:u8.64-and vis-tag
-                                                                  +utf8-v80+)
-                                              +utf8-v00+))))
+                             (let ((m-00-8f (%le-mask-64 c +utf8-v8f+))
+                                   (m-00-f4 (%le-mask-64 c +utf8-vf4+))
+                                   (t-a4-a7 (%tag-mask-64 vis-tag +utf8-v80+)))
                                (setf m-80-8f (logxor m-00-8f m-ascii)
                                      m-lead4 (logxor m-00-f4 m-00-ef)
-                                     m-f0    (mask64-bits (avx512bw:u8.64-mask=
-                                                           c +utf8-vf0+))
-                                     m-f4    (mask64-bits (avx512bw:u8.64-mask=
-                                                           c +utf8-vf4+))
+                                     m-f0    (%eq-mask-64 c +utf8-vf0+)
+                                     m-f4    (%eq-mask-64 c +utf8-vf4+)
                                      m-emoji-b2
                                      (logior (mask64-bits
                                               (avx512bw:u8.64-mask<=
