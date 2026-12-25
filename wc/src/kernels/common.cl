@@ -115,6 +115,57 @@ or 1..4 (valid completed character length)."
     ((<= byte #xF3) (values 0 #b0000100000))
     (t (values 0 0))))
 
+(defmacro %swar-kernel-word
+    ((c prev any start state) clines cwords mode)
+  "Count the 8 bytes of the word C.  CLINES and CWORDS say if lines and words
+are counted, and MODE is :STRICT, :FAST or NIL for the characters.  The other
+parameters are the kernel's state variables."
+  `(progn
+     ,@(when clines
+         `((incf lines (swar:new-line-count ,c))))
+     ,@(when cwords
+         `((step-3state-swar! (swar:gen-white-space-mask ,c)
+                              (swar:gen-ascii-vis-mask ,c)
+                              ,prev words
+                              ,any ,start)))
+     ,@(case mode
+         (:strict `((multiple-value-bind (c-count next-state)
+                        (swar:utf8-count-strict ,c ,state)
+                      (incf chars c-count)
+                      (setf ,state next-state))))
+         (:fast `((incf chars (swar:utf8-count-fast ,c)))))))
+
+(defmacro %swar-kernel-byte
+    ((b prev any start state) clines cwords mode)
+  "Count the byte B.  The parameters are as in %SWAR-KERNEL-WORD."
+  `(progn
+     ,@(when clines
+         `((when (= ,b 10) (incf lines))))
+     ,@(when cwords
+         `((ascii-word-step! ,b words ,prev ,any ,start)))
+     ,@(case mode
+         (:strict `((multiple-value-bind (end-len next-state)
+                        (utf8-step-byte ,b ,state)
+                      (when (> end-len 0) (incf chars))
+                      (setf ,state next-state))))
+         (:fast `((unless (= (logand ,b #xC0) #x80)
+                    (incf chars)))))))
+
+(defmacro %swar-kernel-values
+    ((prev any start state) clines cwords cchars strict-p)
+  "Return the values of a kernel that counts what CLINES, CWORDS and CCHARS
+say.  With STRICT-P the UTF-8 state is returned as well."
+  (cond
+    ((and cwords (and cchars strict-p))
+     `(values ,(if clines 'lines 'nil) words chars ,prev ,any ,start ,state))
+    (cwords
+     `(values ,(if clines 'lines 'nil) words ,(if cchars 'chars 'nil)
+              ,prev ,any ,start))
+    ((and cchars strict-p)
+     `(values ,(if clines 'lines 'nil) nil chars ,state))
+    (t
+     `(values ,(if clines 'lines 'nil) nil ,(if cchars 'chars 'nil)))))
+
 (defmacro gen-swar-kernel
     (sap size clines cwords cchars utf8
      &optional (init-in-word 0) (init-utf8-state 0))
@@ -123,6 +174,7 @@ or 1..4 (valid completed character length)."
                                       (or (eq (car utf8) 'quote)
                                           (eq (car utf8) 'function))
                                       (eq (cadr utf8) 'strict)))))
+         (mode (and cchars utf8 (if strict-p :strict :fast)))
          (loop-end (gensym "LOOP-END"))
          (i (gensym "I"))
          (c (gensym "C"))
@@ -152,66 +204,21 @@ or 1..4 (valid completed character length)."
        ;; 1. Branchless 8-byte SWAR loop
        (loop for ,i of-type fixnum from 0 below ,loop-end by 8
              for ,c of-type (unsigned-byte 64) = (sb-sys:sap-ref-64 ,sap ,i)
-             do
-             ,@(when clines
-                 `((incf lines (swar:new-line-count ,c))))
-             ,@(when cwords
-                 `((step-3state-swar! (swar:gen-white-space-mask ,c)
-                                      (swar:gen-ascii-vis-mask ,c)
-                                      ,prev-in-word words
-                                      ,any-event ,starts-with-vis)))
-             ,@(when (and cchars utf8)
-                 (if strict-p
-                     `((multiple-value-bind (c-count next-state)
-                           (swar:utf8-count-strict ,c ,utf8-state)
-                         (incf chars c-count)
-                         (setf ,utf8-state next-state)))
-                     `((incf chars (swar:utf8-count-fast ,c))))))
+             do (%swar-kernel-word
+                 (,c ,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
+                 ,clines ,cwords ,mode))
 
        ;; 2. Scalar tail for remaining 0 to 7 bytes
        (when (> ,size ,loop-end)
          (loop for ,j of-type fixnum from ,loop-end below ,size
                for ,b of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 ,sap ,j)
-               do
-               ,@(when clines
-                   `((when (= ,b 10) (incf lines))))
-               ,@(when cwords
-                   `((ascii-word-step! ,b words ,prev-in-word ,any-event
-                                       ,starts-with-vis)))
-               ,@(when (and cchars utf8)
-                   (if strict-p
-                       `((multiple-value-bind (end-len next-state)
-                             (utf8-step-byte ,b ,utf8-state)
-                           (when (> end-len 0) (incf chars))
-                           (setf ,utf8-state next-state)))
-                       `((unless (= (logand ,b #xC0) #x80)
-                           (incf chars)))))))
+               do (%swar-kernel-byte
+                   (,b ,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
+                   ,clines ,cwords ,mode)))
 
-       ,(cond
-          ((and cwords (and cchars strict-p))
-           `(values ,(if clines 'lines 'nil)
-                    words
-                    chars
-                    ,prev-in-word
-                    ,any-event
-                    ,starts-with-vis
-                    ,utf8-state))
-          (cwords
-           `(values ,(if clines 'lines 'nil)
-                    words
-                    ,(if cchars 'chars 'nil)
-                    ,prev-in-word
-                    ,any-event
-                    ,starts-with-vis))
-          ((and cchars strict-p)
-           `(values ,(if clines 'lines 'nil)
-                    nil
-                    chars
-                    ,utf8-state))
-          (t
-           `(values ,(if clines 'lines 'nil)
-                    nil
-                    ,(if cchars 'chars 'nil)))))))
+       (%swar-kernel-values
+        (,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
+        ,clines ,cwords ,cchars ,strict-p))))
 
 (defmacro def-swar-kernel (name (&rest args) &key lines words chars utf8)
   (let* ((word-arg (if (member 'init-in-word args) 'init-in-word 0))
