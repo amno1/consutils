@@ -1936,6 +1936,49 @@ says if characters are counted."
                         ,starts-with-vis))))
 
 #+avx2
+(defmacro %word-avx2-two-byte
+    (sap i c m-ascii m-cont m-lead2 m-c2 m-80-9f guar-lead ws-ascii vis-ascii
+      word-state prev-in-word words any-event starts-with-vis posixly-correct
+      chars chars-p)
+  "Count the block C, which holds only 1 and 2 byte characters.  CHARS-P
+says if characters are counted."
+  `(let* ((sh-c2 (sh1-32 ,m-c2 (ldb (byte 1 10) ,word-state)))
+          (c1-ctrl (logand sh-c2 ,m-80-9f))
+          (ws2 (if ,posixly-correct
+                   0
+                   (logand sh-c2
+                           (u8.32-movemask
+                            (u8.32= ,c +v32-va0+)))))
+          (sh-l2 (sh1-32 ,m-lead2 (ldb (byte 1 0) ,word-state)))
+          (end2 (logand ,m-cont sh-l2))
+          (g2 (logand ,guar-lead ,m-lead2))
+          (sh-g2 (sh1-32 g2 (ldb (byte 1 18) ,word-state)))
+          (guar2 (logand sh-g2 end2))
+          (ws-all (logior ,ws-ascii ws2))
+          (non-ascii-vis
+           (logandc2 end2 (logior ws2 c1-ctrl)))
+          (needs-check (logandc2 non-ascii-vis guar2))
+          (vis (logior ,vis-ascii non-ascii-vis)))
+     (declare (type (unsigned-byte 32)
+                    sh-c2 c1-ctrl ws2 sh-l2 end2 g2
+                    sh-g2
+                    guar2 ws-all non-ascii-vis
+                    needs-check vis))
+     (setf ,word-state
+           (logior (ldb (byte 1 31) ,m-lead2)
+                   (ash (ldb (byte 1 31) ,m-c2) 10)
+                   (ash (ldb (byte 1 31) g2) 18)))
+     ,@(when chars-p
+         `((incf ,chars
+                 (fpopcount (logior ,m-ascii end2)))))
+     (unless (zerop needs-check)
+       (tier2-filter-vis-32! ,sap ,i needs-check vis end2
+                             0
+                             ,posixly-correct))
+     (step-3state-32! ws-all vis ,prev-in-word ,words
+                      ,any-event ,starts-with-vis)))
+
+#+avx2
 (defmacro def-utf8-word-avx2-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2018,41 +2061,10 @@ says if characters are counted."
                                (zerop (logand word-state #xFBFBFE)))
                           ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
                           ;; Arabic, ...)
-                          (let* ((sh-c2 (sh1-32 m-c2 (ldb (byte 1 10) word-state)))
-                                 (c1-ctrl (logand sh-c2 m-80-9f))
-                                 (ws2 (if posixly-correct
-                                          0
-                                          (logand sh-c2
-                                                  (u8.32-movemask
-                                                   (u8.32= c +v32-va0+)))))
-                                 (sh-l2 (sh1-32 m-lead2 (ldb (byte 1 0) word-state)))
-                                 (end2 (logand m-cont sh-l2))
-                                 (g2 (logand guar-lead m-lead2))
-                                 (sh-g2 (sh1-32 g2 (ldb (byte 1 18) word-state)))
-                                 (guar2 (logand sh-g2 end2))
-                                 (ws-all (logior ws-ascii ws2))
-                                 (non-ascii-vis
-                                  (logandc2 end2 (logior ws2 c1-ctrl)))
-                                 (needs-check (logandc2 non-ascii-vis guar2))
-                                 (vis (logior vis-ascii non-ascii-vis)))
-                            (declare (type (unsigned-byte 32)
-                                           sh-c2 c1-ctrl ws2 sh-l2 end2 g2
-                                           sh-g2
-                                           guar2 ws-all non-ascii-vis
-                                           needs-check vis))
-                            (setf word-state
-                                  (logior (ldb (byte 1 31) m-lead2)
-                                          (ash (ldb (byte 1 31) m-c2) 10)
-                                          (ash (ldb (byte 1 31) g2) 18)))
-                            ,@(when chars
-                                `((incf chars
-                                        (fpopcount (logior m-ascii end2)))))
-                            (unless (zerop needs-check)
-                              (tier2-filter-vis-32! sap i needs-check vis end2
-                                                    0
-                                                    posixly-correct))
-                            (step-3state-32! ws-all vis prev-in-word words
-                                             any-event starts-with-vis))
+                          (%word-avx2-two-byte sap i c m-ascii m-cont m-lead2
+                            m-c2 m-80-9f guar-lead ws-ascii vis-ascii
+                            word-state prev-in-word words any-event
+                            starts-with-vis posixly-correct chars ,chars)
                           ;; General 3/4-byte path
                           (let* ((ws-tag (u64.4!
                                           (u8.32-and
