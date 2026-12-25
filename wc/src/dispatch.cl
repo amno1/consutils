@@ -43,6 +43,35 @@
                     ((find :avx2 *features*)   `(,avx2-fn ,@args))
                     (t                         `(,base-name ,@args)))))))
 
+(defmacro %with-kernel-calls (&body body)
+  "Run BODY with local macros that call the kernel named NAME.  They pass it the
+arguments that are bound where this form is used."
+  `(macrolet ((plain (name)
+                `(kernel-call ,name implementation sap size))
+              (worded (name)
+                `(kernel-call ,name implementation sap size init-in-word))
+              (stateful (name)
+                `(kernel-call ,name implementation sap size init-in-word
+                              init-utf8-state posixly-correct))
+              ;; For counts of lines or characters, but not of words.
+              (by-chars (strict chars ascii)
+                `(case char-mode
+                   (:chars-strict
+                    (kernel-call ,strict implementation sap size
+                                 (logand init-utf8-state #x3FF)))
+                   (:chars (plain ,chars))
+                   (t (plain ,ascii))))
+              (by-words (utf8 ascii)
+                `(if utf8-words-p
+                     (stateful ,utf8)
+                     (worded ,ascii)))
+              (by-both (strict utf8 ascii)
+                `(case char-mode
+                   (:chars-strict (stateful ,strict))
+                   (:chars (stateful ,utf8))
+                   (t (by-words ,utf8 ,ascii)))))
+     ,@body))
+
 (declaim (ftype (function * (values fixnum fixnum fixnum bit bit bit
                                     (unsigned-byte 24) &optional))
                 dispatch-kernel))
@@ -51,6 +80,7 @@
                         &optional (init-utf8-state 0)
                                   (utf8-words-p nil)
                                   (posixly-correct nil))
+  "Count the SIZE bytes at SAP with the kernel for what DISPATCH-MASK asks."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum size)
            (type bit init-in-word)
@@ -60,69 +90,26 @@
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation))
   (multiple-value-bind (lc wc cc v4 v5 v6 v7)
-      (case dispatch-mask
-        (0 nil)
-        (7
-         (case char-mode
-           (:chars-strict (kernel-call count-lines-words-and-chars-utf8-strict
-                                       implementation sap size init-in-word
-                                       init-utf8-state posixly-correct))
-           (:chars        (kernel-call count-lines-words-and-chars-utf8
-                                       implementation sap size init-in-word
-                                       init-utf8-state posixly-correct))
-           (t             (if utf8-words-p
-                              (kernel-call count-lines-words-and-chars-utf8
-                                           implementation sap size init-in-word
-                                           init-utf8-state posixly-correct)
-                              (kernel-call count-lines-words-and-chars-ascii
-                                           implementation sap size
-                                           init-in-word)))))
-        (1
-         (case char-mode
-           (:chars-strict (kernel-call count-chars-utf8-strict implementation
-                                       sap size (logand init-utf8-state #x3FF)))
-           (:chars
-            (kernel-call count-chars-utf8 implementation sap size))
-           (t
-            (kernel-call count-chars-ascii implementation sap size))))
-        (2
-         (if utf8-words-p
-             (kernel-call count-words-utf8 implementation sap size init-in-word
-                          init-utf8-state posixly-correct)
-             (kernel-call count-words-ascii implementation sap size
-                          init-in-word)))
-        (3
-         (case char-mode
-           (:chars-strict (kernel-call count-words-and-chars-utf8-strict
-                                       implementation sap size init-in-word
-                                       init-utf8-state posixly-correct))
-           (:chars        (kernel-call count-words-and-chars-utf8 implementation
-                                       sap size init-in-word init-utf8-state
-                                       posixly-correct))
-           (t             (if utf8-words-p
-                              (kernel-call count-words-and-chars-utf8
-                                           implementation sap size init-in-word
-                                           init-utf8-state posixly-correct)
-                              (kernel-call count-words-and-chars-ascii
-                                           implementation sap size
-                                           init-in-word)))))
-        (4
-         (kernel-call count-lines-ascii implementation sap size))
-        (5
-         (case char-mode
-           (:chars-strict (kernel-call count-lines-and-chars-utf8-strict
-                                       implementation sap size
-                                       (logand init-utf8-state #x3FF)))
-           (:chars
-            (kernel-call count-lines-and-chars-utf8 implementation sap size))
-           (t
-            (kernel-call count-lines-and-chars-ascii implementation sap size))))
-        (6
-         (if utf8-words-p
-             (kernel-call count-lines-and-words-utf8 implementation sap size
-                          init-in-word init-utf8-state posixly-correct)
-             (kernel-call count-lines-and-words-ascii implementation sap size
-                          init-in-word))))
+      (%with-kernel-calls
+        ;; The bits of the mask ask for characters, words and lines.
+        (case dispatch-mask
+          (0 nil)
+          (7 (by-both count-lines-words-and-chars-utf8-strict
+                      count-lines-words-and-chars-utf8
+                      count-lines-words-and-chars-ascii))
+          (1 (by-chars count-chars-utf8-strict count-chars-utf8
+                       count-chars-ascii))
+          (2 (by-words count-words-utf8 count-words-ascii))
+          (3 (by-both count-words-and-chars-utf8-strict
+                      count-words-and-chars-utf8
+                      count-words-and-chars-ascii))
+          (4 (plain count-lines-ascii))
+          (5 (by-chars count-lines-and-chars-utf8-strict
+                       count-lines-and-chars-utf8
+                       count-lines-and-chars-ascii))
+          (6 (by-words count-lines-and-words-utf8
+                       count-lines-and-words-ascii))))
+    ;; A kernel that counts words returns seven values, the others four.
     (if (logbitp 1 dispatch-mask)
         (values (the fixnum (or lc 0))
                 (the fixnum (or wc 0))
