@@ -59,7 +59,8 @@ for details about the options it supports.
 ~%~?" *invocation-name* *help-header* '("printenv")))
 
 (defun print-version (&optional (stream *standard-output*))
-  (print-version-info "printenv" "David MacKenzie and Richard Mlynarik" stream))
+  (print-version-info "printenv" "David MacKenzie and Richard Mlynarik"
+                      stream))
 
 (defun %style-argument (string option)
   (multiple-value-bind (style problem) (match-quoting-style string)

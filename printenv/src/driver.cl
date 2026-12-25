@@ -23,7 +23,8 @@
 
 (in-package :printenv)
 
-(sb-alien:define-alien-variable ("environ" %environ) sb-sys:system-area-pointer)
+(sb-alien:define-alien-variable ("environ" %environ)
+                                sb-sys:system-area-pointer)
 
 (defun %read-environ ()
   "Return C environ entries as raw byte-strings, or NIL when environ is NULL."
