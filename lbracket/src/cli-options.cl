@@ -29,7 +29,8 @@
   (action :eval :type (member :eval :help :version))
   (args (vector) :type simple-vector))
 
-(defun print-help (&optional (stream *standard-output*))
+(defun %print-help-usage (stream)
+  "Write the usage lines and the options to STREAM."
   (format stream "Usage: test EXPRESSION
   or:  test
   or:  [ EXPRESSION ]
@@ -42,7 +43,11 @@ Exit with the status determined by EXPRESSION.
       --version
          output version information and exit
 
-An omitted EXPRESSION defaults to false.  Otherwise,
+"))
+
+(defun %print-help-expressions (stream)
+  "Write the string and integer tests to STREAM."
+  (write-string "An omitted EXPRESSION defaults to false.  Otherwise,
 EXPRESSION is true or false and sets exit status.  It is one of:
 
   ( EXPRESSION )               EXPRESSION is true
@@ -65,7 +70,12 @@ EXPRESSION is true or false and sets exit status.  It is one of:
   INTEGER1 -lt INTEGER2   INTEGER1 is less than INTEGER2
   INTEGER1 -ne INTEGER2   INTEGER1 is not equal to INTEGER2
 
-  FILE1 -ef FILE2   FILE1 and FILE2 have the same device and inode numbers
+"
+                stream))
+
+(defun %print-help-files (stream)
+  "Write the file tests and the closing notes to STREAM."
+  (format stream "  FILE1 -ef FILE2   FILE1 and FILE2 have the same device and inode numbers
   FILE1 -nt FILE2   FILE1 is newer (modification date) than FILE2
   FILE1 -ot FILE2   FILE1 is older than FILE2
 
@@ -103,6 +113,12 @@ Your shell may have its own version of test and/or [, which usually supersedes
 the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
 ~%~?" *help-header* '("test")))
+
+(defun print-help (&optional (stream *standard-output*))
+  "Write the help text to STREAM."
+  (%print-help-usage stream)
+  (%print-help-expressions stream)
+  (%print-help-files stream))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "[" "Kevin Braunsdorf and Matthew Bradburn"
