@@ -46,7 +46,8 @@
     (make-load-form-saving-slots entry :environment environment))
 
   (defun %m (name type flags bits mask)
-    (make-mode-entry :name name :type type :flags flags :bits bits :mask mask)))
+    (make-mode-entry :name name :type type :flags flags
+                     :bits bits :mask mask)))
 
 (defmacro compile-time-list (&rest forms)
   "A list of the values of FORMS, which are evaluated while compiling.  The
@@ -234,7 +235,7 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
 
 (declaim (inline %round-up-p))
 (defun %round-up-p (str i val)
-  "Return true if VAL is to be rounded up for the fraction of STR at I."
+  "Return true if VAL should be rounded up, going by the fraction of STR at I."
   (declare (type cstring str)
            (type fixnum i))
   ;; Speeds go up to unsigned long, beyond fixnums.
@@ -247,7 +248,8 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
                  (position #\0 str :start (1+ i) :test-not #'char=))))))
 
 (defun %round-baud (str i val)
-  "Return VAL rounded by what STR holds from index I on, or NIL if invalid."
+  "Round VAL according to what STR holds from index I on.  Return NIL if that
+is not valid."
   (declare (type cstring str)
            (type fixnum i))
   ;; Speeds go up to unsigned long, beyond fixnums.
@@ -262,7 +264,7 @@ directly to *CONTROL-INFO* (allowing lazy initialization or filtering)."
           (t val))))
 
 (defun string-to-baud (arg)
-  "Parse ARG as a baud rate, a fraction rounding half to even.
+  "Parse ARG as a baud rate.  A fraction is rounded half to even.
 
 Also accepts \"exta\" and \"extb\".  Returns an integer, or NIL if invalid."
   ;; Parses numbers up to unsigned long (and beyond, before clamping):
@@ -408,7 +410,8 @@ Returns T on success, NIL on invalid format."
   (logior (logandc2 flags clear) set))
 
 (define-modify-macro %change (clear set) %changed
-  "Turn off the bits of CLEAR and then turn on the bits of SET in a flag word.")
+  "Turn off the bits of CLEAR and then turn on the bits of SET in a flag
+word.")
 
 (declaim (inline %toggle))
 (defun %toggle (flags bits on)
@@ -609,7 +612,8 @@ Returns T on success, NIL on invalid format."
            (return nil)))
        (let ((cflag-mask (logand #xFFFFFFFF
                                  (lognot (logior +cbaud+ +cibaud+)))))
-         (zerop (logand (logxor (tm-cflag mode1) (tm-cflag mode2)) cflag-mask)))
+         (zerop (logand (logxor (tm-cflag mode1) (tm-cflag mode2))
+                        cflag-mask)))
        (%speed-matches-p mode1 mode2)))
 
 
@@ -692,8 +696,8 @@ Returns T on success, NIL on invalid format."
   (setf *current-col* 0))
 
 (defun %print-control-chars (mode changed-only)
-  "Print the control characters of MODE, only those not at their sane value if
-CHANGED-ONLY; return true if any was printed."
+  "Print the control characters of MODE, and return true if any was printed.
+If CHANGED-ONLY is true, print only those that are not at their sane value."
   (declare (type termios-buf mode))
   (let ((printed nil))
     (dolist (ci *control-info* printed)
@@ -728,8 +732,8 @@ was.  CHANGED-ONLY shows only what differs from sane."
       t)))
 
 (defun %print-flags (mode changed-only)
-  "Print the flags of MODE, a line or more for each kind, only those that
-differ from sane if CHANGED-ONLY."
+  "Print the flags of MODE, with a line or more for each kind.  If CHANGED-ONLY
+is true, print only those that differ from sane."
   (declare (type termios-buf mode))
   (let ((type :control)
         (printed nil))
@@ -803,8 +807,8 @@ differ from sane if CHANGED-ONLY."
           :key #'control-entry-name :test #'string=)))
 
 (defun %usage-fail (control &rest args)
-  "Complain, point to --help and fail.  PROGRAM-USAGE-FAILURE would not do: it
-exits even where a library caller asked for a condition."
+  "Complain, point to --help and fail.  We cannot use PROGRAM-USAGE-FAILURE
+here, because it exits even when a library caller asked for a condition."
   (out-flush)
   (apply #'diag control args)
   (write-try-help *invocation-name*)
@@ -844,7 +848,8 @@ exits even where a library caller asked for a condition."
   t)
 
 (defun %apply-one-speed (kind name value checking-p mode)
-  "Set the KIND speed, given as NAME VALUE; true if MODE must be written."
+  "Set the KIND speed from the setting NAME and VALUE.  Return true if MODE
+must be written."
   (declare (type cstring value)
            (type termios-buf mode))
   (let ((baud (string-to-baud value)))
@@ -873,7 +878,7 @@ exits even where a library caller asked for a condition."
           :test #'string=))
 
 (defun %apply-valued (name value checking-p device-name mode)
-  "Apply the setting NAME with VALUE; true if MODE must be written."
+  "Apply the setting NAME with VALUE.  Return true if MODE must be written."
   (declare (type cstring name)
            (type cstring value)
            (type termios-buf mode))
@@ -892,7 +897,8 @@ exits even where a library caller asked for a condition."
       (t (set-window-size nil (size) device-name) nil))))
 
 (defun %apply-word (arg checking-p device-name mode)
-  "Apply ARG, which is no mode or control name; true if MODE must be written."
+  "Apply ARG, which is not a mode or control name.  Return true if MODE must be
+written."
   (declare (type cstring arg)
            (type termios-buf mode))
   (cond
@@ -950,7 +956,8 @@ Returns whether MODE must be written, and how many elements were used."
        (values (%apply-word arg checking-p device-name mode) 1)))))
 
 (defun %check-speed-symmetry (mode)
-  "Fail if MODE could not take the input and output speeds both asked for."
+  "Fail if MODE could not take both the input and the output speed that were
+asked for."
   (declare (type termios-buf mode))
   (when (and *last-ibaud* *last-obaud*
              (or (/= (tm-ispeed mode) *last-ibaud*)

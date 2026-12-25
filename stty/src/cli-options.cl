@@ -16,8 +16,9 @@
 
 ;;; Commentary:
 
-;;; Pass-1 option parsing for stty mimicking getopt_long(..., "-agF:", longopts)
-;;; with opterr=0 and NULL placeholder preservation for settings slots.
+;;; The first pass of option parsing for stty.  It mimics
+;;; getopt_long(..., "-agF:", longopts) with opterr=0, and keeps NULL
+;;; placeholders in the slots of the settings.
 
 ;;; Code:
 
