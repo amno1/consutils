@@ -1979,13 +1979,11 @@ says if characters are counted."
                       ,any-event ,starts-with-vis)))
 
 #+avx2
-(defmacro %word-avx2-general
-    (sap i c sc m-ascii m-cont m-80-9f m-ge-e0 m-lead2 m-c2 lo-nib hi-nib
-      vis-tag guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut word-state
-      prev-in-word words any-event starts-with-vis posixly-correct chars
-      chars-p)
-  "Count the block C, which has 3 or 4 byte characters.  CHARS-P says if
-characters are counted."
+(defmacro %with-ws-tags-32 ((ws-hi-lut ws-lo-lut hi-nib lo-nib vis-tag)
+                            &body body)
+  "Run BODY with the masks of the tag bits bound: T-80, T-81, T-80-8A, T-AX,
+T-9F, T-A0, T-9A, T-E280-B3, T-E281-B3, T-82, T-97-98 and T-83.  The
+parameters are the tables and vectors that the tags are looked up with."
   `(let* ((ws-tag (u64.4!
                    (u8.32-and
                     (u8.32-shuffle ,ws-hi-lut ,hi-nib)
@@ -2002,47 +2000,72 @@ characters are counted."
           (t-e281-b3 (logior t-9f t-a0))
           (t-82 (%tag-bits-32 vtag64 3))
           (t-97-98 (%tag-bits-32 vtag64 2))
-          (t-83 (%tag-bits-32 vtag64 1))
-          (m-e1 (u8.32-movemask (u8.32= ,c +v32-ve1+)))
-          (m-e2 (u8.32-movemask (u8.32= ,c +v32-ve2+)))
-          (m-e3 (u8.32-movemask (u8.32= ,c +v32-ve3+)))
-          (m-e2-safe (u8.32-movemask
-                      (u8.32=
-                       (u8.32-sat- (u8.32- ,c +v32-v94+)
-                                   +v32-v17+)
-                       +v32-v0+)))
-          (m-ge-f0 (logandc2
-                    (u8.32-movemask
-                     (u8.32! (s8.32> ,sc +v32-m17+)))
-                    ,m-ascii))
-          (has-4b (or (not (zerop m-ge-f0))
-                      (not (zerop (logand ,word-state
-                                          #xC003E0)))))
-          (m-lead3 (logxor ,m-ge-e0 m-ge-f0))
-          (m-e0 (u8.32-movemask (u8.32= ,c +v32-e0+)))
-          (m-ed (u8.32-movemask (u8.32= ,c +v32-ed+)))
-          (m-lead4 0) (m-80-8f 0) (m-f0 0) (m-f4 0)
-          (m-emoji-b2 0))
+          (t-83 (%tag-bits-32 vtag64 1)))
      (declare (type (unsigned-byte 32)
-                    t-80 t-81 t-80-8a t-ax t-9f t-a0
-                    t-9a
-                    t-e280-b3 t-e281-b3 t-82 t-97-98
-                    t-83
-                    m-e1 m-e2 m-e3 m-e2-safe m-ge-f0
-                    m-lead3 m-e0 m-ed
-                    m-lead4 m-80-8f m-f0 m-f4
-                    m-emoji-b2))
-     (when has-4b
-       (%word-avx2-four-byte ,c ,sc ,m-ascii m-ge-f0
-         ,vis-tag m-lead4 m-80-8f m-f0 m-f4 m-emoji-b2))
-     (%word-avx2-classify ,sap ,i ,m-ascii ,m-cont ,m-lead2
-       m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4 ,m-80-9f
-       m-80-8f ,m-c2 m-e1 m-e2 m-e3 t-80 t-81 t-e280-b3
-       t-e281-b3 t-9a t-a0 t-9f t-82 t-83 t-97-98
-       m-e2-safe m-emoji-b2 ,guar-lead ,ws-ascii
-       ,vis-ascii ,word-state ,prev-in-word ,words
-       ,any-event ,starts-with-vis ,posixly-correct ,chars
-       ,chars-p)))
+                    t-80 t-81 t-80-8a t-ax t-9f t-a0 t-9a
+                    t-e280-b3 t-e281-b3 t-82 t-97-98 t-83))
+     ,@body))
+
+#+avx2
+(defmacro %word-avx2-general
+    (sap i c sc m-ascii m-cont m-80-9f m-ge-e0 m-lead2 m-c2 lo-nib hi-nib
+      vis-tag guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut word-state
+      prev-in-word words any-event starts-with-vis posixly-correct chars
+      chars-p)
+  "Count the block C, which has 3 or 4 byte characters.  CHARS-P says if
+characters are counted."
+  `(%with-ws-tags-32 (,ws-hi-lut ,ws-lo-lut ,hi-nib ,lo-nib ,vis-tag)
+     (let* ((m-e1 (u8.32-movemask (u8.32= ,c +v32-ve1+)))
+            (m-e2 (u8.32-movemask (u8.32= ,c +v32-ve2+)))
+            (m-e3 (u8.32-movemask (u8.32= ,c +v32-ve3+)))
+            (m-e2-safe (u8.32-movemask
+                        (u8.32=
+                         (u8.32-sat- (u8.32- ,c +v32-v94+)
+                                     +v32-v17+)
+                         +v32-v0+)))
+            (m-ge-f0 (logandc2
+                      (u8.32-movemask
+                       (u8.32! (s8.32> ,sc +v32-m17+)))
+                      ,m-ascii))
+            (has-4b (or (not (zerop m-ge-f0))
+                        (not (zerop (logand ,word-state
+                                            #xC003E0)))))
+            (m-lead3 (logxor ,m-ge-e0 m-ge-f0))
+            (m-e0 (u8.32-movemask (u8.32= ,c +v32-e0+)))
+            (m-ed (u8.32-movemask (u8.32= ,c +v32-ed+)))
+            (m-lead4 0) (m-80-8f 0) (m-f0 0) (m-f4 0)
+            (m-emoji-b2 0))
+       (declare (type (unsigned-byte 32)
+                      m-e1 m-e2 m-e3 m-e2-safe m-ge-f0
+                      m-lead3 m-e0 m-ed
+                      m-lead4 m-80-8f m-f0 m-f4
+                      m-emoji-b2))
+       (when has-4b
+         (%word-avx2-four-byte ,c ,sc ,m-ascii m-ge-f0
+           ,vis-tag m-lead4 m-80-8f m-f0 m-f4 m-emoji-b2))
+       (%word-avx2-classify ,sap ,i ,m-ascii ,m-cont ,m-lead2
+         m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4 ,m-80-9f
+         m-80-8f ,m-c2 m-e1 m-e2 m-e3 t-80 t-81 t-e280-b3
+         t-e281-b3 t-9a t-a0 t-9f t-82 t-83 t-97-98
+         m-e2-safe m-emoji-b2 ,guar-lead ,ws-ascii
+         ,vis-ascii ,word-state ,prev-in-word ,words
+         ,any-event ,starts-with-vis ,posixly-correct ,chars
+         ,chars-p))))
+
+#+avx2
+(defmacro %ascii-ws-32 (c hi-mask)
+  "The white space mask of the ASCII bytes of C.  HI-MASK marks the others."
+  `(if (= ,hi-mask #xFFFFFFFF)
+       0
+       (ws-bits-32 ,c +v32-v0+ +v32-v9+ +v32-v4+ +v32-v32+)))
+
+#+avx2
+(defmacro %ascii-vis-32 (c hi-mask)
+  "The visible character mask of the ASCII bytes of C.  HI-MASK marks the
+others."
+  `(if (= ,hi-mask #xFFFFFFFF)
+       0
+       (vis-bits-32 ,c +v32-v0+ +v32-v33+ +v32-v93+)))
 
 #+avx2
 (defmacro %word-avx2-non-ascii
@@ -2076,14 +2099,8 @@ HI-MASK marks those bytes.  CHARS-P says if characters are counted."
           (guar-lead (logxor #xFFFFFFFF
                              (u8.32-movemask
                               (u8.32= vis-tag +v32-v0+))))
-          (ws-ascii (if (= ,hi-mask #xFFFFFFFF)
-                        0
-                        (ws-bits-32 ,c +v32-v0+ +v32-v9+
-                                    +v32-v4+ +v32-v32+)))
-          (vis-ascii (if (= ,hi-mask #xFFFFFFFF)
-                         0
-                         (vis-bits-32 ,c +v32-v0+ +v32-v33+
-                                      +v32-v93+))))
+          (ws-ascii (%ascii-ws-32 ,c ,hi-mask))
+          (vis-ascii (%ascii-vis-32 ,c ,hi-mask)))
      (declare (type (unsigned-byte 32)
                     m-ascii m-cont m-80-9f m-ge-c2 m-ge-e0
                     m-lead2 m-c2 guar-lead ws-ascii
