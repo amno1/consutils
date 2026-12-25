@@ -53,7 +53,8 @@
 (defparameter *small-primes* #.(%build-small-primes +small-prime-limit+)
   "Odd and even primes up to +SMALL-PRIME-LIMIT+.")
 
-(declaim (type simple-vector *mr-32-bases* *mr-64-bases* *mr-deterministic-bases*))
+(declaim (type simple-vector *mr-32-bases* *mr-64-bases*
+               *mr-deterministic-bases*))
 (defparameter *mr-32-bases* #(2 7 61))
 (defparameter *mr-64-bases* #(2 325 9375 28178 450775 9780504 1795265022))
 (defparameter *mr-deterministic-bases*
