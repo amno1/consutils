@@ -1124,6 +1124,18 @@ wc."
                                                          (ash ,k 3)))))
                       ,clr (logand ,clr (1- ,clr)))))))
 
+(defmacro %swar-c1-bytes (c hi lo sh-c2 posixly-correct c1-ctrl ws2)
+  "Look at the bytes after C2, in SH-C2.  Sets C1-CTRL to the C1 controls
+and, unless POSIXLY-CORRECT, WS2 to the no-break spaces."
+  `(unless (zerop ,sh-c2)
+     (setf ,c1-ctrl
+           (logand ,sh-c2
+                   (logandc2
+                    ,hi (swar:gen-ge-hi-mask ,lo ,hi #xA0))))
+     (unless ,posixly-correct
+       (setf ,ws2
+             (logand ,sh-c2 (swar:gen-eq-mask ,c #xA0))))))
+
 (defmacro %swar-two-byte-stage
     (c hi lo m-lead2 m-cont word-state posixly-correct end2 guar2 c1-ctrl ws2
       next-ws)
@@ -1152,14 +1164,8 @@ are in LO and HI.  Sets END2, GUAR2, C1-CTRL and WS2, and adds to NEXT-WS."
                              (ash ,m-lead2 -63)
                              (ash (ash m-c2 -63) 10)
                              (ash (ash g2 -63) 18)))
-       (unless (zerop sh-c2)
-         (setf ,c1-ctrl
-               (logand sh-c2
-                       (logandc2
-                        ,hi (swar:gen-ge-hi-mask ,lo ,hi #xA0))))
-         (unless ,posixly-correct
-           (setf ,ws2
-                 (logand sh-c2 (swar:gen-eq-mask ,c #xA0))))))))
+       (%swar-c1-bytes ,c ,hi ,lo sh-c2 ,posixly-correct
+         ,c1-ctrl ,ws2))))
 
 (defmacro %swar-split-e0-e3 (c m-e0-e3 m-e0 m-e1 m-e2 m-e3)
   "Sort the lead bytes E0 to E3 of the word C, in M-E0-E3, into M-E0, M-E1,
@@ -1738,14 +1744,8 @@ CHARS-P says if characters are counted."
                        (declare (type (unsigned-byte 64)
                                       m-cont end2 m-c2 sh-c2 g2 guar2 c1-ctrl
                                       ws2))
-                       (unless (zerop sh-c2)
-                         (setf c1-ctrl
-                               (logand sh-c2
-                                       (logandc2
-                                        hi (swar:gen-ge-hi-mask lo hi #xA0))))
-                         (unless posixly-correct
-                           (setf ws2
-                                 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))
+                       (%swar-c1-bytes c hi lo sh-c2 posixly-correct c1-ctrl
+                         ws2)
                        (setf word-state
                              (logior (ash m-ge-c2 -63)
                                      (ash (ash m-c2 -63) 10)
