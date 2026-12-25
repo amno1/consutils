@@ -21,8 +21,8 @@
 ;;;
 ;;;   * if standard output is a pipe, the buffer is vmsplice(2)d into it
 ;;;     over and over: the kernel takes references to the pages instead
-;;;     of copying them (SPLICE_F_GIFT: we never to change them,
-;;;   * otherwise it is vmsplice(2)d into our own pip and
+;;;     of copying them (SPLICE_F_GIFT: we never change them),
+;;;   * otherwise it is vmsplice(2)d into our own pipe and
 ;;;     splice(2)d from there to standard output;
 ;;;   * if that does not work out before any output was produced
 ;;;     (no splice, an output that refuses it), plain write(2) of a
