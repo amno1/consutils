@@ -34,6 +34,19 @@
 (defclass src (cl-source-file)
   ((type :initform "cl")))
 
+;; Without SIMD the fasls get names of their own.  ASDF only compares file
+;; times, so it would otherwise load the fasls of the other kind of build.
+(defmethod output-files :around ((operation compile-op) (component src))
+  (multiple-value-bind (files translatedp) (call-next-method)
+    (if (member :cat-avx2 *features*)
+        (values files translatedp)
+        (values (mapcar (lambda (file)
+                          (make-pathname
+                           :name (format nil "~a-generic" (pathname-name file))
+                           :defaults file))
+                        files)
+                t))))
+
 (defsystem :cat/api
   :description "cat program (API)"
   :author "Arthur Miller <arthur.miller@live.com>"

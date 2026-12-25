@@ -230,5 +230,8 @@ artifacts.
 ```sh
 make                 # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
 make test            # kernel tests, then tests/test-gnu.sh (needs GNU cat)
-CAT_NO_SIMD=1 make   # portable build without the AVX-512 kernels
+CAT_NO_SIMD=1 make   # portable build without the SIMD kernels
 ```
+
+`make` only looks at file times, so use `make -B` when you switch between the
+portable build and the normal one.
