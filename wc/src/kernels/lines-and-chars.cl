@@ -180,6 +180,22 @@
                                   (the fixnum chars))))))
 
 #+avx512
+(defmacro %strict-tail (sap from size line-count chars state)
+  "Count the lines and characters of the bytes FROM to SIZE at SAP one at a
+time, going on from LINE-COUNT lines, CHARS characters and the UTF-8 STATE.
+Return the line count, NIL, the character count and the new state."
+  `(loop with lines of-type (unsigned-byte 64) = ,line-count
+         for j of-type fixnum from ,from below ,size
+         for byte = (sb-sys:sap-ref-8 ,sap j)
+         do (when (= byte 10) (incf lines))
+            (multiple-value-bind (end-len next-state)
+                (utf8-step-byte byte ,state)
+              (when (> end-len 0) (incf ,chars))
+              (setf ,state next-state))
+         finally (return (values (the fixnum lines) nil (the fixnum ,chars)
+                                 ,state))))
+
+#+avx512
 (defun count-lines-and-chars-utf8-strict-avx512
     (sap size &optional (init-utf8-state 0))
   (declare (type fixnum size)
@@ -226,15 +242,6 @@
         (chunk 320 la1)
         (chunk 384 la2)
         (chunk 448 la3)))
-    (loop with lines of-type (unsigned-byte 64) = (+ la0 la1 la2 la3)
-          for j of-type fixnum from loop-end below size
-          for byte = (sb-sys:sap-ref-8 sap j)
-          do (when (= byte 10) (incf lines))
-             (multiple-value-bind (end-len next-state)
-                 (utf8-step-byte byte utf8-state)
-               (when (> end-len 0) (incf chars))
-               (setf utf8-state next-state))
-          finally (return (values (the fixnum lines) nil (the fixnum chars)
-                                  utf8-state)))))
+    (%strict-tail sap loop-end size (+ la0 la1 la2 la3) chars utf8-state)))
 
 ;;; kernels/lines-and-chars.cl ends here
