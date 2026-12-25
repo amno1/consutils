@@ -420,63 +420,73 @@ NIL)."
                                   &optional))
                 %parse-datetime))
 
+(declaim (inline %trimmed-bounds))
+(defun %trimmed-bounds (str start end)
+  "Return where STR[START..END) begins and ends without the blanks around it."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (let ((ws (or (position-if-not #'%ws-char-p str :start start :end end)
+                end)))
+    (values ws
+            (if (< ws end)
+                (1+ (or (position-if-not #'%ws-char-p str
+                                         :start ws :end end :from-end t)
+                        ws))
+                ws))))
+
+(declaim (inline %epoch-seconds))
+(defun %epoch-seconds (str start end)
+  "Return the whole seconds the digits STR[START..END) give.  Return NIL if
+they are not all digits, or are too many."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (when (%all-digits-p str start end)
+    (let ((nz (loop for i of-type fixnum from start
+                    while (and (< i end) (char= (char str i) #\0))
+                    finally (return i))))
+      (declare (type fixnum nz))
+      (cond ((> (- end nz) 18) nil)
+            ((= nz end) 0)
+            (t (the (integer 0 999999999999999999)
+                    (parse-integer str :start nz :end end)))))))
+
+(declaim (inline %epoch-fraction))
+(defun %epoch-fraction (str start end)
+  "Return the nanoseconds the fraction digits STR[START..END) give, or NIL if
+they are not all digits."
+  (declare (type cstring str)
+           (type fixnum start end))
+  (loop with acc of-type (unsigned-byte 32) = 0
+        with fdigits of-type (integer 0 9) = 0
+        for i of-type fixnum from start below end
+        for c = (char str i)
+        unless (decimal-digit-char-p c :ascii)
+          do (return nil)
+        when (< fdigits 9)
+          do (setf acc (+ (* acc 10) (- (char-code c) 48)))
+             (incf fdigits)
+        finally (return (if (plusp fdigits)
+                            (the nsec (* acc (pow10 (- 9 fdigits))))
+                            0))))
+
 (defun %parse-epoch-string (str &optional (start 0) (end (length str)))
   "Parse @[-]SECONDS[.FRAC] (or [,FRAC]) in STR[START..END).
 Returns (VALUES SEC NSEC T) or (VALUES NIL NIL NIL)."
   (declare (type cstring str)
            (type fixnum start end))
-  (let* ((ws (or (position-if-not #'%ws-char-p str :start start :end end)
-                 end))
-         (we (if (< ws end)
-                 (1+ (or (position-if-not #'%ws-char-p str
-                                          :start ws :end end :from-end t)
-                         ws))
-                 ws)))
+  (multiple-value-bind (ws we) (%trimmed-bounds str start end)
     (when (or (= ws we) (char/= (char str ws) #\@))
       (return-from %parse-epoch-string (values nil nil nil)))
-    (let ((pos (1+ ws))
-          (neg nil))
-      (declare (type fixnum pos))
-      (when (< pos we)
-        (let ((c (char str pos)))
-          (cond ((char= c #\-) (setf neg t) (incf pos))
-                ((char= c #\+) (incf pos)))))
-      (let* ((sep (or (position #\. str :start pos :end we)
-                      (position #\, str :start pos :end we)))
-             (int-end (or sep we))
-             (frac-start (if sep (1+ sep) we)))
-        (unless (%all-digits-p str pos int-end)
-          (return-from %parse-epoch-string (values nil nil nil)))
-        (let ((nz pos))
-          (declare (type fixnum nz))
-          (loop while (and (< nz int-end) (char= (char str nz) #\0))
-                do (incf nz))
-          (when (> (- int-end nz) 18)
-            (return-from %parse-epoch-string (values nil nil nil)))
-          (let ((sec (if (= nz int-end)
-                         0
-                         (the (integer 0 999999999999999999)
-                              (parse-integer str :start nz :end int-end))))
-                (acc 0)
-                (fdigits 0))
-            (declare (type (unsigned-byte 32) acc)
-                     (type (integer 0 9) fdigits))
-            (loop for i of-type fixnum from frac-start below we
-                  for c = (char str i)
-                  unless (decimal-digit-char-p c :ascii)
-                    do (return-from %parse-epoch-string (values nil nil nil))
-                  when (< fdigits 9)
-                    do (setf acc (+ (* acc 10) (- (char-code c) 48)))
-                       (incf fdigits))
-            (let ((nsec (if (plusp fdigits)
-                            (the nsec (* acc (pow10 (- 9 fdigits))))
-                            0)))
-              (declare (type nsec nsec))
-              (if neg
-                  (if (zerop nsec)
-                      (values (- sec) 0 t)
-                      (values (- (- sec) 1) (- 1000000000 nsec) t))
-                  (values sec nsec t)))))))))
+    (let* ((sign (and (< (1+ ws) we) (find (char str (1+ ws)) "-+")))
+           (pos (if sign (+ ws 2) (1+ ws)))
+           (sep (or (position #\. str :start pos :end we)
+                    (position #\, str :start pos :end we)))
+           (sec (%epoch-seconds str pos (or sep we)))
+           (nsec (%epoch-fraction str (if sep (1+ sep) we) we)))
+      (cond ((not (and sec nsec)) (values nil nil nil))
+            ((not (eql sign #\-)) (values sec nsec t))
+            ((zerop nsec) (values (- sec) 0 t))
+            (t (values (- (- sec) 1) (- 1000000000 nsec) t))))))
 
 (defun %extract-inline-tz (str)
   "If STR begins with TZ=\"...\", return (VALUES TZ-VAL REST) else (VALUES NIL

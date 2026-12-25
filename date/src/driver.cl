@@ -100,62 +100,90 @@ true if all of it could be done."
                                       out-fd)
                    (sb-posix:close (sb-sys:fd-stream-fd stream)))))))))
 
+(defun %config-format (config)
+  "Return the format to print the time with, as CONFIG asks."
+  (adjust-resolution (or (date-config-format config)
+                         (if (date-config-get-resolution config)
+                             "%s.%N"
+                             (default-date-format)))))
+
+(defun %reference-time (filename)
+  "Return the time FILENAME was modified, as seconds and nanoseconds, or
+diagnose and return NIL."
+  (multiple-value-bind (sec nsec err) (file-mtime filename)
+    (cond (err (diag-errno err "~a" (quotef-arg filename))
+               nil)
+          (t (values sec nsec)))))
+
+(defun %posix-time (operand tz)
+  "Return the time the POSIX operand OPERAND gives in the zone TZ, or diagnose
+and return NIL."
+  (multiple-value-bind (sec nsec valid) (parse-posix-time operand tz)
+    (cond (valid (values sec nsec))
+          (t (diag "invalid date ~a" (quote-arg operand))
+             nil))))
+
+(defun %datestr-time (datestr tz)
+  "Return the time DATESTR describes in the zone TZ, or diagnose and return
+NIL."
+  (multiple-value-bind (sec nsec valid) (parse-datetime datestr tz)
+    (cond (valid (values sec nsec))
+          (t (diag "invalid date ~a" (quote-arg datestr))
+             nil))))
+
+(defun %time-now ()
+  "Return the current time, or diagnose and return NIL."
+  (multiple-value-bind (sec nsec-or-err) (current-time)
+    (cond (sec (values sec nsec-or-err))
+          (t (diag-errno nsec-or-err "cannot get current time")
+             nil))))
+
+(defun %requested-time (config tz)
+  "Return the seconds and nanoseconds of the time CONFIG asks for, in the zone
+TZ.  Return NIL, after a diagnostic, if it cannot be had."
+  (let ((datestr (or (date-config-set-datestr config)
+                     (date-config-datestr config))))
+    (cond
+      ((date-config-reference config)
+       (%reference-time (date-config-reference config)))
+      ((date-config-get-resolution config) (time-resolution))
+      ((date-config-posix-operand config)
+       (%posix-time (date-config-posix-operand config) tz))
+      (datestr (%datestr-time datestr tz))
+      (t (%time-now)))))
+
+(defun %set-clock (sec nsec)
+  "Set the system clock to SEC and NSEC; return true if that worked."
+  (let ((err (set-system-time sec nsec)))
+    (when err
+      (diag-errno err "cannot set date"))
+    (not err)))
+
+(defun %convert-time (config format use-c tz out-fd)
+  "Print the one time CONFIG asks for, and set the clock to it first if asked
+to.  Return true if all of that worked."
+  (multiple-value-bind (sec nsec) (%requested-time config tz)
+    (when sec
+      ;; A POSIX operand sets the clock, as -s does.
+      (let* ((set-p (or (date-config-set-date config)
+                        (and (date-config-posix-operand config)
+                             (not (date-config-reference config))
+                             (not (date-config-get-resolution config)))))
+             (was-set (or (not set-p) (%set-clock sec nsec)))
+             (shown (%show-date-line format use-c sec nsec tz
+                                     (date-config-debug config) out-fd)))
+        (and was-set shown)))))
+
 (defun run (config &key (out-fd 1))
   "Execute date according to CONFIG; returns exit status."
-  (let* ((raw-fmt (or (date-config-format config)
-                      (if (date-config-get-resolution config)
-                          "%s.%N"
-                          (default-date-format))))
-         (format (adjust-resolution raw-fmt))
-         (use-c (date-config-format-in-c-locale config))
-         (tz (or (date-config-tzstring config) (sb-ext:posix-getenv "TZ")))
-         (debug (date-config-debug config))
-         (ok t))
-    (if (date-config-batch-file config)
-        (setf ok (%batch-convert (date-config-batch-file config) format use-c tz
-                                 debug out-fd))
-        (let ((sec nil) (nsec 0) (set-p (date-config-set-date config)))
-          (cond
-            ((date-config-reference config)
-             (multiple-value-bind (s ns err)
-                 (file-mtime (date-config-reference config))
-               (when err
-                 (diag-errno err "~a"
-                             (quotef-arg (date-config-reference config)))
-                 (return-from run 1))
-               (setf sec s nsec ns)))
-            ((date-config-get-resolution config)
-             (multiple-value-bind (rs rns) (time-resolution)
-               (setf sec rs nsec rns)))
-            ((date-config-posix-operand config)
-             (setf set-p t)
-             (multiple-value-bind (s ns valid)
-                 (parse-posix-time (date-config-posix-operand config) tz)
-               (unless valid
-                 (diag "invalid date ~a"
-                       (quote-arg (date-config-posix-operand config)))
-                 (return-from run 1))
-               (setf sec s nsec ns)))
-            ((or (date-config-datestr config) (date-config-set-datestr config))
-             (let ((ds (or (date-config-set-datestr config)
-                           (date-config-datestr config))))
-               (multiple-value-bind (s ns valid) (parse-datetime ds tz)
-                 (unless valid
-                   (diag "invalid date ~a" (quote-arg ds))
-                   (return-from run 1))
-                 (setf sec s nsec ns))))
-            (t
-             (multiple-value-bind (s ns-or-err) (current-time)
-               (unless s
-                 (diag-errno ns-or-err "cannot get current time")
-                 (return-from run 1))
-               (setf sec s nsec ns-or-err))))
-          (when set-p
-            (let ((err (set-system-time sec nsec)))
-              (when err
-                (diag-errno err "cannot set date")
-                (setf ok nil))))
-          (unless (%show-date-line format use-c sec nsec tz debug out-fd)
-            (setf ok nil))))
-    (if ok 0 1)))
+  (let ((format (%config-format config))
+        (use-c (date-config-format-in-c-locale config))
+        (tz (or (date-config-tzstring config) (sb-ext:posix-getenv "TZ")))
+        (file (date-config-batch-file config)))
+    (if (if file
+            (%batch-convert file format use-c tz (date-config-debug config)
+                            out-fd)
+            (%convert-time config format use-c tz out-fd))
+        0
+        1)))
 ;;; driver.cl ends here
