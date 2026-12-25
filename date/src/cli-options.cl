@@ -135,7 +135,8 @@ Mandatory arguments to long options are mandatory for short options too.
     (#\I
      (%set-output-format config
                          (if value
-                             (%argmatch-time-spec value "--iso-8601" *iso-specs*)
+                             (%argmatch-time-spec value "--iso-8601"
+                                                  *iso-specs*)
                              "%Y-%m-%d")
                          t))
     (#\r

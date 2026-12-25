@@ -882,7 +882,8 @@ such number joined to its time."
           do (if (%dt-comma-p str tok-start)
                  (progn (push (subseq str tok-start (1+ tok-start)) tokens)
                         (setf i (1+ tok-start)))
-                 (let* ((word-end (loop for k of-type fixnum from tok-start below end
+                 (let* ((word-end (loop for k of-type fixnum from tok-start
+                                        below end
                                         when (or (%ws-char-p (char str k))
                                                  (%dt-comma-p str k))
                                           return k
@@ -890,7 +891,8 @@ such number joined to its time."
                         (split (%iso-split-pos str tok-start word-end))
                         ;; GNU wants more than an hour after the T.
                         (tpos (and split
-                                   (not (%all-digits-p str (1+ split) word-end))
+                                   (not (%all-digits-p str (1+ split)
+                                                       word-end))
                                    split)))
                    (if tpos
                        (progn (push (subseq str tok-start tpos) tokens)
@@ -1456,9 +1458,10 @@ none."
     (if (or (null weekday) (dt-state-has-date st))
         0
         (+ (mod (- weekday (dt-state-cur-wday st)) 7)
-           (* 7 (- ord (if (and (plusp ord) (/= weekday (dt-state-cur-wday st)))
-                           1
-                           0)))))))
+           (* 7
+              (- ord (if (and (plusp ord) (/= weekday (dt-state-cur-wday st)))
+                         1
+                         0)))))))
 
 (defun %dt-default-time (st)
   "If ST only says how far to move from now, give it the current time of day."
@@ -1641,7 +1644,8 @@ not, and that is wrong for the time."
                   (values nil nil nil))))))))
 
 (defun %dt-init-state (tz has-date &optional base-epoch (base-nsec 0))
-  "Create a dt-state initialized from current wall-clock time (or BASE-EPOCH) in TZ."
+  "Create a dt-state initialized from current wall-clock time (or BASE-EPOCH)
+in TZ."
   (let ((now-sec base-epoch)
         (now-nsec base-nsec))
     (declare (type (or null sec) now-sec)
@@ -1694,7 +1698,8 @@ NIL)."
                 (return-from %parse-datetime (values nil nil nil)))
               (setf (dt-state-tz st) tz)
               (loop while toks
-                    do (multiple-value-bind (ok next) (%dt-step-in-place st toks)
+                    do (multiple-value-bind (ok next)
+                           (%dt-step-in-place st toks)
                          (unless ok
                            (return-from %parse-datetime (values nil nil nil)))
                          (setf toks next)))
