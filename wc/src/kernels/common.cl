@@ -1485,15 +1485,91 @@ NEXT-WS."
                              (ash (ash sf09f -63) 22)
                              (ash (ash g4-3 -63) 23))))))
 
+(defmacro %swar-count-and-step
+    (sap i c hi end2 end3 end4 guar2 guar3 guar4 ws2 ws3 c1-ctrl
+      posixly-correct prev-in-word words any-event starts-with-vis chars
+      chars-p)
+  "Count the characters and words of the word C from the masks that the
+stages have set, and step I past it.  CHARS-P says if characters are counted."
+  `(progn
+     ,@(when chars-p
+         `((incf ,chars
+                 (swar:fpopcount
+                  (logior (logxor ,hi #x8080808080808080)
+                          ,end2 ,end3 ,end4)))))
+     (let* ((ws-ascii (if (= ,hi #x8080808080808080)
+                          0 (swar:gen-white-space-mask ,c)))
+            (vis-ascii (if (= ,hi #x8080808080808080)
+                           0 (swar:gen-ascii-vis-mask ,c)))
+            (ws-all (logior ws-ascii ,ws2 ,ws3))
+            (non-ascii-vis
+              (logior (logandc2 ,end2 (logior ,ws2 ,c1-ctrl))
+                      (logandc2 ,end3 ,ws3)
+                      ,end4))
+            (needs-check (logandc2 non-ascii-vis
+                                   (logior ,guar2 ,guar3 ,guar4)))
+            (vis (logior vis-ascii non-ascii-vis)))
+       (declare (type (unsigned-byte 64)
+                      ws-ascii vis-ascii ws-all
+                      non-ascii-vis needs-check vis))
+       (unless (zerop needs-check)
+         (tier2-filter-vis-swar! ,sap ,i needs-check vis
+                                 ,end2 ,end3 ,posixly-correct))
+       (step-3state-swar! ws-all vis ,prev-in-word ,words
+                          ,any-event ,starts-with-vis))
+     (incf ,i 8)))
+
+(defmacro %swar-general-word
+    (sap i c hi word-state posixly-correct prev-in-word words any-event
+      starts-with-vis chars ascii-streak chars-p)
+  "Count the word C, which has bytes over 127 or follows such a word.
+CHARS-P says if characters are counted."
+  `(let* ((lo (logand ,c #x7F7F7F7F7F7F7F7F))
+          (m-ge-c0 (swar:gen-ge-hi-mask lo ,hi #xC0))
+          (m-ge-c2 (swar:gen-ge-hi-mask lo ,hi #xC2))
+          (m-ge-e0 (swar:gen-ge-hi-mask lo ,hi #xE0))
+          (m-cont  (logxor ,hi m-ge-c0))
+          (m-lead2 (logxor m-ge-c2 m-ge-e0))
+          (m-ge-f0 (swar:gen-ge-hi-mask lo ,hi #xF0))
+          (m-lead3 (logxor m-ge-e0 m-ge-f0))
+          (end2 0) (guar2 0) (c1-ctrl 0) (ws2 0)
+          (end3 0) (guar3 0) (ws3 0)
+          (end4 0) (guar4 0)
+          (next-ws 0))
+     (declare (type (unsigned-byte 64)
+                    lo m-ge-c0 m-ge-c2 m-ge-e0 m-cont
+                    m-lead2 m-ge-f0 m-lead3
+                    end2 guar2 c1-ctrl ws2
+                    end3 guar3 ws3 end4 guar4)
+              (type (unsigned-byte 24) next-ws))
+     (setf ,ascii-streak 0)
+     ;; Stage 1: 2-byte + C1 + NBSP (gated)
+     (%swar-two-byte-stage ,c ,hi lo m-lead2 m-cont ,word-state
+       ,posixly-correct end2 guar2 c1-ctrl ws2 next-ws)
+     ;; Stage 2: 3-byte + Kana/Symbol Tier-1 + WS3 (gated)
+     (%swar-three-byte-stage ,c ,hi lo m-lead3 m-cont ,word-state
+       ,posixly-correct end3 guar3 ws3 next-ws)
+     ;; Stage 3: 4-byte + Emoji Tier-1 (gated)
+     (%swar-four-byte-stage ,hi lo m-ge-f0 m-cont ,word-state
+       end4 guar4 next-ws)
+     (setf ,word-state next-ws)
+     (%swar-count-and-step ,sap ,i ,c ,hi end2 end3 end4 guar2
+       guar3 guar4 ws2 ws3 c1-ctrl ,posixly-correct ,prev-in-word
+       ,words ,any-event ,starts-with-vis ,chars ,chars-p)))
+
+(defmacro %swar-run-declaim (name)
+  "Declare the type of the general runner NAME and keep it out of line."
+  `(declaim (notinline ,name)
+            (ftype (function ((unsigned-byte 60) fixnum fixnum
+                              bit bit bit (unsigned-byte 24) boolean)
+                             (values fixnum fixnum fixnum fixnum
+                                     bit bit bit (unsigned-byte 24)
+                                     &optional))
+                   ,name)))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
-     (declaim (notinline ,name)
-              (ftype (function ((unsigned-byte 60) fixnum fixnum
-                                bit bit bit (unsigned-byte 24) boolean)
-                               (values fixnum fixnum fixnum fixnum
-                                       bit bit bit (unsigned-byte 24)
-                                       &optional))
-                     ,name))
+     (%swar-run-declaim ,name)
      (defun ,name (sap-addr start loop-end init-in-word init-any init-start-vis
                    init-ws posixly-correct)
        (declare (type (unsigned-byte 60) sap-addr)
@@ -1532,61 +1608,9 @@ NEXT-WS."
                    (incf i 8)
                    (incf ascii-streak)
                    (when (>= ascii-streak 4) (return)))
-                 (let* ((lo (logand c #x7F7F7F7F7F7F7F7F))
-                        (m-ge-c0 (swar:gen-ge-hi-mask lo hi #xC0))
-                        (m-ge-c2 (swar:gen-ge-hi-mask lo hi #xC2))
-                        (m-ge-e0 (swar:gen-ge-hi-mask lo hi #xE0))
-                        (m-cont  (logxor hi m-ge-c0))
-                        (m-lead2 (logxor m-ge-c2 m-ge-e0))
-                        (m-ge-f0 (swar:gen-ge-hi-mask lo hi #xF0))
-                        (m-lead3 (logxor m-ge-e0 m-ge-f0))
-                        (end2 0) (guar2 0) (c1-ctrl 0) (ws2 0)
-                        (end3 0) (guar3 0) (ws3 0)
-                        (end4 0) (guar4 0)
-                        (next-ws 0))
-                   (declare (type (unsigned-byte 64)
-                                  lo m-ge-c0 m-ge-c2 m-ge-e0 m-cont
-                                  m-lead2 m-ge-f0 m-lead3
-                                  end2 guar2 c1-ctrl ws2
-                                  end3 guar3 ws3 end4 guar4)
-                            (type (unsigned-byte 24) next-ws))
-                   (setf ascii-streak 0)
-                   ;; Stage 1: 2-byte + C1 + NBSP (gated)
-                   (%swar-two-byte-stage c hi lo m-lead2 m-cont word-state
-                     posixly-correct end2 guar2 c1-ctrl ws2 next-ws)
-                   ;; Stage 2: 3-byte + Kana/Symbol Tier-1 + WS3 (gated)
-                   (%swar-three-byte-stage c hi lo m-lead3 m-cont word-state
-                     posixly-correct end3 guar3 ws3 next-ws)
-                   ;; Stage 3: 4-byte + Emoji Tier-1 (gated)
-                   (%swar-four-byte-stage hi lo m-ge-f0 m-cont word-state
-                     end4 guar4 next-ws)
-                   (setf word-state next-ws)
-                   ,@(when chars
-                       `((incf chars
-                               (swar:fpopcount
-                                (logior (logxor hi #x8080808080808080)
-                                        end2 end3 end4)))))
-                   (let* ((ws-ascii (if (= hi #x8080808080808080)
-                                        0 (swar:gen-white-space-mask c)))
-                          (vis-ascii (if (= hi #x8080808080808080)
-                                         0 (swar:gen-ascii-vis-mask c)))
-                          (ws-all (logior ws-ascii ws2 ws3))
-                          (non-ascii-vis
-                            (logior (logandc2 end2 (logior ws2 c1-ctrl))
-                                    (logandc2 end3 ws3)
-                                    end4))
-                          (needs-check (logandc2 non-ascii-vis
-                                                 (logior guar2 guar3 guar4)))
-                          (vis (logior vis-ascii non-ascii-vis)))
-                     (declare (type (unsigned-byte 64)
-                                    ws-ascii vis-ascii ws-all
-                                    non-ascii-vis needs-check vis))
-                     (unless (zerop needs-check)
-                       (tier2-filter-vis-swar! sap i needs-check vis
-                                               end2 end3 posixly-correct))
-                     (step-3state-swar! ws-all vis prev-in-word words
-                                        any-event starts-with-vis))
-                   (incf i 8)))))
+                 (%swar-general-word sap i c hi word-state posixly-correct
+                   prev-in-word words any-event starts-with-vis chars
+                   ascii-streak ,chars))))
          (values i lines words chars prev-in-word any-event starts-with-vis
                  word-state)))))
 
