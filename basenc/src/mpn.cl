@@ -486,6 +486,31 @@ pack into RLEN 64-bit limbs at RP[ROFF..+RLEN)."
             do (setf (aref rp opos) 0)
                (incf opos))))
 
+  (defmacro %ifma-columns (p0 u-sap v-sap lo-sap hi-sap u-last v-len zero)
+    "Sum the 16 columns of the product from P0 on.  The low and high halves go
+to LO-SAP and HI-SAP.  U-LAST is the last limb index of U-SAP and V-LEN the
+number of limbs at V-SAP."
+    `(let ((alo0 ,zero) (ahi0 ,zero)
+           (alo1 ,zero) (ahi1 ,zero)
+           (i-lo (max 0 (+ (- ,p0 ,v-len) 1)))
+           (i-hi (min ,u-last (+ ,p0 15))))
+       (declare (type avx512bw:u64.8 alo0 ahi0 alo1 ahi1)
+                (type fixnum i-lo i-hi))
+       (loop for i of-type fixnum from i-lo to i-hi
+             for vidx0 of-type fixnum = (+ 16 ,p0 (- i))
+             do (let ((va (avx512bw:u64.8
+                           (sb-sys:sap-ref-64 ,u-sap (the fixnum (* 8 i)))))
+                      (vb0 (avx512bw:u64.8-sap-ref ,v-sap vidx0))
+                      (vb1 (avx512bw:u64.8-sap-ref ,v-sap (+ vidx0 8))))
+                  (setf alo0 (avx512ifma:u64.8-madd52lo alo0 va vb0)
+                        ahi0 (avx512ifma:u64.8-madd52hi ahi0 va vb0)
+                        alo1 (avx512ifma:u64.8-madd52lo alo1 va vb1)
+                        ahi1 (avx512ifma:u64.8-madd52hi ahi1 va vb1))))
+       (setf (avx512bw:u64.8-sap-ref ,lo-sap ,p0) alo0
+             (avx512bw:u64.8-sap-ref ,hi-sap ,p0) ahi0
+             (avx512bw:u64.8-sap-ref ,lo-sap (+ ,p0 8)) alo1
+             (avx512bw:u64.8-sap-ref ,hi-sap (+ ,p0 8)) ahi1)))
+
   (defun mpn-mul-ifma (rp roff ap aoff an bp boff bn scratch soff)
     "Multiply AP[AOFF..+AN) * BP[BOFF..+BN) into RP[ROFF..+AN+BN) via AVX-512
 IFMA in radix 2^52.  Requires AN, BN <= 512 so 64-bit accumulators never
@@ -526,32 +551,8 @@ overflow."
                 with zero of-type avx512bw:u64.8 = (avx512bw:u64.8 0)
                 with u-last of-type fixnum = (1- u52-len)
                 for p0 of-type fixnum from 0 to prod52 by 16
-                do (let ((alo0 zero) (ahi0 zero)
-                         (alo1 zero) (ahi1 zero)
-                         (i-lo (max 0 (+ (- p0 v52-len) 1)))
-                         (i-hi (min u-last (+ p0 15))))
-                     (declare (type avx512bw:u64.8 alo0 ahi0 alo1 ahi1)
-                              (type fixnum i-lo i-hi))
-                     (loop for i of-type fixnum from i-lo to i-hi
-                           for vidx0 of-type fixnum = (+ 16 p0 (- i))
-                           do (let ((va (avx512bw:u64.8
-                                         (sb-sys:sap-ref-64
-                                          u-sap (the fixnum (* 8 i)))))
-                                    (vb0 (avx512bw:u64.8-sap-ref v-sap vidx0))
-                                    (vb1 (avx512bw:u64.8-sap-ref v-sap
-                                                                 (+ vidx0 8))))
-                                (setf alo0
-                                      (avx512ifma:u64.8-madd52lo alo0 va vb0)
-                                      ahi0
-                                      (avx512ifma:u64.8-madd52hi ahi0 va vb0)
-                                      alo1
-                                      (avx512ifma:u64.8-madd52lo alo1 va vb1)
-                                      ahi1 (avx512ifma:u64.8-madd52hi ahi1 va
-                                                                      vb1))))
-                     (setf (avx512bw:u64.8-sap-ref lo-sap p0) alo0
-                           (avx512bw:u64.8-sap-ref hi-sap p0) ahi0
-                           (avx512bw:u64.8-sap-ref lo-sap (+ p0 8)) alo1
-                           (avx512bw:u64.8-sap-ref hi-sap (+ p0 8)) ahi1)))))
+                do (%ifma-columns p0 u-sap v-sap lo-sap hi-sap
+                                  u-last v52-len zero))))
       (%from-radix52 arena lo-off arena hi-off (1+ prod52)
                      rp roff (+ an bn)))))
 
