@@ -23,7 +23,7 @@
 (in-package :nice)
 
 (defun %print-niceness ()
-  "Print the current niceness; return the exit status."
+  "Print the current niceness and return the exit status."
   (multiple-value-bind (n err) (get-niceness)
     (cond
       (err (diag-errno err "cannot get niceness") +exit-canceled+)
@@ -36,7 +36,7 @@
                    (t 0))))))))
 
 (defun %adjust (adjustment)
-  "Change the niceness by ADJUSTMENT; return false if nice cannot go on."
+  "Change the niceness by ADJUSTMENT.  Return false if nice cannot go on."
   (multiple-value-bind (err reading-p) (adjust-niceness adjustment)
     (cond
       ((null err) t)

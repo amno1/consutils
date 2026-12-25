@@ -71,40 +71,45 @@ Exit status:
                (idx (if (or (char= c1 #\-) (char= c1 #\+)) 2 1)))
           (and (< idx len) (decimal-digit-char-p (char arg idx) :ascii)))))))
 
+(defun %finish-config (config adjustment-given operands)
+  "Store ADJUSTMENT-GIVEN, unless it is NIL, and the command OPERANDS in
+CONFIG, and return it.  Exit if they are not valid."
+  (when adjustment-given
+    (let ((adj (parse-adjustment adjustment-given)))
+      (unless adj
+        (diag "invalid adjustment ~a" (quote-arg adjustment-given))
+        (maybe-exit +exit-canceled+))
+      (setf (nice-config-adjustment config) adj)))
+  (setf (nice-config-command config) operands)
+  (when (and (null operands) adjustment-given)
+    (program-usage-failure "a command must be given with an adjustment"))
+  config)
+
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into a NICE-CONFIG. Exits 125 on
 option/adjustment error."
-  (let* ((config (make-nice-config))
-         (adjustment-given nil)
-         (rest-args
-           (with-cli-args (args :long *long-options*
-                                :short "+n:"
-                                :prefix *invocation-name*
-                                :exit-code +exit-canceled+
-                                :diag-long-arg-p t
-                                :before-arg (lambda (arg)
-                                              (when (%obsolete-adjustment-p arg)
-                                                (setf adjustment-given
-                                                      (subseq arg 1))
-                                                :consumed))
-                                :value value)
-             ((#\n :adjustment)
-              (setf adjustment-given value))
-             (:help
-              (setf (nice-config-action config) :help)
-              (return-from parse-cli-args config))
-             (:version
-              (setf (nice-config-action config) :version)
-              (return-from parse-cli-args config)))))
-    (when adjustment-given
-      (let ((adj (parse-adjustment adjustment-given)))
-        (unless adj
-          (diag "invalid adjustment ~a" (quote-arg adjustment-given))
-          (maybe-exit +exit-canceled+))
-        (setf (nice-config-adjustment config) adj)))
-    (setf (nice-config-command config) rest-args)
-    (when (and (null rest-args) adjustment-given)
-      (program-usage-failure "a command must be given with an adjustment"))
-    config))
+  (let ((config (make-nice-config))
+        (adjustment-given nil))
+    (flet ((take-obsolete (arg)
+             (when (%obsolete-adjustment-p arg)
+               (setf adjustment-given (subseq arg 1))
+               :consumed)))
+      (let ((operands
+              (with-cli-args (args :long *long-options*
+                                   :short "+n:"
+                                   :prefix *invocation-name*
+                                   :exit-code +exit-canceled+
+                                   :diag-long-arg-p t
+                                   :before-arg #'take-obsolete
+                                   :value value)
+                ((#\n :adjustment)
+                 (setf adjustment-given value))
+                (:help
+                 (setf (nice-config-action config) :help)
+                 (return-from parse-cli-args config))
+                (:version
+                 (setf (nice-config-action config) :version)
+                 (return-from parse-cli-args config)))))
+        (%finish-config config adjustment-given operands)))))
 
 ;;; cli-options.cl ends here

@@ -30,8 +30,8 @@
                 parse-adjustment))
 
 (defun parse-adjustment (str)
-  "STR as a niceness adjustment clamped to the range of one, or NIL if it is
-not a base 10 integer."
+  "Return STR as a niceness adjustment, clamped to the range that an adjustment
+can have.  Return NIL if STR is not a base 10 integer."
   (with-cstrings (str)
     (let* ((len (length str))
            (start (or (position-if-not
@@ -70,9 +70,11 @@ not a base 10 integer."
         (values n nil))))
 
 (defun adjust-niceness (inc)
-  "Adjust process niceness by INC, clamped to the range of an adjustment.
+  "Add INC to the niceness of this process, after clamping INC to the range of
+an adjustment.
 
-Returns NIL or an errno, and true if it was reading the niceness that failed."
+Return NIL, or the errno if that failed.  The second value is true when it was
+reading the niceness that failed."
   (multiple-value-bind (cur err) (get-niceness)
     (if err
         (values err t)
@@ -82,6 +84,55 @@ Returns NIL or an errno, and true if it was reading the niceness that failed."
                       (errno)
                       nil)
                   nil)))))
+
+(defun %adjustment-value (adjustment)
+  "Return ADJUSTMENT as an integer.  If it is not one, print a diagnostic and
+return NIL."
+  (cond
+    ((integerp adjustment) adjustment)
+    ((and (stringp adjustment) (parse-adjustment adjustment)))
+    (t
+     (diag "invalid adjustment ~a"
+           (quote-arg (if (stringp adjustment)
+                          adjustment
+                          (princ-to-string adjustment))))
+     nil)))
+
+(defun %target-niceness (current increment)
+  "Return the niceness to ask for when INCREMENT is added to CURRENT."
+  (let ((change (max +min-adjustment+ (min increment +max-adjustment+))))
+    (max (- +nzero+) (min (+ current change) (1- +nzero+)))))
+
+(defun %report-spawn-failure (stage serr name)
+  "Report that the command NAME did not start, and return the exit code for
+that.  STAGE and SERR say where the spawn failed, and with which errno."
+  (cond
+    ((eq stage :execve)
+     (diag-errno serr "~a" (quote-arg name))
+     (return-from %report-spawn-failure
+       (if (eql serr sb-posix:enoent) +exit-enoent+ +exit-cannot-invoke+)))
+    ((eq stage :setpriority)
+     (diag-errno serr "cannot set niceness"))
+    ((and (eq stage :fork)
+          (or (eql serr sb-posix:eagain)
+              (eql serr sb-posix:enomem)))
+     (diag-errno serr "cannot fork for ~a" (quote-arg name)))
+    (t
+     (diag-errno serr "cannot spawn ~a" (quote-arg name))))
+  +exit-canceled+)
+
+(defun %wait-for-command (pid name warnings)
+  "Wait for the child PID that runs NAME, and return what SPAWN-NICE returns
+when it is asked to wait."
+  (multiple-value-bind (status sig werr) (wait-process pid)
+    (let ((exit (or status (and sig (+ 128 sig)))))
+      (cond
+        ((and exit (null werr)) (values exit 0 nil warnings))
+        (t
+         (if (eq sig :already-reaped)
+             (diag "child ~d already reaped" pid)
+             (diag-errno werr "cannot wait for ~a" (quote-arg name)))
+         (values nil +exit-canceled+ werr warnings))))))
 
 (defun spawn-nice (command &key (adjustment 10) environment
                                 (reset-signals t) (wait nil))
@@ -97,68 +148,34 @@ waits for the child and returns (VALUES STATUS 0 NIL WARNINGS) on completion or
 \(VALUES NIL EXIT-CODE ERRNO WARNINGS) on failure (using +EXIT-CANCELED+ for
 pre-exec/wait failures and +EXIT-ENOENT+/+EXIT-CANNOT-INVOKE+ for execve)."
   (assert (consp command) (command)
-          "COMMAND must be a non-empty list of strings or octet vectors, got ~S"
+          "COMMAND must be a non-empty list of strings or octet vectors, got ~
+           ~S"
           command)
-  (let ((inc (cond ((integerp adjustment) adjustment)
-                   ((stringp adjustment)
-                    (or (parse-adjustment adjustment)
-                        (progn
-                          (diag "invalid adjustment ~a" (quote-arg adjustment))
-                          (return-from spawn-nice
-                            (values nil +exit-canceled+ nil nil)))))
-                   (t
-                    (diag "invalid adjustment ~a"
-                          (quote-arg (princ-to-string adjustment)))
-                    (return-from spawn-nice
-                      (values nil +exit-canceled+ nil nil))))))
-    (multiple-value-bind (cur err) (get-niceness)
+  (let ((increment (%adjustment-value adjustment)))
+    (unless increment
+      (return-from spawn-nice (values nil +exit-canceled+ nil nil)))
+    (multiple-value-bind (current err) (get-niceness)
       (when err
         (diag-errno err "cannot get niceness")
         (return-from spawn-nice (values nil +exit-canceled+ err nil)))
-      (let* ((change (max +min-adjustment+ (min inc +max-adjustment+)))
-             (target (max (- +nzero+) (min (+ cur change) (1- +nzero+))))
-             (flags (logior +spawn-set-priority+
-                            (if reset-signals +spawn-reset-signals+ 0))))
-        (multiple-value-bind (pid stage serr warnings)
-            (spawn-process command
-                           :flags flags
-                           :priority target
-                           :environment environment
-                           :wait nil)
-          (dolist (w warnings)
-            (when (eq (car w) :setpriority)
-              (diag-errno (cdr w) "cannot set niceness")))
-          (cond
-            ((null pid)
-             (let ((code +exit-canceled+))
-               (cond
-                 ((eq stage :execve)
-                  (diag-errno serr "~a" (quote-arg (first command)))
-                  (setf code (if (eql serr sb-posix:enoent)
-                                 +exit-enoent+
-                                 +exit-cannot-invoke+)))
-                 ((eq stage :setpriority)
-                  (diag-errno serr "cannot set niceness"))
-                 ((and (eq stage :fork)
-                       (or (eql serr sb-posix:eagain)
-                           (eql serr sb-posix:enomem)))
-                  (diag-errno serr "cannot fork for ~a"
-                              (quote-arg (first command))))
-                 (t
-                  (diag-errno serr "cannot spawn ~a" (quote-arg (first command)))))
-               (values nil code serr warnings)))
-            (wait
-             (multiple-value-bind (status sig werr) (wait-process pid)
-               (let ((exit (or status (and sig (+ 128 sig)))))
-                 (if (and exit (null werr))
-                     (values exit 0 nil warnings)
-                     (progn
-                       (if (eq sig :already-reaped)
-                           (diag "child ~d already reaped" pid)
-                           (diag-errno werr "cannot wait for ~a"
-                                       (quote-arg (first command))))
-                       (values nil +exit-canceled+ werr warnings))))))
-            (t
-             (values pid 0 nil warnings))))))))
+      (multiple-value-bind (pid stage serr warnings)
+          (spawn-process command
+                         :flags (logior +spawn-set-priority+
+                                        (if reset-signals
+                                            +spawn-reset-signals+
+                                            0))
+                         :priority (%target-niceness current increment)
+                         :environment environment
+                         :wait nil)
+        (dolist (w warnings)
+          (when (eq (car w) :setpriority)
+            (diag-errno (cdr w) "cannot set niceness")))
+        (cond
+          (pid (if wait
+                   (%wait-for-command pid (first command) warnings)
+                   (values pid 0 nil warnings)))
+          (t (values nil
+                     (%report-spawn-failure stage serr (first command))
+                     serr warnings)))))))
 
 ;;; api.cl ends here
