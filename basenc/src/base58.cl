@@ -18,7 +18,8 @@
 
 ;;; Pure-Lisp + AVX-512 Base58 encoder and decoder backed by mutable 64-bit limb
 ;;; arithmetic (mpn.cl), divide-and-conquer split at precomputed powers of 58
-;;; with trailing zero limbs stripped, and vectorized 8x10-digit leaf conversion.
+;;; with trailing zero limbs stripped, and vectorized 8x10-digit leaf
+;;; conversion.
 
 ;;; Code:
 
@@ -35,7 +36,8 @@
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond ((< n +toom3-mul-threshold+) (+ (* 8 n) 256))
         #+(and avx512ifma avx512vbmi avx512dq)
-        ((and +has-avx512ifma+ +has-avx512dq+ (eq +best-implementation+ :avx512))
+        ((and +has-avx512ifma+ +has-avx512dq+
+              (eq +best-implementation+ :avx512))
          (min (+ (* 16 n) 512) (+ (* 2 n) 8192)))
         (t (+ (* 16 n) 512))))
 
@@ -168,7 +170,8 @@
 
 (defun %pow58-ensure-mu-inv (entry scratch soff)
   "Return cached Barrett/Newton inverse for ENTRY if ENTRY is large enough for
-mpn-preinv-mu-div-qr, computing and caching it (plus AVX-512 NTTs) on first use."
+mpn-preinv-mu-div-qr, computing and caching it (plus AVX-512 NTTs) on first
+use."
   (declare (type pow58-entry entry)
            (type limb-array scratch)
            (type limb-index soff))
@@ -199,7 +202,8 @@ mpn-preinv-mu-div-qr, computing and caching it (plus AVX-512 NTTs) on first use.
 
 #+(and avx512ifma avx512vbmi avx512dq)
 (defun %pow58-ensure-limbs-ntt (entry)
-  "Return cached forward NTT of POW58-ENTRY-LIMBS for decode if above threshold."
+  "Return cached forward NTT of POW58-ENTRY-LIMBS for decode if above
+threshold."
   (declare (type pow58-entry entry))
   (or (pow58-entry-limbs-ntt entry)
       (let ((bn (pow58-entry-nlimbs entry)))
@@ -292,8 +296,8 @@ parent split needed down to +BASE58-LEAF-DIGITS+)."
                     (new-tab (make-array (1+ len))))
                (replace new-tab tab)
                (setf (svref new-tab len) next)
-               ;; Benign race if two threads extend concurrently; both build identical
-               ;; immutable tables.
+               ;; Benign race if two threads extend concurrently; both build
+               ;; identical immutable tables.
                (sb-ext:compare-and-swap *base58-powtab* tab new-tab))
           finally (return tab)))
   #-(and avx512ifma avx512vbmi avx512dq)
@@ -305,8 +309,8 @@ parent split needed down to +BASE58-LEAF-DIGITS+)."
                   (new-tab (make-array (1+ len))))
              (replace new-tab tab)
              (setf (svref new-tab len) next)
-             ;; Benign race if two threads extend concurrently; both build identical
-             ;; immutable tables.
+             ;; Benign race if two threads extend concurrently; both build
+             ;; identical immutable tables.
              (sb-ext:compare-and-swap *base58-powtab* tab new-tab))
         finally (return tab)))
 
@@ -808,7 +812,8 @@ same slice) and returns normalized limb length RN."
          (high-cap (+ (ceiling (* high-len 58580) 640000) 4))
          (low-cap (+ (ceiling (* low-len 58580) 640000) 4))
          (hn (%dc-set-str digits start high-len powtab (1- level)
-                          work woff work (+ woff high-cap) scratch soff chunks)))
+                          work woff work (+ woff high-cap) scratch soff
+                          chunks)))
     (declare (type pow58-entry entry)
              (type limb-index low-len high-len shift bn high-cap low-cap hn))
     (when (zerop hn)
@@ -843,8 +848,9 @@ leading `'1'` bytes) into a big-endian octet vector."
                       (level (1- (length powtab)))
                       (work (make-array (+ (* 2 max-limbs) 256)
                                         :element-type 'limb))
-                      (scratch (make-array (%base58-mul-scratch-limbs max-limbs)
-                                           :element-type 'limb)))
+                      (scratch
+                       (make-array (%base58-mul-scratch-limbs max-limbs)
+                                   :element-type 'limb)))
                  (declare (type fixnum level))
                  #+(and avx512ifma avx512vbmi avx512dq)
                  (multiple-value-bind (*ntt-buf1* *ntt-buf2* *ntt-buf3*)
@@ -876,7 +882,8 @@ leading `'1'` bytes) into a big-endian octet vector."
   "Populate *BASE58-POWTAB*, all `mu-inv` slots up to +BASE58-PRECOMPUTE-BYTES+,
 and AVX-512 NTT twiddle stages so the first encode/decode pays zero setup cost."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((max-digits (+ 2 (ceiling (* +base58-precompute-bytes+ 8 10000) 58579)))
+  (let* ((max-digits (+ 2
+                        (ceiling (* +base58-precompute-bytes+ 8 10000) 58579)))
          (powtab (%ensure-powtab max-digits))
          (max-bn (loop for i below (length powtab)
                        maximize (pow58-entry-nlimbs (svref powtab i))))

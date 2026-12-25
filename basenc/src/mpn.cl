@@ -56,11 +56,14 @@
 (defconstant +dc-div-qr-threshold+ 16)
 
 #+(and avx512ifma avx512vbmi avx512dq)
-(declaim (ftype (function (limb-array limb-index limb-array limb-index limb-index
-                           limb-array limb-index limb-index limb-array limb-index)
+(declaim (ftype (function (limb-array limb-index limb-array limb-index
+                                      limb-index
+                           limb-array limb-index limb-index limb-array
+                                      limb-index)
                           null)
                 mpn-mul-ntt)
-         (ftype (function (limb-array limb-index limb-array limb-index limb-index
+         (ftype (function (limb-array limb-index limb-array limb-index
+                                      limb-index
                            limb-array limb-index)
                           null)
                 mpn-sqr-ntt))
@@ -79,7 +82,8 @@
 (defun mpn-copy (rp roff xp xoff n)
   (declare (type limb-array rp xp) (type limb-index roff xoff n))
   (unless (and (eq rp xp) (= roff xoff))
-    (replace rp xp :start1 roff :end1 (+ roff n) :start2 xoff :end2 (+ xoff n)))
+    (replace rp xp :start1 roff :end1 (+ roff n) :start2 xoff
+             :end2 (+ xoff n)))
   nil)
 
 (defun mpn-cmp (xp xoff yp yoff n)
@@ -178,7 +182,8 @@
         c)))
 
 (defun mpn-sub (rp roff ap aoff an bp boff bn)
-  "RP[ROFF..+AN) <- AP[AOFF..+AN) - BP[BOFF..+BN), AN >= BN >= 0; return borrow."
+  "RP[ROFF..+AN) <- AP[AOFF..+AN) - BP[BOFF..+BN), AN >= BN >= 0; return
+borrow."
   (declare (type limb-array rp ap bp) (type limb-index roff aoff an boff bn))
   (let ((b (mpn-sub-n rp roff ap aoff bp boff bn))
         (rem (- an bn)))
@@ -508,7 +513,8 @@ overflow."
       (when (or (zerop u52-len) (zerop v52-len))
         (mpn-zero rp roff (+ an bn))
         (return-from mpn-mul-ifma))
-      ;; %to-radix52 wrote 8 trailing zeros; extend to 16 for 2-way p0 unrolling.
+      ;; %to-radix52 wrote 8 trailing zeros; extend to 16 for 2-way p0
+      ;; unrolling.
       (fill arena 0 :start (+ voff 24 v52-len) :end (+ voff 32 v52-len))
       (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
         (sb-sys:with-pinned-objects (arena)
@@ -529,13 +535,19 @@ overflow."
                      (loop for i of-type fixnum from i-lo to i-hi
                            for vidx0 of-type fixnum = (+ 16 p0 (- i))
                            do (let ((va (avx512bw:u64.8
-                                         (sb-sys:sap-ref-64 u-sap (the fixnum (* 8 i)))))
+                                         (sb-sys:sap-ref-64
+                                          u-sap (the fixnum (* 8 i)))))
                                     (vb0 (avx512bw:u64.8-sap-ref v-sap vidx0))
-                                    (vb1 (avx512bw:u64.8-sap-ref v-sap (+ vidx0 8))))
-                                (setf alo0 (avx512ifma:u64.8-madd52lo alo0 va vb0)
-                                      ahi0 (avx512ifma:u64.8-madd52hi ahi0 va vb0)
-                                      alo1 (avx512ifma:u64.8-madd52lo alo1 va vb1)
-                                      ahi1 (avx512ifma:u64.8-madd52hi ahi1 va vb1))))
+                                    (vb1 (avx512bw:u64.8-sap-ref v-sap
+                                                                 (+ vidx0 8))))
+                                (setf alo0
+                                      (avx512ifma:u64.8-madd52lo alo0 va vb0)
+                                      ahi0
+                                      (avx512ifma:u64.8-madd52hi ahi0 va vb0)
+                                      alo1
+                                      (avx512ifma:u64.8-madd52lo alo1 va vb1)
+                                      ahi1 (avx512ifma:u64.8-madd52hi ahi1 va
+                                                                      vb1))))
                      (setf (avx512bw:u64.8-sap-ref lo-sap p0) alo0
                            (avx512bw:u64.8-sap-ref hi-sap p0) ahi0
                            (avx512bw:u64.8-sap-ref lo-sap (+ p0 8)) alo1
@@ -690,7 +702,8 @@ Returns NIL if AP >= BP, T if AP < BP."
                (progn (mpn-sub-n dp doff ap aoff bp boff an) nil)))))))
 
 (defun mpn-toom22-mul (rp roff ap aoff an bp boff bn scratch soff)
-  "Karatsuba multiply RP[ROFF..+AN+BN) <- AP * BP with AN >= BN > ceiling(AN/2)."
+  "Karatsuba multiply RP[ROFF..+AN+BN) <- AP * BP with AN >= BN >
+ceiling(AN/2)."
   (declare (type limb-array rp ap bp scratch)
            (type limb-index roff aoff an boff bn soff))
   (let* ((s (ash an -1))
@@ -714,9 +727,11 @@ Returns NIL if AP >= BP, T if AP < BP."
     (mpn-mul-balanced rp roff ap aoff n bp boff n scratch next-soff)
     ;; vinf = a1 * b1 -> rp[roff+2n..+an+bn)
     (if (>= s tlen)
-        (mpn-mul-balanced rp (+ roff (* 2 n)) ap (+ aoff n) s bp (+ boff n) tlen
+        (mpn-mul-balanced rp (+ roff (* 2 n)) ap (+ aoff n) s bp (+ boff n)
+                          tlen
                           scratch next-soff)
-        (mpn-mul-balanced rp (+ roff (* 2 n)) bp (+ boff n) tlen ap (+ aoff n) s
+        (mpn-mul-balanced rp (+ roff (* 2 n)) bp (+ boff n) tlen ap (+ aoff n)
+                          s
                           scratch next-soff))
     ;; sum[0..2n] = v0 + vinf
     (setf (aref scratch (+ sumoff (* 2 n)))
@@ -754,8 +769,10 @@ Returns NIL if AP >= BP, T if AP < BP."
     (mpn-sqr rp roff xp xoff lo scratch next-soff)
     (mpn-sqr rp (+ roff (* 2 lo)) xp (+ xoff lo) s scratch next-soff)
     (setf (aref scratch (+ sumoff (* 2 lo)))
-          (mpn-add scratch sumoff rp roff (* 2 lo) rp (+ roff (* 2 lo)) (* 2 s)))
-    (let ((b (mpn-sub-n scratch sumoff scratch sumoff scratch vm1off (* 2 lo))))
+          (mpn-add scratch sumoff rp roff (* 2 lo) rp (+ roff (* 2 lo))
+                   (* 2 s)))
+    (let ((b (mpn-sub-n scratch sumoff scratch sumoff scratch vm1off
+                        (* 2 lo))))
       (decf (aref scratch (+ sumoff (* 2 lo))) b))
     (let ((sum-len (if (zerop (aref scratch (+ sumoff (* 2 lo))))
                        (* 2 lo)
@@ -848,7 +865,8 @@ RP[ROFF+4*N..+TOTAL-LEN) holds vinf, and add c1, c2, c3 at offsets N, 2N, 3N."
       ;; reuse c2off for 2*vinf (vinf-len <= 2n < wlen)
       (let ((c2v (mpn-lshift scratch c2off rp (+ roff (* 4 n)) vinf-len 1)))
         (setf (aref scratch (+ c2off vinf-len)) c2v)
-        (mpn-sub scratch c3off scratch c3off wlen scratch c2off (1+ vinf-len))))
+        (mpn-sub scratch c3off scratch c3off wlen scratch c2off
+                 (1+ vinf-len))))
     ;; c1 = w1 - c3
     (mpn-sub-n scratch c1off scratch w1off scratch c3off wlen)
     ;; c2 = w2 - c4
@@ -965,7 +983,8 @@ requiring AN >= BN >= 0."
     ((> bn (ceiling an 2))
      (mpn-mul-balanced rp roff ap aoff an bp boff bn scratch soff))
     (t
-     ;; Unbalanced: multiply chunks of size BN of AP by BP, accumulating into RP.
+     ;; Unbalanced: multiply chunks of size BN of AP by BP, accumulating into
+     ;; RP.
      (let* ((chunk bn)
             (tpoff soff)
             (next-soff (+ soff (* 2 bn) 4)))
@@ -1040,12 +1059,15 @@ for (U2, U1) < (D1, D0), D1 >= 2^63."
           (r0 0))
       (declare (type limb r1 r0))
       (multiple-value-bind (dlo cb1) (sb-bignum:%subtract-with-borrow u0 d0 1)
-        (multiple-value-bind (dhi cb2) (sb-bignum:%subtract-with-borrow r1 d1 cb1)
+        (multiple-value-bind (dhi cb2)
+            (sb-bignum:%subtract-with-borrow r1 d1 cb1)
           (declare (ignore cb2))
           (setf r0 dlo r1 dhi)))
       (multiple-value-bind (t1 t0) (sb-bignum:%multiply q1 d0)
-        (multiple-value-bind (dlo cb1) (sb-bignum:%subtract-with-borrow r0 t0 1)
-          (multiple-value-bind (dhi cb2) (sb-bignum:%subtract-with-borrow r1 t1 cb1)
+        (multiple-value-bind (dlo cb1)
+            (sb-bignum:%subtract-with-borrow r0 t0 1)
+          (multiple-value-bind (dhi cb2)
+              (sb-bignum:%subtract-with-borrow r1 t1 cb1)
             (declare (ignore cb2))
             (setf r0 dlo r1 dhi))))
       (setf q1 (ldb (byte 64 0) (+ q1 1)))
@@ -1057,8 +1079,10 @@ for (U2, U1) < (D1, D0), D1 >= 2^63."
             (setf r0 slo r1 shi))))
       (when (or (> r1 d1) (and (= r1 d1) (>= r0 d0)))
         (setf q1 (ldb (byte 64 0) (+ q1 1)))
-        (multiple-value-bind (dlo cb1) (sb-bignum:%subtract-with-borrow r0 d0 1)
-          (multiple-value-bind (dhi cb2) (sb-bignum:%subtract-with-borrow r1 d1 cb1)
+        (multiple-value-bind (dlo cb1)
+            (sb-bignum:%subtract-with-borrow r0 d0 1)
+          (multiple-value-bind (dhi cb2)
+              (sb-bignum:%subtract-with-borrow r1 d1 cb1)
             (declare (ignore cb2))
             (setf r0 dlo r1 dhi))))
       (values q1 r1 r0))))
@@ -1247,7 +1271,8 @@ Returns top quotient limb QH (0 or 1)."
     (when (plusp qn)
       (if (< qn +dc-div-qr-threshold+)
           (mpn-sbpi1-div-qr qp qoff np noff (+ qn dn) dp doff dn dinv)
-          ;; Divide top 2*QN limbs by top QN limbs of DP, then adjust by DP[0..DN-QN)
+          ;; Divide top 2*QN limbs by top QN limbs of DP, then adjust by
+          ;; DP[0..DN-QN).
           (let* ((k (- dn qn))
                  (next-soff (+ soff dn 4))
                  (cy (mpn-dcpi1-div-qr-n qp qoff
@@ -1282,7 +1307,8 @@ remainder in NP[NOFF..+DN), and returns (VALUES QN RN)."
   (when (< nn dn)
     (return-from mpn-div-qr-unnorm (values 0 (mpn-normalize np noff nn))))
   (when (= dn 1)
-    (let ((r (mpn-divrem-1-preinv qp qoff np noff nn (aref dp-norm 0) cnt dinv)))
+    (let ((r (mpn-divrem-1-preinv qp qoff np noff nn (aref dp-norm 0) cnt
+                                  dinv)))
       (setf (aref np noff) r)
       (return-from mpn-div-qr-unnorm
         (values (mpn-normalize qp qoff nn) (if (zerop r) 0 1)))))
@@ -1291,7 +1317,8 @@ remainder in NP[NOFF..+DN), and returns (VALUES QN RN)."
                  (progn (setf (aref np (+ noff nn)) carry) (1+ nn))
                  nn))
          (qn (- un dn))
-         (qh (mpn-dcpi1-div-qr qp qoff np noff un dp-norm 0 dn dinv scratch soff)))
+         (qh (mpn-dcpi1-div-qr qp qoff np noff un dp-norm 0 dn dinv scratch
+                               soff)))
     (declare (type limb carry) (type limb-index un qn) (type bit qh))
     (setf (aref qp (+ qoff qn)) qh)
     (when (plusp cnt)

@@ -114,7 +114,8 @@
                           (encode-base32-vector
                            (avx512bw:u8.64-sap-ref src (+ i ,in))
                            shuffle multishift lookup))))
-        ;; 4 blocks per round: 4*40 = 160 input bytes; last load reads +120..+184.
+        ;; 4 blocks per round: 4*40 = 160 input bytes; last load reads
+        ;; +120..+184.
         (loop while (<= (+ i 184) n)
               do (block-at 0 0)
                  (block-at 40 64)

@@ -64,7 +64,8 @@
     (alphabet-values +base64url-alphabet+))
 (sb-ext:define-load-time-global +values-32+
     (alphabet-values +base32-alphabet+))
-(sb-ext:define-load-time-global +values-z85+   (alphabet-values +z85-alphabet+))
+(sb-ext:define-load-time-global +values-z85+
+                                (alphabet-values +z85-alphabet+))
 (sb-ext:define-load-time-global +values-58+
     (alphabet-values +base58-alphabet+))
 
@@ -161,7 +162,8 @@ decodable before the fault are written."
            (type sb-sys:system-area-pointer out)
            (type (and fixnum unsigned-byte) o)
            (optimize (speed 3) (safety 1)))
-  (let ((c0 (aref buf 0)) (c1 (aref buf 1)) (c2 (aref buf 2)) (c3 (aref buf 3)))
+  (let ((c0 (aref buf 0)) (c1 (aref buf 1)) (c2 (aref buf 2))
+        (c3 (aref buf 3)))
     (let ((v0 (aref vals c0)) (v1 (aref vals c1)))
       (when (or (< inlen 2) (< v0 0) (< v1 0))
         (return-from decode-group-64 (values o nil)))
@@ -370,11 +372,13 @@ few groups are decoded."
                   (setf (u8 ,out ,o)
                         (logand #xff (logior (ash v0 3) (ash v1 -2)))
                         (u8 ,out (+ ,o 1))
-                        (logand #xff (logior (ash v1 6) (ash v2 1) (ash v3 -4)))
+                        (logand #xff
+                                (logior (ash v1 6) (ash v2 1) (ash v3 -4)))
                         (u8 ,out (+ ,o 2))
                         (logand #xff (logior (ash v3 4) (ash v4 -1)))
                         (u8 ,out (+ ,o 3))
-                        (logand #xff (logior (ash v4 7) (ash v5 2) (ash v6 -3)))
+                        (logand #xff
+                                (logior (ash v4 7) (ash v5 2) (ash v6 -3)))
                         (u8 ,out (+ ,o 4))
                         (logand #xff (logior (ash v6 5) v7))
                         ,i (+ ,i 8)

@@ -97,12 +97,16 @@
     (pnorm 0 :type limb :read-only t)
     (dinv 0 :type limb :read-only t)
     (fwd-w (make-array +ntt-max-log+ :initial-element nil) :type simple-vector)
-    (fwd-wsh (make-array +ntt-max-log+ :initial-element nil) :type simple-vector)
+    (fwd-wsh (make-array +ntt-max-log+ :initial-element nil)
+             :type simple-vector)
     (inv-w (make-array +ntt-max-log+ :initial-element nil) :type simple-vector)
-    (inv-wsh (make-array +ntt-max-log+ :initial-element nil) :type simple-vector)
-    (inv-k-mont (make-array (1+ +ntt-max-log+) :element-type 'limb :initial-element 0)
+    (inv-wsh (make-array +ntt-max-log+ :initial-element nil)
+             :type simple-vector)
+    (inv-k-mont (make-array (1+ +ntt-max-log+) :element-type 'limb
+                            :initial-element 0)
      :type limb-array)
-    (inv-k-mont-sh (make-array (1+ +ntt-max-log+) :element-type 'limb :initial-element 0)
+    (inv-k-mont-sh (make-array (1+ +ntt-max-log+) :element-type 'limb
+                               :initial-element 0)
      :type limb-array))
 
   (defun %make-ntt-prime-cache (prime pinv g)
@@ -156,7 +160,8 @@
                          (,q (avx512ifma:u64.8-madd52lo ,zero ,lo ,vpinv))
                          (,c (avx512bw:u64.8-shiftr
                               (avx512ifma:u64.8-madd52lo ,lo ,q ,vp) 52)))
-                    (avx512ifma:u64.8-madd52hi (avx512bw:u64.8+ ,hi ,c) ,q ,vp))))
+                    (avx512ifma:u64.8-madd52hi (avx512bw:u64.8+ ,hi ,c) ,q
+                                               ,vp))))
              (blend-lanes (mask-bits a-even b-odd zero)
                `(the avx512bw:u64.8
                      (avx512bw:u64.8-masked-or
@@ -301,7 +306,8 @@ modulo P for 0 < j < HALF."
                      %ntt-dit-stage-vec %ntt-dit-radix4-vec %ntt-dit-sub8))
 
     (defun %ntt-dif-stage-vec (buf-sap start total-len stage vp vp2 w wsh)
-      "Run one DIF radix-2 stage (HALF = 2^STAGE >= 8) on [START, START+TOTAL-LEN)."
+      "Run one DIF radix-2 stage (HALF = 2^STAGE >= 8) on [START,
+START+TOTAL-LEN)."
       (declare (type sb-sys:system-area-pointer buf-sap)
                (type limb-index start total-len)
                (type (integer 3 25) stage)
@@ -325,13 +331,18 @@ modulo P for 0 < j < HALF."
                                    (wv (avx512bw:u64.8-sap-ref w-sap j))
                                    (wshv (avx512bw:u64.8-sap-ref wsh-sap j))
                                    (sum (reduce-2p (avx512bw:u64.8+ a b) vp2))
-                                   (diff (avx512bw:u64.8- (avx512bw:u64.8+ a vp2) b))
-                                   (prod (shoup-mul diff wv wshv vp zero vmask52)))
+                                   (diff (avx512bw:u64.8-
+                                          (avx512bw:u64.8+ a vp2) b))
+                                   (prod (shoup-mul diff wv wshv vp zero
+                                                    vmask52)))
                               (setf (avx512bw:u64.8-sap-ref buf-sap off0) sum
-                                    (avx512bw:u64.8-sap-ref buf-sap off1) prod)))))))
+                                    (avx512bw:u64.8-sap-ref buf-sap off1)
+                                    prod)))))))
 
-    (defun %ntt-dif-radix4-vec (buf-sap start total-len stage-hi vp vp2 w2 w2sh w1 w1sh)
-      "Fused DIF radix-4 pass combining STAGE-HI (half = 2*Q) and STAGE-HI - 1 (half = Q >= 8)."
+    (defun %ntt-dif-radix4-vec
+        (buf-sap start total-len stage-hi vp vp2 w2 w2sh w1 w1sh)
+      "Fused DIF radix-4 pass combining STAGE-HI (half = 2*Q) and STAGE-HI - 1
+(half = Q >= 8)."
       (declare (type sb-sys:system-area-pointer buf-sap)
                (type limb-index start total-len)
                (type (integer 4 25) stage-hi)
@@ -370,21 +381,30 @@ modulo P for 0 < j < HALF."
                                    ;; Top stage (2*q):
                                    (t0 (reduce-2p (avx512bw:u64.8+ a0 a2) vp2))
                                    (t1 (reduce-2p (avx512bw:u64.8+ a1 a3) vp2))
-                                   (d02 (avx512bw:u64.8- (avx512bw:u64.8+ a0 vp2) a2))
-                                   (d13 (avx512bw:u64.8- (avx512bw:u64.8+ a1 vp2) a3))
-                                   (t2 (shoup-mul d02 w20 w20sh vp zero vmask52))
-                                   (t3 (shoup-mul d13 w21 w21sh vp zero vmask52))
+                                   (d02 (avx512bw:u64.8-
+                                         (avx512bw:u64.8+ a0 vp2) a2))
+                                   (d13 (avx512bw:u64.8-
+                                         (avx512bw:u64.8+ a1 vp2) a3))
+                                   (t2 (shoup-mul d02 w20 w20sh vp zero
+                                                  vmask52))
+                                   (t3 (shoup-mul d13 w21 w21sh vp zero
+                                                  vmask52))
                                    ;; Bottom stage (q):
                                    (b0 (reduce-2p (avx512bw:u64.8+ t0 t1) vp2))
-                                   (dt01 (avx512bw:u64.8- (avx512bw:u64.8+ t0 vp2) t1))
-                                   (b1 (shoup-mul dt01 w1v w1shv vp zero vmask52))
+                                   (dt01 (avx512bw:u64.8-
+                                          (avx512bw:u64.8+ t0 vp2) t1))
+                                   (b1 (shoup-mul dt01 w1v w1shv vp zero
+                                                  vmask52))
                                    (b2 (reduce-2p (avx512bw:u64.8+ t2 t3) vp2))
-                                   (dt23 (avx512bw:u64.8- (avx512bw:u64.8+ t2 vp2) t3))
-                                   (b3 (shoup-mul dt23 w1v w1shv vp zero vmask52)))
+                                   (dt23 (avx512bw:u64.8-
+                                          (avx512bw:u64.8+ t2 vp2) t3))
+                                   (b3 (shoup-mul dt23 w1v w1shv vp zero
+                                                  vmask52)))
                               (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
                                     (avx512bw:u64.8-sap-ref buf-sap i1) b1
                                     (avx512bw:u64.8-sap-ref buf-sap i2) b2
-                                    (avx512bw:u64.8-sap-ref buf-sap i3) b3)))))))
+                                    (avx512bw:u64.8-sap-ref buf-sap i3)
+                                    b3)))))))
 
     (defun %ntt-dif-sub8 (buf-sap start total-len vp vp2 w4 w4sh w2 w2sh)
       "Fused DIF stages HALF = 4, 2, 1 across [START, START+TOTAL-LEN) in ZMM."
@@ -407,14 +427,17 @@ modulo P for 0 < j < HALF."
                         (x2 (blend-lanes #x0F s4 m4 zero))
                         ;; Stage half = 2: pairs (0,1 vs 2,3) and (4,5 vs 6,7)
                         (y2 (avx512bw:u64.8!
-                             (avx512vbmi:u8.64-permute p2 (avx512bw:u8.64! x2))))
+                             (avx512vbmi:u8.64-permute p2
+                                                       (avx512bw:u8.64! x2))))
                         (s2 (reduce-2p (avx512bw:u64.8+ x2 y2) vp2))
                         (d2 (avx512bw:u64.8- (avx512bw:u64.8+ y2 vp2) x2))
                         (m2 (shoup-mul d2 w2 w2sh vp zero vmask52))
                         (x1 (blend-lanes #x33 s2 m2 zero))
-                        ;; Stage half = 1: pairs (0,1), (2,3), (4,5), (6,7), w0 = 1
+                        ;; Stage half = 1: pairs (0,1), (2,3), (4,5), (6,7),
+                        ;; w0 = 1
                         (y1 (avx512bw:u64.8!
-                             (avx512vbmi:u8.64-permute p1 (avx512bw:u8.64! x1))))
+                             (avx512vbmi:u8.64-permute p1
+                                                       (avx512bw:u8.64! x1))))
                         (s1 (reduce-2p (avx512bw:u64.8+ x1 y1) vp2))
                         (d1 (sub-2p y1 x1 vp2)))
                    (setf (avx512bw:u64.8-sap-ref buf-sap i)
@@ -440,10 +463,14 @@ modulo P for 0 < j < HALF."
                                 (type (integer 3 25) lg))
                        (let ((vp (avx512bw:u64.8 p))
                              (vp2 (avx512bw:u64.8 p2))
-                             (w4 (avx512bw:u64.8-aref (the limb-array (svref fw 2)) 0))
-                             (w4sh (avx512bw:u64.8-aref (the limb-array (svref fwsh 2)) 0))
-                             (w2 (avx512bw:u64.8-aref (the limb-array (svref fw 1)) 0))
-                             (w2sh (avx512bw:u64.8-aref (the limb-array (svref fwsh 1)) 0)))
+                             (w4 (avx512bw:u64.8-aref
+                                  (the limb-array (svref fw 2)) 0))
+                             (w4sh (avx512bw:u64.8-aref
+                                    (the limb-array (svref fwsh 2)) 0))
+                             (w2 (avx512bw:u64.8-aref
+                                  (the limb-array (svref fw 1)) 0))
+                             (w2sh (avx512bw:u64.8-aref
+                                    (the limb-array (svref fwsh 1)) 0)))
                          (let ((s (1- lg)))
                            (declare (type fixnum s))
                            (loop while (>= s 4)
@@ -497,7 +524,8 @@ modulo P for 0 < j < HALF."
               (rec 0 (ash 1 log-len) log-len))))))
 
     (defun %ntt-dit-stage-vec (buf-sap start total-len stage vp vp2 iw iwsh)
-      "Run one DIT radix-2 stage (HALF = 2^STAGE >= 8) on [START, START+TOTAL-LEN)."
+      "Run one DIT radix-2 stage (HALF = 2^STAGE >= 8) on [START,
+START+TOTAL-LEN)."
       (declare (type sb-sys:system-area-pointer buf-sap)
                (type limb-index start total-len)
                (type (integer 3 25) stage)
@@ -524,11 +552,13 @@ modulo P for 0 < j < HALF."
                                    (u (reduce-2p (avx512bw:u64.8+ a bw) vp2))
                                    (v (sub-2p a bw vp2)))
                               (setf (avx512bw:u64.8-sap-ref buf-sap off0) u
-                                    (avx512bw:u64.8-sap-ref buf-sap off1) v)))))))
+                                    (avx512bw:u64.8-sap-ref buf-sap off1)
+                                    v)))))))
 
     (defun %ntt-dit-radix4-vec (buf-sap start total-len stage-lo vp vp2
                                 iw1 iw1sh iw2 iw2sh)
-      "Fused DIT radix-4 pass combining STAGE-LO (half = Q >= 8) and STAGE-LO + 1 (half = 2*Q)."
+      "Fused DIT radix-4 pass combining STAGE-LO (half = Q >= 8) and
+STAGE-LO + 1 (half = 2*Q)."
       (declare (type sb-sys:system-area-pointer buf-sap)
                (type limb-index start total-len)
                (type (integer 3 24) stage-lo)
@@ -563,25 +593,31 @@ modulo P for 0 < j < HALF."
                                    (w20 (avx512bw:u64.8-sap-ref iw2-sap j))
                                    (w20sh (avx512bw:u64.8-sap-ref iw2sh-sap j))
                                    (w21 (avx512bw:u64.8-sap-ref iw2-sap qj))
-                                   (w21sh (avx512bw:u64.8-sap-ref iw2sh-sap qj))
+                                   (w21sh (avx512bw:u64.8-sap-ref iw2sh-sap
+                                                                  qj))
                                    ;; Bottom stage (q):
-                                   (u1 (shoup-mul a1 w1v w1shv vp zero vmask52))
+                                   (u1 (shoup-mul a1 w1v w1shv vp zero
+                                                  vmask52))
                                    (t0 (reduce-2p (avx512bw:u64.8+ a0 u1) vp2))
                                    (t1 (sub-2p a0 u1 vp2))
-                                   (u3 (shoup-mul a3 w1v w1shv vp zero vmask52))
+                                   (u3 (shoup-mul a3 w1v w1shv vp zero
+                                                  vmask52))
                                    (t2 (reduce-2p (avx512bw:u64.8+ a2 u3) vp2))
                                    (t3 (sub-2p a2 u3 vp2))
                                    ;; Top stage (2*q):
-                                   (v2 (shoup-mul t2 w20 w20sh vp zero vmask52))
+                                   (v2 (shoup-mul t2 w20 w20sh vp zero
+                                                  vmask52))
                                    (b0 (reduce-2p (avx512bw:u64.8+ t0 v2) vp2))
                                    (b2 (sub-2p t0 v2 vp2))
-                                   (v3 (shoup-mul t3 w21 w21sh vp zero vmask52))
+                                   (v3 (shoup-mul t3 w21 w21sh vp zero
+                                                  vmask52))
                                    (b1 (reduce-2p (avx512bw:u64.8+ t1 v3) vp2))
                                    (b3 (sub-2p t1 v3 vp2)))
                               (setf (avx512bw:u64.8-sap-ref buf-sap i0) b0
                                     (avx512bw:u64.8-sap-ref buf-sap i1) b1
                                     (avx512bw:u64.8-sap-ref buf-sap i2) b2
-                                    (avx512bw:u64.8-sap-ref buf-sap i3) b3)))))))
+                                    (avx512bw:u64.8-sap-ref buf-sap i3)
+                                    b3)))))))
 
     (defun %ntt-dit-sub8 (buf-sap start total-len vp vp2 iw2 iw2sh iw4 iw4sh)
       "Fused DIT stages HALF = 1, 2, 4 across [START, START+TOTAL-LEN) in ZMM."
@@ -598,15 +634,18 @@ modulo P for 0 < j < HALF."
               do (let* ((x (avx512bw:u64.8-sap-ref buf-sap i))
                         ;; Stage half = 1: w0 = 1
                         (y1 (avx512bw:u64.8!
-                             (avx512vbmi:u8.64-permute p1 (avx512bw:u8.64! x))))
+                             (avx512vbmi:u8.64-permute p1
+                                                       (avx512bw:u8.64! x))))
                         (s1 (reduce-2p (avx512bw:u64.8+ x y1) vp2))
                         (d1 (sub-2p y1 x vp2))
                         (x2 (blend-lanes #x55 s1 d1 zero))
-                        ;; Stage half = 2: scale lanes 2,3,6,7 (#xCC -> keep #x33)
+                        ;; Stage half = 2: scale lanes 2,3,6,7
+                        ;; (#xCC -> keep #x33)
                         (m2 (shoup-mul x2 iw2 iw2sh vp zero vmask52))
                         (t2 (blend-lanes #x33 x2 m2 zero))
                         (y2 (avx512bw:u64.8!
-                             (avx512vbmi:u8.64-permute p2 (avx512bw:u8.64! t2))))
+                             (avx512vbmi:u8.64-permute p2
+                                                       (avx512bw:u8.64! t2))))
                         (s2 (reduce-2p (avx512bw:u64.8+ t2 y2) vp2))
                         (d2 (sub-2p y2 t2 vp2))
                         (x4 (blend-lanes #x33 s2 d2 zero))
@@ -637,10 +676,14 @@ modulo P for 0 < j < HALF."
                                 (type (integer 3 25) lg))
                        (let ((vp (avx512bw:u64.8 p))
                              (vp2 (avx512bw:u64.8 p2))
-                             (iw2 (avx512bw:u64.8-aref (the limb-array (svref iw 1)) 0))
-                             (iw2sh (avx512bw:u64.8-aref (the limb-array (svref iwsh 1)) 0))
-                             (iw4 (avx512bw:u64.8-aref (the limb-array (svref iw 2)) 0))
-                             (iw4sh (avx512bw:u64.8-aref (the limb-array (svref iwsh 2)) 0)))
+                             (iw2 (avx512bw:u64.8-aref
+                                   (the limb-array (svref iw 1)) 0))
+                             (iw2sh (avx512bw:u64.8-aref
+                                     (the limb-array (svref iwsh 1)) 0))
+                             (iw4 (avx512bw:u64.8-aref
+                                   (the limb-array (svref iw 2)) 0))
+                             (iw4sh (avx512bw:u64.8-aref
+                                     (the limb-array (svref iwsh 2)) 0)))
                          (%ntt-dit-sub8 buf-sap start len vp vp2
                                         iw2 iw2sh iw4 iw4sh)
                          (let ((s 3))
@@ -756,10 +799,14 @@ CRT so C1[i] <- x1 < P1 and C2[i] <- k < P2 with exact coeff = x1 + k*P1."
                (type (integer 3 25) log-len))
       (let* ((vp1 (avx512bw:u64.8 +ntt-p1+))
              (vp2 (avx512bw:u64.8 +ntt-p2+))
-             (v-invk1 (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont *ntt-cache-1*) log-len)))
-             (v-invk1sh (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont-sh *ntt-cache-1*) log-len)))
-             (v-invk2 (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont *ntt-cache-2*) log-len)))
-             (v-invk2sh (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont-sh *ntt-cache-2*) log-len)))
+             (v-invk1 (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont
+                                             *ntt-cache-1*) log-len)))
+             (v-invk1sh (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont-sh
+                                               *ntt-cache-1*) log-len)))
+             (v-invk2 (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont
+                                             *ntt-cache-2*) log-len)))
+             (v-invk2sh (avx512bw:u64.8 (aref (ntt-prime-cache-inv-k-mont-sh
+                                               *ntt-cache-2*) log-len)))
              (v-invp12 (avx512bw:u64.8 +ntt-inv-p1-p2+))
              (v-invp12sh (avx512bw:u64.8 +ntt-inv-p1-p2-sh+))
              (zero (avx512bw:u64.8 0))
@@ -772,10 +819,13 @@ CRT so C1[i] <- x1 < P1 and C2[i] <- k < P2 with exact coeff = x1 + k*P1."
                 for i of-type limb-index from 0 below vec-chunks by 8
                 do (let* ((a1 (avx512bw:u64.8-sap-ref s1 i))
                           (a2 (avx512bw:u64.8-sap-ref s2 i))
-                          (x1 (reduce-p (shoup-mul a1 v-invk1 v-invk1sh vp1 zero vmask52) vp1))
-                          (x2 (reduce-p (shoup-mul a2 v-invk2 v-invk2sh vp2 zero vmask52) vp2))
+                          (x1 (reduce-p (shoup-mul a1 v-invk1 v-invk1sh vp1
+                                                   zero vmask52) vp1))
+                          (x2 (reduce-p (shoup-mul a2 v-invk2 v-invk2sh vp2
+                                                   zero vmask52) vp2))
                           (diff (avx512bw:u64.8- (avx512bw:u64.8+ x2 vp2) x1))
-                          (k (reduce-p (shoup-mul diff v-invp12 v-invp12sh vp2 zero vmask52) vp2)))
+                          (k (reduce-p (shoup-mul diff v-invp12 v-invp12sh vp2
+                                                  zero vmask52) vp2)))
                      (setf (avx512bw:u64.8-sap-ref s1 i) x1
                            (avx512bw:u64.8-sap-ref s2 i) k)))))
       nil))
@@ -799,8 +849,10 @@ RP[ROFF..+RN) and return (VALUES ACC-LO ACC-HI) carry limbs above B^RN."
                 (k (aref c2 cidx)))
             (declare (type limb x1 k))
             (multiple-value-bind (phi plo) (sb-bignum:%multiply k p1)
-              (multiple-value-bind (t0 cy0) (sb-bignum:%add-with-carry plo x1 0)
-                (multiple-value-bind (s0 cy1) (sb-bignum:%add-with-carry acc-lo t0 0)
+              (multiple-value-bind (t0 cy0)
+                  (sb-bignum:%add-with-carry plo x1 0)
+                (multiple-value-bind (s0 cy1)
+                    (sb-bignum:%add-with-carry acc-lo t0 0)
                   (let ((hi (the limb (+ acc-hi phi cy0 cy1))))
                     (setf d0 (logand s0 #xffffffff)
                           acc-lo (logior (ash s0 -32)
@@ -810,8 +862,10 @@ RP[ROFF..+RN) and return (VALUES ACC-LO ACC-HI) carry limbs above B^RN."
                 (k (aref c2 (1+ cidx))))
             (declare (type limb x1 k))
             (multiple-value-bind (phi plo) (sb-bignum:%multiply k p1)
-              (multiple-value-bind (t0 cy0) (sb-bignum:%add-with-carry plo x1 0)
-                (multiple-value-bind (s0 cy1) (sb-bignum:%add-with-carry acc-lo t0 0)
+              (multiple-value-bind (t0 cy0)
+                  (sb-bignum:%add-with-carry plo x1 0)
+                (multiple-value-bind (s0 cy1)
+                    (sb-bignum:%add-with-carry acc-lo t0 0)
                   (let ((hi (the limb (+ acc-hi phi cy0 cy1))))
                     (setf d1 (logand s0 #xffffffff)
                           acc-lo (logior (ash s0 -32)
@@ -835,7 +889,8 @@ RP[ROFF..+RN) and return (VALUES ACC-LO ACC-HI) carry limbs above B^RN."
     (multiple-value-bind (acc-lo acc-hi)
         (%ntt-carry-propagate-limbs c1 c2 rp roff m)
       (declare (type limb acc-lo acc-hi))
-      ;; Fold carry (acc-lo + acc-hi * B) * B^M == acc-lo + acc-hi * B (mod B^M - 1).
+      ;; Fold the carry: (acc-lo + acc-hi * B) * B^M ==
+      ;; acc-lo + acc-hi * B (mod B^M - 1).
       (let* ((c1 (mpn-add-1 rp roff rp roff m acc-lo))
              (c2 (if (plusp acc-hi)
                      (mpn-add-1 rp (1+ roff) rp (1+ roff) (1- m) acc-hi)
@@ -955,7 +1010,8 @@ AVX-512 IFMA NTT."
         (values b1 b2))))
 
   (defun mpn-mul-ntt-precomp (rp roff ap aoff an bp-precomp rn)
-    "Compute RP[ROFF..+RN) <- AP[AOFF..+AN) * BP using precomputed NTT BP-PRECOMP."
+    "Compute RP[ROFF..+RN) <- AP[AOFF..+AN) * BP using precomputed NTT
+BP-PRECOMP."
     (declare (type limb-array rp ap)
              (type limb-index roff aoff an rn)
              (type ntt-precomp bp-precomp))

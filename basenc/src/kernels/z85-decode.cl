@@ -52,7 +52,8 @@
       (avx512bw:s8.64!
        (bytes->u8.64 (lambda (i) (aref #(85 1 85 1 1 0 0 0) (mod i 8))))))
 
-    ;; VPMADDWD weights per 8-byte lane: [7225, 1, 1, 0] -> [d0*85^3+...+d3, d4].
+    ;; VPMADDWD weights per 8-byte lane:
+    ;; [7225, 1, 1, 0] -> [d0*85^3+...+d3, d4].
     (sb-ext:define-load-time-global +z85-dec-mul-words+
       (avx512bw:s16.32!
        (bytes->u8.64

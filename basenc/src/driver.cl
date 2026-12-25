@@ -47,7 +47,8 @@
       (progn (write-sequence bytes stream) current-column)
       (let* ((n (length bytes))
              ;; At most one newline for every line begun.
-             (lines (make-array (+ n (ceiling (+ n current-column) wrap-column))
+             (lines (make-array (+ n
+                                   (ceiling (+ n current-column) wrap-column))
                                 :element-type '(unsigned-byte 8))))
         (multiple-value-bind (size column)
             (sb-sys:with-pinned-objects (bytes lines)
@@ -238,7 +239,8 @@ ENC and WRAPPED are the buffers.  Return the column the output ends in."
         while (= n chunk-size)
         finally (return col)))
 
-(defun encode-fd (encoding in-fd out-fd wrap-column &key (implementation :auto))
+(defun encode-fd
+    (encoding in-fd out-fd wrap-column &key (implementation :auto))
   "Stream ENCODING (all fixed-group encodings except :base58) straight from
 IN-FD to OUT-FD, breaking lines every WRAP-COLUMN characters (no breaks if 0)."
   (declare (type fixnum in-fd out-fd wrap-column))
@@ -628,8 +630,9 @@ for tests of what happens at the boundaries."
                                   sap 0 (sb-sys:vector-sap result) size count))
                                (incf size count))
                              :buffer-size (or buffer-size
-                                              (max 256 (min +decode-buffer-size+
-                                                            n))))))
+                                              (max 256
+                                                   (min +decode-buffer-size+
+                                                        n))))))
       (values (subseq result 0 size) ok))))
 
 (declaim (inline decode-or-error decode-base64 decode-base64url decode-base32
@@ -668,7 +671,8 @@ errno if the file cannot be opened."
 
 (defun %emit-diag (error-stream errno control &rest args)
   "Emit a diagnostic message, using raw byte stderr output via DIAG-ERRNO when
-ERROR-STREAM is *ERROR-OUTPUT* so non-ASCII byte strings are not double-encoded."
+ERROR-STREAM is *ERROR-OUTPUT* so non-ASCII byte strings are not
+double-encoded."
   (declare (type (or null fixnum) errno))
   (if (eq error-stream *error-output*)
       (apply #'diag-errno errno control args)

@@ -80,8 +80,10 @@
                     (d2 (avx512vbmi:u8.64-permi2 v2 lo hi)))
                (unless (zerop (%decode-bad-bytes v1 d1 v2 d2))
                  (return))
-               (let ((w1 (avx512bw:u8.64! (avx512bw:s16.32-maddubs d1 mul-bytes)))
-                     (w2 (avx512bw:u8.64! (avx512bw:s16.32-maddubs d2 mul-bytes))))
+               (let ((w1 (avx512bw:u8.64! (avx512bw:s16.32-maddubs d1
+                                                                   mul-bytes)))
+                     (w2 (avx512bw:u8.64!
+                          (avx512bw:s16.32-maddubs d2 mul-bytes))))
                  (setf (avx512bw:u8.64-sap-ref out o)
                        (avx512vbmi:u8.64-permi2 pack-pair w1 w2)))
                (incf i 128)

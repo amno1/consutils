@@ -125,9 +125,11 @@
                                         (unless (zerop (logior b1 b2))
                                           (return))
                                         (setf (sb-sys:sap-ref-64 out o)
-                                              (%b2-pack-64 v1 msb-first c49 rev8)
+                                              (%b2-pack-64 v1 msb-first c49
+                                                           rev8)
                                               (sb-sys:sap-ref-64 out (+ o 8))
-                                              (%b2-pack-64 v2 msb-first c49 rev8))
+                                              (%b2-pack-64 v2 msb-first c49
+                                                           rev8))
                                         (incf i 128)
                                         (incf o 16))))
                            (setf clean 1)))
@@ -141,7 +143,8 @@
                                   (packed (%b2-pack-64 shifted msb-first
                                                        c49 rev8)))
                              (declare (type (unsigned-byte 64) packed))
-                             ;; Byte k was dropped; first 56 bytes hold 7 octets.
+                             ;; Byte k was dropped; first 56 bytes hold 7
+                             ;; octets.
                              (dotimes (j 7)
                                (setf (sb-sys:sap-ref-8 out (+ o j))
                                      (ldb (byte 8 (* 8 j)) packed)))

@@ -153,7 +153,8 @@
         (when (>= rem 4)
           (let ((out-bytes (* 5 (ash rem -2))))
             (declare (type (integer 0 35) out-bytes))
-            (setf (avx512bw:u8.64-sap-ref-masked (low-bits-mask out-bytes) dst o)
+            (setf (avx512bw:u8.64-sap-ref-masked (low-bits-mask out-bytes) dst
+                                                 o)
                   (%encode-z85-vector
                    (avx512bw:u8.64-sap-ref-masked-z (low-bits-mask rem) src i)
                    unpack pack lo hi inv85 k85 mask32))

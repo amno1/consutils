@@ -47,7 +47,8 @@
 
 #+avx512vbmi
 (defmacro %define-lines-64-encoder (name docstring (variant-arg)
-                                    step shuffle-form multishift-form lookup-form
+                                    step shuffle-form multishift-form
+                                         lookup-form
                                     encode-fn)
   (declare (type (integer 1 64) step))
   `(defun ,name (src n dst ,variant-arg width col)
@@ -85,7 +86,8 @@
                                      (avx512bw:u8.64-aref table (* 64 room))
                                      chars newlines))
                               ;; The 64th character, pushed one byte on.
-                              (setf (avx512bw:u8.64-sap-ref-masked last-byte dst
+                              (setf (avx512bw:u8.64-sap-ref-masked last-byte
+                                                                   dst
                                                                    (+ o 1))
                                     chars)
                               (incf o 65)
@@ -122,8 +124,8 @@ full line is only written when more text follows, as in WRAP-LINES-xxx-SAP."
 #+avx512vbmi
 (%define-lines-64-encoder encode-base32-lines-avx512-sap
   "Encode the N bytes at SRC, N a multiple of 40, as Base32/Base32hex with a
-newline after every WIDTH >= 64 characters of a line, COL characters being on the
-first one already.  Returns the number of bytes written and the new column."
+newline after every WIDTH >= 64 characters of a line, COL characters being on
+the first one already.  Returns the number of bytes written and the new column."
   (hex)
   40 +b32-shuffle+ +b32-multishift+ (if hex +b32hex-lookup+ +b32-lookup+)
   encode-base32-vector)

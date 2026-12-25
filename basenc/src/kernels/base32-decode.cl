@@ -185,7 +185,8 @@
                              (setf clean 0)
                              (multiple-value-setq (i o)
                                (%decode-32-clean-pairs in i n out o lo hi
-                                                       mul-bytes mul-words pack)))
+                                                       mul-bytes mul-words
+                                                       pack)))
                            (setf clean 1)))
                      (let ((k (sb-kernel:count-trailing-zeros bad)))
                        (declare (type (integer 0 63) k))

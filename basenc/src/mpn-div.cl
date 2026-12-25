@@ -49,7 +49,8 @@
               c cy)))))
 
 (defun mpn-sub-nc (rp roff ap aoff bp boff n borrow)
-  "RP[ROFF..+N) <- AP[AOFF..+N) - BP[BOFF..+N) - BORROW (0 or 1); return borrow."
+  "RP[ROFF..+N) <- AP[AOFF..+N) - BP[BOFF..+N) - BORROW (0 or 1); return
+borrow."
   (declare (type limb-array rp ap bp)
            (type limb-index roff aoff boff n)
            (type bit borrow))
@@ -88,7 +89,8 @@ normalized DP[DOFF..+N).  Returns error bound E = 0."
      (setf (aref ip ioff) (mpn-invert-limb (aref dp doff)))
      0)
     (t
-     (multiple-value-bind (xp xoff) (%ensure-div-arena scratch soff (+ (* 4 n) 64))
+     (multiple-value-bind (xp xoff)
+         (%ensure-div-arena scratch soff (+ (* 4 n) 64))
        (fill xp +limb-mask+ :start xoff :end (+ xoff n))
        (mpn-com xp (+ xoff n) dp doff n)
        (let ((dinv (mpn-invert-pi1 (aref dp (+ doff n -1))
@@ -417,15 +419,18 @@ GMP's mu_div_qr2 inverse selection (in+1 limbs rounded down to IN)."
           ((= dn in)
            (mpn-copy arena (1+ tp-off) dp doff in)
            (setf (aref arena tp-off) 1)
-           (mpn-invertappr arena raw-ip-off arena tp-off (1+ in) arena inv-soff)
+           (mpn-invertappr arena raw-ip-off arena tp-off (1+ in) arena
+                           inv-soff)
            (mpn-copy ip 0 arena (1+ raw-ip-off) in))
           (t
-           (let ((cy (mpn-add-1 arena tp-off dp (+ doff (- dn (1+ in))) (1+ in) 1)))
+           (let ((cy (mpn-add-1 arena tp-off dp (+ doff (- dn (1+ in))) (1+ in)
+                                1)))
              (declare (type bit cy))
              (if (plusp cy)
                  (mpn-zero ip 0 in)
                  (progn
-                   (mpn-invertappr arena raw-ip-off arena tp-off (1+ in) arena inv-soff)
+                   (mpn-invertappr arena raw-ip-off arena tp-off (1+ in) arena
+                                   inv-soff)
                    (mpn-copy ip 0 arena (1+ raw-ip-off) in))))))))
     ip))
 
@@ -450,7 +455,8 @@ returning top quotient limb QH (0 or 1).  NP is unmodified."
         (let* ((tail-len (- nn (1+ (* 2 qn))))
                (qh (mpn-mu-div-qr2 qp qoff
                                     rp (+ roff (- nn (1+ (* 2 qn))))
-                                    np (+ noff (- nn (1+ (* 2 qn)))) (1+ (* 2 qn))
+                                    np (+ noff (- nn (1+ (* 2 qn))))
+                                   (1+ (* 2 qn))
                                     dp (+ doff (- dn (1+ qn))) (1+ qn)
                                     scratch soff)))
           (declare (type limb-index tail-len) (type bit qh))
@@ -491,9 +497,11 @@ MPN-MU-DIV-QR above threshold."
            (type limb dinv)
            (type (or null ntt-precomp) dp-ntt ip-ntt))
   (when (< nn dn)
-    (return-from mpn-div-qr-unnorm-preinv (values 0 (mpn-normalize np noff nn))))
+    (return-from mpn-div-qr-unnorm-preinv
+                 (values 0 (mpn-normalize np noff nn))))
   (when (= dn 1)
-    (let ((r (mpn-divrem-1-preinv qp qoff np noff nn (aref dp-norm 0) cnt dinv)))
+    (let ((r (mpn-divrem-1-preinv qp qoff np noff nn (aref dp-norm 0) cnt
+                                  dinv)))
       (setf (aref np noff) r)
       (return-from mpn-div-qr-unnorm-preinv
         (values (mpn-normalize qp qoff nn) (if (zerop r) 0 1)))))

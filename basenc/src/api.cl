@@ -220,7 +220,8 @@ NOTINLINE where that code size is not wanted."
       (error 'invalid-input
              :message (format nil "invalid input (length must be ~
                                    multiple of 4 characters)")))
-    (let ((out (make-array (* 5 (floor n 4)) :element-type '(unsigned-byte 8))))
+    (let ((out (make-array (* 5 (floor n 4))
+                           :element-type '(unsigned-byte 8))))
       (sb-sys:with-pinned-objects (input out)
         (encode-z85-sap (sb-sys:vector-sap input) n (sb-sys:vector-sap out)))
       out)))

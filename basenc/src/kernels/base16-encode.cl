@@ -97,7 +97,8 @@
                       (setf (avx512bw:u8.64-sap-ref dst (+ o ,out))
                             (avx512vbmi:u8.64-permi2 inter-lo enc-hi enc-lo)
                             (avx512bw:u8.64-sap-ref dst (+ o ,(+ out 64)))
-                            (avx512vbmi:u8.64-permi2 inter-hi enc-hi enc-lo)))))
+                            (avx512vbmi:u8.64-permi2 inter-hi enc-hi
+                                                     enc-lo)))))
         (loop while (<= (+ i 128) n)
               do (block-at 0 0)
                  (block-at 64 128)

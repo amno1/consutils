@@ -29,7 +29,8 @@
 (defun print-help (&optional (stream *standard-output*) (mode :basenc))
   "The text of GNU `--help'."
   (let ((name
-         (ecase mode (:base64 "base64") (:base32 "base32") (:basenc "basenc"))))
+         (ecase mode (:base64 "base64") (:base32 "base32")
+           (:basenc "basenc"))))
     (format stream "Usage: ~a [OPTION]... [FILE]~%" *invocation-name*)
     (ecase mode
       (:base64

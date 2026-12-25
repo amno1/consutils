@@ -60,7 +60,8 @@
   "Encode the N bytes at SRC as uppercase hexadecimal into DST (2*N bytes)."
   (declare (type sb-sys:system-area-pointer src dst)
            (type (and fixnum unsigned-byte) n))
-  (kernel-call encode-base16 (resolve-implementation implementation) src n dst))
+  (kernel-call encode-base16 (resolve-implementation implementation) src n
+               dst))
 
 (defun encode-base2-sap (src n dst &key msb-first (implementation :auto))
   "Encode the N bytes at SRC as base2 ('0'/'1') into DST (8*N bytes)."
