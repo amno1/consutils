@@ -492,6 +492,14 @@
            (check-equal "dirname single pathname"
                         (shellutils:dirname #P"/usr/bin/sort")
                         "/usr/bin")
+           (check-equal "pinky :stream nil suppresses output"
+                        (with-output-to-string (*standard-output*)
+                          (shellutils:pinky :stream nil))
+                        "")
+           (check-equal "who :stream nil suppresses output"
+                        (with-output-to-string (*standard-output*)
+                          (shellutils:who :stream nil))
+                        "")
            (check-equal "cut-string whitespace trimmed"
                         (shellutils:cut-string (format nil "  one  two  three  ~%")
                                                :whitespace :trimmed :fields "2")

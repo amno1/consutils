@@ -1009,7 +1009,7 @@ STREAM and returns the exit status."
                :include-plan-p (not omit-plan)
                :do-lookup-p (not (null lookup))
                :users (%ensure-list users)))
-         (*standard-output* (or stream *standard-output*)))
+         (*standard-output* (or stream (make-broadcast-stream))))
     (pinky.api:run cfg utmp-file)))
 
 (defun printenv (&key variables null quoting-style
@@ -1705,7 +1705,7 @@ both stand for -u, COUNT for -q. Returns 0."
                                   (list count #\q) (list short #\s)
                                   (list time #\t) (list am-i #\m))
                        when given collect key)))
-        (*standard-output* (or stream *standard-output*)))
+        (*standard-output* (or stream (make-broadcast-stream))))
     ;; As GNU, only the records of the system's own file are checked.
     (who.api:who config utmp-file
                  (equal (princ-to-string utmp-file) who.api:+utmp-file+))
