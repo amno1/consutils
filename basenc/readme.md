@@ -117,9 +117,10 @@ The structure is the one of `wc/`:
 
 `basenc.asd` looks at the build machine like `wordcount.asd` does and
 pushes `:avx512vbmi` onto `*features*` if it can use it; set `BASENC_NO_SIMD=1`
-to build without (and clear the ASDF cache, `~/.cache/common-lisp`, when
-switching, since ASDF does not see the feature change).  The AVX-512 support comes from the SBCL fork with the
-AVX-512 `sb-simd`; run it with `~/repos/sbcl-512/run-sbcl.sh`.
+to build without.  The two builds keep separate fasls, but `make` only looks at
+file times, so use `make -B build-basenc` when you switch between them.  The
+AVX-512 support comes from the SBCL fork with the AVX-512 `sb-simd`; run it with
+`~/repos/sbcl-512/run-sbcl.sh`.
 
 `encode-base64-into` encodes into an output array the caller owns, without
 allocating; `encode-base64` allocates the result for each call, and for inputs
