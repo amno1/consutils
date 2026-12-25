@@ -44,7 +44,8 @@
     ("help" nil :help)
     ("version" nil :version)))
 
-(defun print-help (&optional (stream *standard-output*))
+(defun %print-help-usage (stream)
+  "Write the usage lines and the options to STREAM."
   (format stream "Usage: ~a [-F DEVICE | --file=DEVICE] [SETTING]...
   or:  ~a [-F DEVICE | --file=DEVICE] [-a|--all]
   or:  ~a [-F DEVICE | --file=DEVICE] [-g|--save]
@@ -62,7 +63,11 @@ Mandatory arguments to long options are mandatory for short options too.
 Optional - before SETTING indicates negation.  An * marks non-POSIX
 settings.  The underlying system defines which settings are available.
 
-Special characters:
+" *invocation-name* *invocation-name* *invocation-name*))
+
+(defun %print-help-specials (stream)
+  "Write the list of special characters to STREAM."
+  (write-string "Special characters:
  * discard CHAR  CHAR will toggle discarding of output
    eof CHAR      CHAR will send an end of file (terminate the input)
    eol CHAR      CHAR will end the line
@@ -79,7 +84,12 @@ Special characters:
  * swtch CHAR    CHAR will switch to a different shell layer
  * werase CHAR   CHAR will erase the last word typed
 
-Special settings:
+"
+                stream))
+
+(defun %print-help-settings (stream)
+  "Write the special settings to STREAM."
+  (write-string "Special settings:
    N             set the input and output speeds to N bauds
    cols N        tell the kernel that the terminal has N columns
  * columns N     same as cols N
@@ -93,7 +103,12 @@ Special settings:
    speed         print the terminal speed
    time N        with -icanon, set read timeout of N tenths of a second
 
-Control settings:
+"
+                stream))
+
+(defun %print-help-control (stream)
+  "Write the control settings to STREAM."
+  (write-string "Control settings:
    [-]clocal     disable modem control signals
    [-]cread      allow input to be received
  * [-]crtscts    enable RTS/CTS handshaking
@@ -105,7 +120,12 @@ Control settings:
    [-]parodd     set odd parity (or even parity with '-')
  * [-]cmspar     use \"stick\" (mark/space) parity
 
-Input settings:
+"
+                stream))
+
+(defun %print-help-input (stream)
+  "Write the input settings to STREAM."
+  (write-string "Input settings:
    [-]brkint     breaks cause an interrupt signal
    [-]icrnl      translate carriage return to newline
    [-]ignbrk     ignore break characters
@@ -123,7 +143,12 @@ Input settings:
    [-]parmrk     mark parity errors (with a 255-0-character sequence)
    [-]tandem     same as [-]ixoff
 
-Output settings:
+"
+                stream))
+
+(defun %print-help-output (stream)
+  "Write the output settings to STREAM."
+  (write-string "Output settings:
  * bsN           backspace delay style, N in [0..1]
  * crN           carriage return delay style, N in [0..3]
  * ffN           form feed delay style, N in [0..1]
@@ -141,7 +166,12 @@ Output settings:
  * -tabs         same as tab3
  * vtN           vertical tab delay style, N in [0..1]
 
-Local settings:
+"
+                stream))
+
+(defun %print-help-local (stream)
+  "Write the local settings to STREAM."
+  (write-string "Local settings:
    [-]crterase   echo erase characters as backspace-space-backspace
  * crtkill       kill all line by obeying the echoprt and echoe settings
  * -crtkill      kill all line by obeying the echoctl and echok settings
@@ -163,7 +193,12 @@ Local settings:
  * [-]tostop     stop background jobs that try to write to the terminal
  * [-]xcase      with icanon, escape with '\\' for uppercase characters
 
-Combination settings:
+"
+                stream))
+
+(defun %print-help-combinations (stream)
+  "Write the first combination settings to STREAM."
+  (write-string "Combination settings:
  * [-]LCASE      same as [-]lcase
    cbreak        same as -icanon
    -cbreak       same as icanon
@@ -180,7 +215,12 @@ Combination settings:
  * [-]lcase      same as xcase iuclc olcuc
    litout        same as -parenb -istrip -opost cs8
    -litout       same as parenb istrip opost cs7
-   nl            same as -icrnl -onlcr
+ "
+                stream))
+
+(defun %print-help-more-combinations (stream)
+  "Write the other combination settings to STREAM."
+  (format stream "  nl            same as -icrnl -onlcr
    -nl           same as icrnl -inlcr -igncr onlcr -ocrnl -onlret
    oddp          same as parenb parodd cs7
    -oddp         same as -parenb cs8
@@ -202,7 +242,19 @@ Handle the tty line connected to standard input.  Without arguments,
 prints baud rate, line discipline, and deviations from stty sane.  In
 settings, CHAR is taken literally, or coded as in ^c, 0x37, 0177 or
 127; special values ^- or undef used to disable special characters.
-~%~?" *invocation-name* *invocation-name* *invocation-name* *help-header* '("stty")))
+~%~?" *help-header* '("stty")))
+
+(defun print-help (&optional (stream *standard-output*))
+  "Write the help text to STREAM."
+  (%print-help-usage stream)
+  (%print-help-specials stream)
+  (%print-help-settings stream)
+  (%print-help-control stream)
+  (%print-help-input stream)
+  (%print-help-output stream)
+  (%print-help-local stream)
+  (%print-help-combinations stream)
+  (%print-help-more-combinations stream))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "stty" "David MacKenzie" stream))
