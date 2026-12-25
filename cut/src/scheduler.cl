@@ -293,6 +293,40 @@ delimiter."
     (t
      (walk-finish-eof plan out walk sap kept))))
 
+(declaim (inline %grow-long-buffer %long-line-step))
+
+(defun %grow-long-buffer (sap cap kept owned-p)
+  "Move the KEPT bytes at SAP to a buffer larger than CAP.  Return the buffer,
+its size, and whether the caller has to free it.  OWNED-P says whether SAP is
+such a buffer."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum cap kept))
+  (multiple-value-bind (new-sap new-cap grew-p)
+      (%realloc-pages sap cap 0 kept :owned-p owned-p)
+    (declare (type fixnum new-cap))
+    (values new-sap new-cap (or owned-p grew-p))))
+
+(defun %long-line-step (plan out walk sap resume fill)
+  "Cut SAP[RESUME..FILL) of a long line.  Return true if the line ends there,
+and otherwise NIL, the number of bytes kept, and where to go on scanning."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index resume fill))
+  ;; The pointer is boxed when it is passed to a function that is not inline.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((nl (find-byte sap resume fill (cut-plan-line-delim plan))))
+    (declare (type fixnum nl))
+    (cond
+      ((>= nl 0)
+       (%end-long-line plan out walk sap resume (1+ nl))
+       (values t 0 0))
+      (t
+       (multiple-value-bind (kept next)
+           (%scan-long-part plan out walk sap resume fill sap)
+         (values nil kept next))))))
+
 (defun %stream-long-scanned-line (job plan out walk in long-start have file-pos)
   "Stream one trailing line (starting at IN[LONG-START..HAVE), continuing from
 FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB
@@ -316,17 +350,13 @@ aborted."
                        (the buffer-index (- have long-start)) sap))
     (unwind-protect
          (loop with file-end of-type fixnum = (pjob-end job)
-               with line-delim = (cut-plan-line-delim plan)
+               with ended = nil
                while (and (< file-pos file-end)
                           (null (outbuf-error out))
                           (not (pjob-aborted job)))
                do (when (= kept cap)
-                    (multiple-value-bind (new-sap new-cap grew-p)
-                        (%realloc-pages sap cap 0 kept :owned-p owned-p)
-                      (declare (type fixnum new-cap))
-                      (setf sap new-sap
-                            cap new-cap
-                            owned-p (or owned-p grew-p))))
+                    (multiple-value-setq (sap cap owned-p)
+                      (%grow-long-buffer sap cap kept owned-p)))
                   (multiple-value-bind (got err)
                       (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
                                   (min (- cap kept) (- file-end file-pos))
@@ -338,15 +368,11 @@ aborted."
                     (when (zerop got)
                       (loop-finish))
                     (incf file-pos got)
-                    (let* ((fill (the buffer-index (+ kept got)))
-                           (nl (find-byte sap resume fill line-delim)))
-                      (declare (type buffer-index fill)
-                               (type fixnum nl))
-                      (when (>= nl 0)
-                        (%end-long-line plan out walk sap resume (1+ nl))
-                        (return-from %stream-long-scanned-line nil))
-                      (multiple-value-setq (kept resume)
-                        (%scan-long-part plan out walk sap resume fill sap))))
+                    (multiple-value-setq (ended kept resume)
+                      (%long-line-step plan out walk sap resume
+                                       (the buffer-index (+ kept got))))
+                    (when ended
+                      (return-from %stream-long-scanned-line nil)))
                finally (when (and (null (outbuf-error out))
                                   (not (pjob-aborted job)))
                          (%finish-long-line-eof plan out walk sap resume kept))
