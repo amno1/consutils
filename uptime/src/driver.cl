@@ -74,8 +74,9 @@
 
         status))))
 
-(defun uptime-driver (filename check-pids &key (stream *standard-output*)
-                                                  (error-stream *error-output*))
+(defun uptime-driver (filename check-pids
+                      &key (stream *standard-output*)
+                        (error-stream *error-output*))
   "Read FILENAME then call PRINT-UPTIME, returning its status."
   (declare (type string filename))
   ;; The errno is boxed.
