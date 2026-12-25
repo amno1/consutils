@@ -46,6 +46,28 @@
                     (t (1- i))))))))
 
 #+avx512vbmi
+(defmacro %emit-line-block (chars dst o room w64 table newlines last-byte)
+  "Write the 64 characters CHARS to DST at O, with a newline after ROOM of them
+if that is less than 64.  O and ROOM are stepped, and W64 is the line width
+minus 64."
+  `(let ((chars ,chars))
+     (cond ((>= ,room 64)
+            ;; no break in this block
+            (setf (avx512bw:u8.64-sap-ref ,dst ,o) chars)
+            (incf ,o 64)
+            (decf ,room 64))
+           (t
+            (setf (avx512bw:u8.64-sap-ref ,dst ,o)
+                  (avx512vbmi:u8.64-permi2
+                   (avx512bw:u8.64-aref ,table (* 64 ,room))
+                   chars ,newlines))
+            ;; The 64th character, pushed one byte on.
+            (setf (avx512bw:u8.64-sap-ref-masked ,last-byte ,dst (+ ,o 1))
+                  chars)
+            (incf ,o 65)
+            (incf ,room ,w64)))))
+
+#+avx512vbmi
 (defmacro %define-lines-64-encoder (name docstring (variant-arg)
                                     step shuffle-form multishift-form
                                          lookup-form
@@ -74,24 +96,8 @@
                 (type (simple-array (unsigned-byte 8) (4096)) table)
                 (type (and fixnum unsigned-byte) i o))
        (macrolet ((emit (chars)
-                    `(let ((chars ,chars))
-                       (cond ((>= room 64)
-                              ;; no break in this block
-                              (setf (avx512bw:u8.64-sap-ref dst o) chars)
-                              (incf o 64)
-                              (decf room 64))
-                             (t
-                              (setf (avx512bw:u8.64-sap-ref dst o)
-                                    (avx512vbmi:u8.64-permi2
-                                     (avx512bw:u8.64-aref table (* 64 room))
-                                     chars newlines))
-                              ;; The 64th character, pushed one byte on.
-                              (setf (avx512bw:u8.64-sap-ref-masked last-byte
-                                                                   dst
-                                                                   (+ o 1))
-                                    chars)
-                              (incf o 65)
-                              (incf room w64)))))
+                    `(%emit-line-block ,chars dst o room w64 table newlines
+                                       last-byte))
                   (block-at (in)
                     `(emit (,',encode-fn (avx512bw:u8.64-sap-ref src (+ i ,in))
                                          shuffle multishift lookup))))
