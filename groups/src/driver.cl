@@ -58,11 +58,11 @@ SPACED-P; return true if all have names."
       (diag-errno err "failed to get groups for the current process")))
 
 (defun %lookup-primary (username ruid egid)
-  "Return the group to look up the groups of USERNAME with, and whether all
-went well.
+  "Return the group to use when looking up the groups of USERNAME, and whether
+all went well.
 
-As group-list.c, that of the passwd entry of RUID, which another user of the
-same ID may come first for, and EGID without a USERNAME."
+Like group-list.c, we take it from the passwd entry of RUID, which may belong
+to another user with the same ID.  Without a USERNAME it is EGID."
   ;; sb-posix returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (null username)
@@ -83,8 +83,8 @@ well."
   ;; Group ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (primary found) (%lookup-primary username ruid egid)
-    ;; The real and effective groups are printed before the others are asked
-    ;; for, so that they show even when that fails.
+    ;; We print the real and effective groups before asking for the others,
+    ;; so that they show even if asking fails.
     (let* ((first-two (order-group-ids rgid egid nil))
            (named (%print-groups first-two nil)))
       (multiple-value-bind (gids err) (group-ids username rgid egid primary)
