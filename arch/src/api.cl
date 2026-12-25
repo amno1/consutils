@@ -27,7 +27,8 @@
 ;; &optional says that there are never more than these two values.  Without it
 ;; the type allows further ones, so a caller could not rely on the count.
 (declaim
- (ftype (function () (values (or null simple-string) (or null errno) &optional))
+ (ftype (function ()
+                  (values (or null simple-string) (or null errno) &optional))
         machine-architecture))
 
 (defun machine-architecture ()
