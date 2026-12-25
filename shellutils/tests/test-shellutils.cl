@@ -489,6 +489,9 @@
            (check-equal "cut-string integer range spec"
                         (shellutils:cut-string "a:b" :fields 2 :delimiter ":")
                         (format nil "b~%"))
+           (check-equal "dirname single pathname"
+                        (shellutils:dirname #P"/usr/bin/sort")
+                        "/usr/bin")
            (check-equal "cut-string whitespace trimmed"
                         (shellutils:cut-string (format nil "  one  two  three  ~%")
                                                :whitespace :trimmed :fields "2")

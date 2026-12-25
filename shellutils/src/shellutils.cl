@@ -459,16 +459,18 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
 
 (defun dirname (names &key zero quote stream)
   "Strip the last non-slash component and trailing slashes from NAMES.
-Returns a string when NAMES is a string, or a list of strings when NAMES is a
-list. If STREAM is non-nil, writes formatted output to STREAM."
-  (if (stringp names)
-      (if stream
-          (dirname.api:output-dirname names :zero zero :quote quote
-                                      :stream stream)
-          (dirname.api:dirname names))
-      (let ((results (mapcar #'dirname.api:dirname names)))
+Returns a string when NAMES is a string or pathname, or a list of strings when
+NAMES is a list. If STREAM is non-nil, writes formatted output to STREAM."
+  (if (or (stringp names) (pathnamep names))
+      (let ((name (if (pathnamep names) (namestring names) names)))
+        (if stream
+            (dirname.api:output-dirname name :zero zero :quote quote
+                                        :stream stream)
+            (dirname.api:dirname name)))
+      (let* ((list (mapcar (lambda (n) (if (pathnamep n) (namestring n) n)) names))
+             (results (mapcar #'dirname.api:dirname list)))
         (when stream
-          (dirname.api:dirname-batch names :zero zero :quote quote
+          (dirname.api:dirname-batch list :zero zero :quote quote
                                      :stream stream))
         results)))
 
