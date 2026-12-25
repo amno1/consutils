@@ -809,15 +809,20 @@ more of the line is selected.  Return from the enclosing loop if there is none."
      (when (>= ,base ,full-end)
        (return))))
 
+(declaim (inline %fast-need))
+
+(defun %fast-need (start base fast-extra)
+  "Return a quick upper bound on the room needed for the block at BASE, when
+the bytes from START on may still be written."
+  (declare (type fixnum start base fast-extra))
+  (the fixnum (+ (the fixnum (- base start)) fast-extra)))
+
 (defmacro %walk-return-if-full (name walk (out out-fill out-size) (base dl)
                                 (ranges out-delim-len fast-extra suppress))
   "Return from NAME if the block at BASE may not fit in what is left of OUT."
   `(let ((avail (the fixnum (- ,out-size ,out-fill))))
      (declare (type fixnum avail))
-     (when (> (the fixnum
-                   (+ (the fixnum (- ,base (walk-line-start ,walk)))
-                      ,fast-extra))
-              avail)
+     (when (> (%fast-need (walk-line-start ,walk) ,base ,fast-extra) avail)
        (let ((need (%block-need ,walk ,base ,dl ,out-delim-len
                                 ,suppress ,ranges)))
          (declare (type fixnum need))
@@ -1183,6 +1188,20 @@ carried over."
      (when ,has-nonascii
        (%ws-patch-blanks ,walk (,sap ,base ,limit) ,ws))))
 
+(declaim (inline %ws-held-start))
+
+(defun %ws-held-start (walk base trimmed-p)
+  "Return the offset of the first byte before BASE that may still be written,
+or BASE if there is none."
+  (declare (type walk walk)
+           (type fixnum base))
+  (if trimmed-p
+      (cond
+        ((walk-delimited walk) (walk-field-start walk))
+        ((= (walk-index walk) 1) (walk-pending-start walk))
+        (t base))
+      (walk-line-start walk)))
+
 (defmacro %ws-return-if-full (name walk (out out-fill out-size)
                               (base nl ws saved-carry)
                               (ranges out-delim-len fast-extra suppress
@@ -1192,17 +1211,8 @@ carried over."
      (declare (type fixnum avail))
      (when (and (or (plusp ,nl) (plusp ,ws)
                     (and ,trimmed-p (not (walk-in-ws ,walk))))
-                (> (the fixnum
-                        (+ (the fixnum
-                                (- ,base
-                                   (if ,trimmed-p
-                                       (if (walk-delimited ,walk)
-                                           (walk-field-start ,walk)
-                                           (if (= (walk-index ,walk) 1)
-                                               (walk-pending-start ,walk)
-                                               ,base))
-                                       (walk-line-start ,walk))))
-                           ,fast-extra))
+                (> (%fast-need (%ws-held-start ,walk ,base ,trimmed-p)
+                               ,base ,fast-extra)
                    avail))
        (let ((need (%ws-block-need ,walk ,base ,ws ,out-delim-len
                                    ,suppress ,trimmed-p ,ranges)))
