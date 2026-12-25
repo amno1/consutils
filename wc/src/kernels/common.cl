@@ -1856,6 +1856,17 @@ as in %WORD-SWAR-GENERAL."
                  word-state)))))
 
 #+avx2
+(defmacro sh1-32 (mask carry-bit)
+  "MASK moved up one byte, with CARRY-BIT from the last word as bit 0."
+  `(logand (logior (ash ,mask 1) ,carry-bit) #xFFFFFFFF))
+
+#+avx2
+(defmacro %tag-bits-32 (tags shift)
+  "The mask made of one tag bit from each byte of TAGS, the one that shifting
+left by SHIFT brings to the top."
+  `(u8.32-movemask (u8.32! (u64.4-shiftl ,tags ,shift))))
+
+#+avx2
 (defmacro def-utf8-word-avx2-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -1938,26 +1949,17 @@ as in %WORD-SWAR-GENERAL."
                                (zerop (logand word-state #xFBFBFE)))
                           ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
                           ;; Arabic, ...)
-                          (let* ((sh-c2 (logand (logior (ash m-c2 1)
-                                                        (ldb (byte 1 10)
-                                                             word-state))
-                                                #xFFFFFFFF))
+                          (let* ((sh-c2 (sh1-32 m-c2 (ldb (byte 1 10) word-state)))
                                  (c1-ctrl (logand sh-c2 m-80-9f))
                                  (ws2 (if posixly-correct
                                           0
                                           (logand sh-c2
                                                   (u8.32-movemask
                                                    (u8.32= c +v32-va0+)))))
-                                 (sh-l2 (logand (logior (ash m-lead2 1)
-                                                        (ldb (byte 1 0)
-                                                             word-state))
-                                                #xFFFFFFFF))
+                                 (sh-l2 (sh1-32 m-lead2 (ldb (byte 1 0) word-state)))
                                  (end2 (logand m-cont sh-l2))
                                  (g2 (logand guar-lead m-lead2))
-                                 (sh-g2 (logand (logior (ash g2 1)
-                                                        (ldb (byte 1 18)
-                                                             word-state))
-                                                #xFFFFFFFF))
+                                 (sh-g2 (sh1-32 g2 (ldb (byte 1 18) word-state)))
                                  (guar2 (logand sh-g2 end2))
                                  (ws-all (logior ws-ascii ws2))
                                  (non-ascii-vis
@@ -1988,28 +1990,18 @@ as in %WORD-SWAR-GENERAL."
                                            (u8.32-shuffle ws-hi-lut hi-nib)
                                            (u8.32-shuffle ws-lo-lut lo-nib))))
                                  (vtag64 (u64.4! vis-tag))
-                                 (t-80 (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 7))))
-                                 (t-81 (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 6))))
-                                 (t-80-8a (u8.32-movemask
-                                           (u8.32! (u64.4-shiftl ws-tag 5))))
-                                 (t-ax (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 4))))
-                                 (t-9f (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 3))))
-                                 (t-a0 (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 2))))
-                                 (t-9a (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl ws-tag 1))))
+                                 (t-80 (%tag-bits-32 ws-tag 7))
+                                 (t-81 (%tag-bits-32 ws-tag 6))
+                                 (t-80-8a (%tag-bits-32 ws-tag 5))
+                                 (t-ax (%tag-bits-32 ws-tag 4))
+                                 (t-9f (%tag-bits-32 ws-tag 3))
+                                 (t-a0 (%tag-bits-32 ws-tag 2))
+                                 (t-9a (%tag-bits-32 ws-tag 1))
                                  (t-e280-b3 (logior t-80-8a t-ax))
                                  (t-e281-b3 (logior t-9f t-a0))
-                                 (t-82 (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl vtag64 3))))
-                                 (t-97-98 (u8.32-movemask
-                                           (u8.32! (u64.4-shiftl vtag64 2))))
-                                 (t-83 (u8.32-movemask
-                                        (u8.32! (u64.4-shiftl vtag64 1))))
+                                 (t-82 (%tag-bits-32 vtag64 3))
+                                 (t-97-98 (%tag-bits-32 vtag64 2))
+                                 (t-83 (%tag-bits-32 vtag64 1))
                                  (m-e1 (u8.32-movemask (u8.32= c +v32-ve1+)))
                                  (m-e2 (u8.32-movemask (u8.32= c +v32-ve2+)))
                                  (m-e3 (u8.32-movemask (u8.32= c +v32-ve3+)))
