@@ -1730,6 +1730,90 @@ past it.  CHARS-P says if characters are counted."
        guar2 ,posixly-correct ,prev-in-word ,words ,any-event
        ,starts-with-vis)))
 
+(defmacro %word-swar-general
+    (sap i loop-end prev-in-word any-event starts-with-vis word-state
+      posixly-correct lines words chars gen-fn lines-p chars-p)
+  "Count from I on with the general runner GEN-FN, for any mix of
+characters.  LINES-P and CHARS-P say what else is counted."
+  `(multiple-value-bind
+         (next-i dl dw dc nw-in nw-any nw-sv nw-ws)
+       (,gen-fn (ldb (byte 60 0) (sb-sys:sap-int ,sap))
+                ,i ,loop-end ,prev-in-word ,any-event
+                ,starts-with-vis ,word-state ,posixly-correct)
+     (declare (ignorable dl dc))
+     (setf ,i next-i
+           ,prev-in-word nw-in
+           ,any-event nw-any
+           ,starts-with-vis nw-sv
+           ,word-state nw-ws)
+     ,@(when lines-p `((incf ,lines dl)))
+     (incf ,words dw)
+     ,@(when chars-p `((incf ,chars dc)))))
+
+(defmacro %word-swar-non-ascii
+    (sap i loop-end c hi word-state prev-in-word words any-event
+      starts-with-vis lines chars posixly-correct gen-fn lines-p chars-p)
+  "Count the word C, which has bytes over 127 or follows such a word.  The
+other parameters are as in %WORD-SWAR-GENERAL."
+  `(let* ((lo (logand ,c #x7F7F7F7F7F7F7F7F))
+          (m-ge-c2 (swar:gen-ge-hi-mask lo ,hi #xC2))
+          (m-ge-e4 (swar:gen-ge-hi-mask lo ,hi #xE4))
+          (m-ge-ea (swar:gen-ge-hi-mask lo ,hi #xEA)))
+     (declare (type (unsigned-byte 64) lo m-ge-c2 m-ge-e4
+                    m-ge-ea))
+     (cond
+       ;; Tier 1B: Pure 3-byte E4..E9 Han CJK (+ ASCII)
+       ((and (= m-ge-c2 m-ge-e4)
+             (zerop m-ge-ea)
+             (or (zerop ,word-state)
+                 (= ,word-state #x080002)
+                 (= ,word-state #x100010)))
+        ,@(when lines-p `((incf ,lines (swar:new-line-count ,c))))
+        (%word-swar-han ,c ,hi lo m-ge-e4 ,word-state ,prev-in-word
+          ,words ,any-event ,starts-with-vis ,chars ,i ,chars-p))
+
+       ;; Tier 1A: Pure 1/2-byte UTF-8 (Latin, Cyrillic,
+       ;; Arabic, ...)
+       ((and (zerop m-ge-e4)
+             (zerop (swar:gen-ge-hi-mask lo ,hi #xE0))
+             (zerop (logand ,word-state #xFBFBFE)))
+        ,@(when lines-p `((incf ,lines (swar:new-line-count ,c))))
+        (%word-swar-two-byte ,sap ,i ,c ,hi lo m-ge-c2 ,word-state
+          ,posixly-correct ,prev-in-word ,words ,any-event
+          ,starts-with-vis ,chars ,chars-p))
+
+       ;; General 1/2/3/4-byte runner (Kana, Emoji, WS3, mixed)
+       (t
+        (%word-swar-general ,sap ,i ,loop-end ,prev-in-word
+          ,any-event ,starts-with-vis ,word-state ,posixly-correct
+          ,lines ,words ,chars ,gen-fn ,lines-p ,chars-p)))))
+
+(defmacro %word-swar-loop
+    (sap i loop-end word-state prev-in-word words any-event starts-with-vis
+      lines chars posixly-correct gen-fn lines-p chars-p)
+  "Count the whole words from I up to LOOP-END.  The other parameters are
+as in %WORD-SWAR-GENERAL."
+  `(loop while (< ,i ,loop-end) do
+     (let* ((c (sb-sys:sap-ref-64 ,sap ,i))
+            (hi (logand c #x8080808080808080)))
+       (declare (type (unsigned-byte 64) c hi))
+       (cond
+         ;; Tier 0: Pure ASCII qword
+         ((and (zerop ,word-state) (zerop hi))
+          ,@(when lines-p `((incf ,lines (swar:new-line-count c))))
+          (step-3state-swar! (swar:gen-white-space-mask c)
+                             (swar:gen-ascii-vis-mask c)
+                             ,prev-in-word ,words
+                             ,any-event ,starts-with-vis)
+          ,@(when chars-p `((incf ,chars 8)))
+          (incf ,i 8))
+
+         ;; Non-ASCII / active carry
+         (t
+          (%word-swar-non-ascii ,sap ,i ,loop-end c hi ,word-state
+            ,prev-in-word ,words ,any-event ,starts-with-vis ,lines ,chars
+            ,posixly-correct ,gen-fn ,lines-p ,chars-p))))))
+
 (defmacro def-utf8-word-swar-kernel (name &key lines chars)
   (let ((gen-fn (cond ((and lines chars) '%swar-utf8-gen-lwc)
                       (lines '%swar-utf8-gen-lw)
@@ -1756,66 +1840,9 @@ past it.  CHARS-P says if characters are counted."
                   (type bit prev-in-word any-event starts-with-vis)
                   (type (unsigned-byte 24) word-state)
                   (ignorable lines chars))
-         (loop while (< i loop-end) do
-           (let* ((c (sb-sys:sap-ref-64 sap i))
-                  (hi (logand c #x8080808080808080)))
-             (declare (type (unsigned-byte 64) c hi))
-             (cond
-               ;; Tier 0: Pure ASCII qword
-               ((and (zerop word-state) (zerop hi))
-                ,@(when lines `((incf lines (swar:new-line-count c))))
-                (step-3state-swar! (swar:gen-white-space-mask c)
-                                   (swar:gen-ascii-vis-mask c)
-                                   prev-in-word words
-                                   any-event starts-with-vis)
-                ,@(when chars `((incf chars 8)))
-                (incf i 8))
-
-               ;; Non-ASCII / active carry
-               (t
-                (let* ((lo (logand c #x7F7F7F7F7F7F7F7F))
-                       (m-ge-c2 (swar:gen-ge-hi-mask lo hi #xC2))
-                       (m-ge-e4 (swar:gen-ge-hi-mask lo hi #xE4))
-                       (m-ge-ea (swar:gen-ge-hi-mask lo hi #xEA)))
-                  (declare (type (unsigned-byte 64) lo m-ge-c2 m-ge-e4
-                                 m-ge-ea))
-                  (cond
-                    ;; Tier 1B: Pure 3-byte E4..E9 Han CJK (+ ASCII)
-                    ((and (= m-ge-c2 m-ge-e4)
-                          (zerop m-ge-ea)
-                          (or (zerop word-state)
-                              (= word-state #x080002)
-                              (= word-state #x100010)))
-                     ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (%word-swar-han c hi lo m-ge-e4 word-state prev-in-word
-                       words any-event starts-with-vis chars i ,chars))
-
-                    ;; Tier 1A: Pure 1/2-byte UTF-8 (Latin, Cyrillic,
-                    ;; Arabic, ...)
-                    ((and (zerop m-ge-e4)
-                          (zerop (swar:gen-ge-hi-mask lo hi #xE0))
-                          (zerop (logand word-state #xFBFBFE)))
-                     ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (%word-swar-two-byte sap i c hi lo m-ge-c2 word-state
-                       posixly-correct prev-in-word words any-event
-                       starts-with-vis chars ,chars))
-
-                    ;; General 1/2/3/4-byte runner (Kana, Emoji, WS3, mixed)
-                    (t
-                     (multiple-value-bind
-                           (next-i dl dw dc nw-in nw-any nw-sv nw-ws)
-                         (,gen-fn (ldb (byte 60 0) (sb-sys:sap-int sap))
-                                  i loop-end prev-in-word any-event
-                                  starts-with-vis word-state posixly-correct)
-                       (declare (ignorable dl dc))
-                       (setf i next-i
-                             prev-in-word nw-in
-                             any-event nw-any
-                             starts-with-vis nw-sv
-                             word-state nw-ws)
-                       ,@(when lines `((incf lines dl)))
-                       (incf words dw)
-                       ,@(when chars `((incf chars dc)))))))))))
+         (%word-swar-loop sap i loop-end word-state prev-in-word words
+           any-event starts-with-vis lines chars posixly-correct ,gen-fn
+           ,lines ,chars)
          (utf8-word-tail! sap loop-end size words chars lines
                           prev-in-word any-event starts-with-vis word-state
                           posixly-correct :count-lines ,lines
