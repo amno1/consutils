@@ -122,6 +122,13 @@
         ((and newline (= q k)) (values (1+ i) o t))
         (t (values i o (and newline (plusp q)))))))
 
+  (defmacro %b16-lone-newline-p (in i bad k)
+    "True if byte K of the block at I of IN, the first one set in BAD, is a
+newline and the only one of the first 63 that is not a digit."
+    `(and (<= ,k 62)
+          (= (sb-sys:sap-ref-8 ,in (+ ,i ,k)) 10)
+          (zerop (logand ,bad (1- ,bad) #x7fffffffffffffff))))
+
   (defun decode-base16-avx512-sap (in i n out o)
     (declare (type sb-sys:system-area-pointer in out)
              (type (and fixnum unsigned-byte) i n o)
@@ -149,30 +156,21 @@
                  (declare (type (unsigned-byte 64) bad))
                  (if (zerop bad)
                      (progn
-                       (setf (avx512bw:u8.64-sap-ref-masked mask32 out o)
-                             (%decode-16-vector digits mul-bytes pack))
-                       (incf i 64)
-                       (incf o 32)
-                       (if (= clean 1)
-                           (progn
-                             (setf clean 0)
-                             (multiple-value-setq (i o)
-                               (%decode-16-clean-pairs in i n out o lo hi
-                                                       mul-bytes pack-pair)))
-                           (setf clean 1)))
+                       (%take-block mask32 out o
+                                    (%decode-16-vector digits mul-bytes pack)
+                                    i 64 32)
+                       (%after-clean-block
+                        clean i o
+                        (%decode-16-clean-pairs in i n out o lo hi mul-bytes
+                                                pack-pair)))
                      (let ((k (sb-kernel:count-trailing-zeros bad)))
                        (declare (type (integer 0 63) k))
                        (setf clean 0)
-                       (if (and (<= k 62)
-                                (= (sb-sys:sap-ref-8 in (+ i k)) 10)
-                                (zerop (logand bad (1- bad)
-                                               #x7fffffffffffffff)))
-                           (progn
-                             (setf (avx512bw:u8.64-sap-ref-masked mask31 out o)
-                                   (%decode-16-without k digits mul-bytes pack
-                                                       drop))
-                             (incf i 63)
-                             (incf o 31))
+                       (if (%b16-lone-newline-p in i bad k)
+                           (%take-block mask31 out o
+                                        (%decode-16-without k digits mul-bytes
+                                                            pack drop)
+                                        i 63 31)
                            (multiple-value-bind (ni no continue-p)
                                (%decode-16-partial in i out o k digits
                                                    mul-bytes pack)

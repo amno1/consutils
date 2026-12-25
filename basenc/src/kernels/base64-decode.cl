@@ -212,6 +212,19 @@ from there."
 (declaim (inline decode-base64-avx512-sap))
 
 #+avx512vbmi
+(defmacro %b64-after-clean-block (clean i o pairs)
+  "Call PAIRS after the second clean block in a row and set I and O to its
+values.  CLEAN is 1 if the last block was clean."
+  ;; This tests the other way round from %AFTER-CLEAN-BLOCK, which keeps the
+  ;; compiled code as it was.  We count again after PAIRS, or one clean block
+  ;; would send us straight back to where PAIRS gave up.
+  `(if (= ,clean 0)
+       (setf ,clean 1)
+       (progn
+         (setf ,clean 0)
+         (multiple-value-setq (,i ,o) ,pairs))))
+
+#+avx512vbmi
 (defun decode-base64-avx512-sap (in i n out o url)
   "Decode what it can of the N bytes at IN from I on to OUT from O on.
 Returns the new I and O, where the portable decoder takes over."
@@ -243,36 +256,27 @@ Returns the new I and O, where the portable decoder takes over."
                (declare (type (unsigned-byte 64) bad))
                (if (zerop bad)
                    (progn
-                     (setf (avx512bw:u8.64-sap-ref-masked mask48 out o)
-                           (%decode-vector digits mul-bytes mul-words pack))
-                     (incf i 64)
-                     (incf o 48)
+                     (%take-block mask48 out o
+                                  (%decode-vector digits mul-bytes mul-words
+                                                  pack)
+                                  i 64 48)
                      ;; The text is unwrapped, so it is worth taking two
                      ;; blocks at a time.
-                     (if (= clean 0)
-                         (setf clean 1)
-                         ;; Count again after it, or one clean block would
-                         ;; send us straight back to where it gave up.
-                         (progn
-                           (setf clean 0)
-                           (multiple-value-setq (i o)
-                             (%decode-clean-pairs in i n out o lo hi mul-bytes
-                                                  mul-words pack)))))
+                     (%b64-after-clean-block
+                      clean i o
+                      (%decode-clean-pairs in i n out o lo hi mul-bytes
+                                           mul-words pack)))
                    (let ((k (sb-kernel:count-trailing-zeros bad)))
                      (declare (type (integer 0 63) k))
                      (setf clean 0)
                      (if (%lone-newline-p in i bad k)
-                         (progn
-                           (setf (avx512bw:u8.64-sap-ref-masked mask45 out o)
-                                 (%decode-without k digits mul-bytes mul-words
-                                                  pack drop))
-                           (incf i 61)
-                           (incf o 45))
-                         (multiple-value-bind (i2 o2 more)
-                             (%decode-partial in i out o k digits mul-bytes
-                                              mul-words pack)
-                           (setf i i2 o o2)
-                           (unless more (return))))))))
+                         (%take-block mask45 out o
+                                      (%decode-without k digits mul-bytes
+                                                       mul-words pack drop)
+                                      i 61 45)
+                         (%take-partial
+                          i o (%decode-partial in i out o k digits mul-bytes
+                                               mul-words pack)))))))
     (values i o)))
 
 ;;; kernels/base64-decode.cl ends here

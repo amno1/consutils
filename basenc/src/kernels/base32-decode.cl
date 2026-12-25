@@ -175,29 +175,22 @@
                  (declare (type (unsigned-byte 64) bad))
                  (if (zerop bad)
                      (progn
-                       (setf (avx512bw:u8.64-sap-ref-masked mask40 out o)
-                             (%decode-32-vector digits mul-bytes mul-words
-                                                pack))
-                       (incf i 64)
-                       (incf o 40)
-                       (if (= clean 1)
-                           (progn
-                             (setf clean 0)
-                             (multiple-value-setq (i o)
-                               (%decode-32-clean-pairs in i n out o lo hi
-                                                       mul-bytes mul-words
-                                                       pack)))
-                           (setf clean 1)))
+                       (%take-block mask40 out o
+                                    (%decode-32-vector digits mul-bytes
+                                                       mul-words pack)
+                                    i 64 40)
+                       (%after-clean-block
+                        clean i o
+                        (%decode-32-clean-pairs in i n out o lo hi mul-bytes
+                                                mul-words pack)))
                      (let ((k (sb-kernel:count-trailing-zeros bad)))
                        (declare (type (integer 0 63) k))
                        (setf clean 0)
                        (if (%b32-lone-newline-p in i bad k)
-                           (progn
-                             (setf (avx512bw:u8.64-sap-ref-masked mask35 out o)
-                                   (%decode-32-without k digits mul-bytes
-                                                       mul-words pack drop))
-                             (incf i 57)
-                             (incf o 35))
+                           (%take-block mask35 out o
+                                        (%decode-32-without k digits mul-bytes
+                                                            mul-words pack drop)
+                                        i 57 35)
                            (multiple-value-bind (ni no continue-p)
                                (%decode-32-partial in i out o k digits
                                                    mul-bytes mul-words pack)

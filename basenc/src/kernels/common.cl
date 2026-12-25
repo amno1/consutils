@@ -104,6 +104,36 @@
   (sb-ext:define-load-time-global +u8-reverse-64+
     (bytes->u8.64 (lambda (i) (- 63 i)))))
 
+;;; Steps that the decoders share.  They are macros, so that the vectors stay
+;;; in registers across a decoder's loop.
+
+#+avx512vbmi
+(defmacro %take-block (mask out o bytes i i-step o-step)
+  "Write BYTES through MASK to OUT at O, then step I and O past the block by
+I-STEP and O-STEP."
+  `(progn
+     (setf (avx512bw:u8.64-sap-ref-masked ,mask ,out ,o) ,bytes)
+     (incf ,i ,i-step)
+     (incf ,o ,o-step)))
+
+#+avx512vbmi
+(defmacro %take-partial (i o decode)
+  "Set I and O to the first two values of DECODE, and return from the enclosing
+loop if the third one is false."
+  `(multiple-value-bind (ni no more) ,decode
+     (setf ,i ni ,o no)
+     (unless more (return))))
+
+#+avx512vbmi
+(defmacro %after-clean-block (clean i o pairs)
+  "Call PAIRS after the second clean block in a row and set I and O to its
+values.  CLEAN is 1 if the last block was clean."
+  `(if (= ,clean 1)
+       (progn
+         (setf ,clean 0)
+         (multiple-value-setq (,i ,o) ,pairs))
+       (setf ,clean 1)))
+
 ;;; Runtime ISA feature flags, refreshed on image startup via *INIT-HOOKS*.
 (defun avx512-available-p ()
   "True if this build has the AVX-512 kernels and the CPU can run them."
