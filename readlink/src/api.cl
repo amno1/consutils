@@ -100,7 +100,7 @@
 
 ;;; Canonicalize (-f, -e, -m)
 
-;; Where the resolution of one path stands.
+;; The state of resolving one path.
 (defstruct (walk (:copier nil) (:constructor make-walk (mode)))
   (mode +can-missing+ :type canonicalize-mode)
   (done "" :type simple-string)         ; resolved so far, "" for the root
@@ -217,7 +217,7 @@ errno or NIL."
          nil)))))
 
 (defun %step-existing (walk candidate)
-  "Take CANDIDATE, which is no link; return an errno or NIL."
+  "CANDIDATE is not a link.  Take it into WALK, and return an errno or NIL."
   (when (or (eq (walk-mode walk) +can-missing+)
             (and (null (walk-pending walk))
                  (not (walk-trailing-slash-p walk))))
@@ -229,7 +229,8 @@ errno or NIL."
       (t (%keep walk candidate)))))
 
 (defun %step-failed (walk candidate errno)
-  "Take CANDIDATE, which could not be read for ERRNO; return an errno or NIL."
+  "CANDIDATE could not be read because of ERRNO.  Decide what to do with it,
+and return an errno or NIL."
   ;; With -m no failure matters.
   (if (or (eq (walk-mode walk) +can-missing+)
           (and (= errno sb-posix:enoent)
