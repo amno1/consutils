@@ -105,7 +105,8 @@ POSIXLY-OVERRIDE may be :AUTO (check POSIXLY_CORRECT env) or boolean.
 Returns (VALUES UTF8-P STRICT-P POSIXLY-CORRECT-P)."
   (%setlocale +lc-ctype+ "")
   (let* ((codeset (%nl-langinfo +codeset+))
-         (locale-utf8 (and codeset (search "utf" codeset :test #'char-equal) t))
+         (locale-utf8 (and codeset (search "utf" codeset :test #'char-equal)
+                           t))
          (utf8-p (ecase encoding-override
                    ((nil) locale-utf8)
                    (:ascii nil)

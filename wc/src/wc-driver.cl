@@ -133,7 +133,8 @@ close it again."
                     :chars-strict)
                    (t nil)))
            (impl (resolve-implementation implementation))
-           (mask (make-dispatch-mask count-lines count-words count-characters)))
+           (mask (make-dispatch-mask count-lines count-words
+                                     count-characters)))
       (declare (type (unsigned-byte 3) mask)
                (type (member :generic :avx2 :avx512) impl)
                (type fixnum number-threads)

@@ -44,7 +44,8 @@
             (lo (logand ,c #x7F7F7F7F7F7F7F7F))
             (ge9 (ldb (byte 64 0) (+ lo #x7777777777777777)))
             (gt13 (ldb (byte 64 0) (+ lo #x7272727272727272)))
-            (range (logand (logandc2 ge9 (logior gt13 ,c)) #x8080808080808080)))
+            (range (logand (logandc2 ge9 (logior gt13 ,c))
+                           #x8080808080808080)))
        (declare (type (unsigned-byte 64) ,c x sub space lo ge9 gt13 range))
        (logior space range))))
 
@@ -182,7 +183,8 @@
                         (ash ,(msb 'ok4-3rd) 9))))
          (declare (type (unsigned-byte 10) s next-state)
                   (type ,wtype ma mc ml2 ml3 ml4 me0 med mf0 mf4 m80-9f m80-8f
-                        end1 end2 sh-lead3 sh-e0 sh-ed sh-e-plain m-a0-bf ok3-2nd
+                        end1 end2 sh-lead3 sh-e0 sh-ed sh-e-plain m-a0-bf
+                        ok3-2nd
                         end3 sh-lead4 sh-f0 sh-f4 sh-f-plain m-90-bf ok4-2nd
                         ok4-3rd end4 valid-end))
          (values end1 end2 end3 end4 valid-end next-state
@@ -192,7 +194,8 @@
   (let ((c (gensym "CHUNK"))
         (p (gensym "INIT-STATE")))
     (labels ((sh1-80 (expr bit-idx)
-               `(logior (ldb (byte 64 0) (ash (the (unsigned-byte 64) ,expr) 8))
+               `(logior (ldb (byte 64 0)
+                             (ash (the (unsigned-byte 64) ,expr) 8))
                         (the (unsigned-byte 64)
                              (ash (the bit (ldb (byte 1 ,bit-idx) ,p)) 7)))))
       `(let* ((,c ,chunk)
@@ -210,12 +213,15 @@
                     (m-cont  (logxor hi m-ge-c0))
                     (m-lead2 (logxor m-ge-c2 m-ge-e0))
                     (end2    (logand m-cont ,(sh1-80 'm-lead2 0)))
-                    (m-ge-f0 (if (zerop m-ge-e0) 0 (gen-ge-hi-mask lo hi #xF0)))
+                    (m-ge-f0 (if (zerop m-ge-e0) 0
+                                 (gen-ge-hi-mask lo hi #xF0)))
                     (m-lead3 (logxor m-ge-e0 m-ge-f0))
                     (m-e0 0) (m-ed 0) (ok3-2nd 0) (end3 0)
-                    (m-lead4 0) (m-f0 0) (m-f4 0) (ok4-2nd 0) (ok4-3rd 0) (end4 0))
+                    (m-lead4 0) (m-f0 0) (m-f4 0) (ok4-2nd 0) (ok4-3rd 0)
+                    (end4 0))
                (declare (type (unsigned-byte 64)
-                              m-ascii m-ge-c0 m-ge-c2 m-ge-e0 m-cont m-lead2 end2
+                              m-ascii m-ge-c0 m-ge-c2 m-ge-e0 m-cont m-lead2
+                              end2
                               m-ge-f0 m-lead3 m-e0 m-ed ok3-2nd end3
                               m-lead4 m-f0 m-f4 ok4-2nd ok4-3rd end4))
                (unless (and (zerop m-lead3) (zerop (logand ,p #x01E)))

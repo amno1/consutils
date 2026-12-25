@@ -176,7 +176,8 @@
           for byte = (sb-sys:sap-ref-8 sap j)
           do (when (= byte 10) (incf lines))
              (when (/= (logand byte #xC0) #x80) (incf chars))
-          finally (return (values (the fixnum lines) nil (the fixnum chars))))))
+          finally (return (values (the fixnum lines) nil
+                                  (the fixnum chars))))))
 
 #+avx512
 (defun count-lines-and-chars-utf8-strict-avx512
@@ -233,6 +234,7 @@
                  (utf8-step-byte byte utf8-state)
                (when (> end-len 0) (incf chars))
                (setf utf8-state next-state))
-          finally (return (values (the fixnum lines) nil (the fixnum chars) utf8-state)))))
+          finally (return (values (the fixnum lines) nil (the fixnum chars)
+                                  utf8-state)))))
 
 ;;; kernels/lines-and-chars.cl ends here

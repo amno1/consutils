@@ -236,8 +236,9 @@ LINES WORDS CHARS)."
 ;;; BYTES ERROR) with unused count slots zeroed.
 
 (defmacro define-fd-counter (name dispatch-mask char-mode return-form)
-  `(defun ,name (fd &key (implementation :auto) (number-threads (min 8 (ncpus)))
-                      (chunk-size +default-chunk-size+))
+  `(defun ,name
+       (fd &key (implementation :auto) (number-threads (min 8 (ncpus)))
+             (chunk-size +default-chunk-size+))
      (declare (type fixnum fd number-threads chunk-size))
      (multiple-value-bind (lines words chars bytes err)
          (process-fd fd ,dispatch-mask ,char-mode

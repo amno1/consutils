@@ -302,14 +302,19 @@ or 1..4 (valid completed character length)."
           (sc (gensym "SC")))
       `(let* ((,c ,chunk)
               (,sc (s8.32! ,c))
-              (m-ascii (logxor #xFFFFFFFF (the (unsigned-byte 32) (u8.32-movemask ,c))))
+              (m-ascii (logxor #xFFFFFFFF
+                               (the (unsigned-byte 32) (u8.32-movemask ,c))))
               (m-cont (u8.32-movemask (u8.32! (s8.32> +v32-m64+ ,sc))))
               (m-80-9f (u8.32-movemask (u8.32! (s8.32> +v32-m96+ ,sc))))
               (m-80-8f (u8.32-movemask (u8.32! (s8.32> +v32-m112+ ,sc))))
-              (m-ge-c2 (logandc2 (u8.32-movemask (u8.32! (s8.32> ,sc +v32-m63+))) m-ascii))
-              (m-ge-e0 (logandc2 (u8.32-movemask (u8.32! (s8.32> ,sc +v32-m33+))) m-ascii))
-              (m-ge-f0 (logandc2 (u8.32-movemask (u8.32! (s8.32> ,sc +v32-m17+))) m-ascii))
-              (m-ge-f5 (logandc2 (u8.32-movemask (u8.32! (s8.32> ,sc +v32-m12+))) m-ascii))
+              (m-ge-c2 (logandc2 (u8.32-movemask
+                                  (u8.32! (s8.32> ,sc +v32-m63+))) m-ascii))
+              (m-ge-e0 (logandc2 (u8.32-movemask
+                                  (u8.32! (s8.32> ,sc +v32-m33+))) m-ascii))
+              (m-ge-f0 (logandc2 (u8.32-movemask
+                                  (u8.32! (s8.32> ,sc +v32-m17+))) m-ascii))
+              (m-ge-f5 (logandc2 (u8.32-movemask
+                                  (u8.32! (s8.32> ,sc +v32-m12+))) m-ascii))
               (m-lead2 (logxor m-ge-c2 m-ge-e0))
               (m-lead3 (logxor m-ge-e0 m-ge-f0))
               (m-lead4 (logxor m-ge-f0 m-ge-f5))
@@ -477,10 +482,12 @@ or 1..4 (valid completed character length)."
 (declaim (inline utf8-validate-64))
 
 #+avx512
-(defun utf8-validate-64 (chunk state v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
+(defun utf8-validate-64
+    (chunk state v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
   "Validate 64 bytes against exact RFC 3629 UTF-8 rules.
 Returns (VALUES END1 END2 END3 END4 VALID-END NEXT-STATE)."
-  (declare (type avx512bw:u8.64 chunk v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved vf0)
+  (declare (type avx512bw:u8.64 chunk v7f v8f v9f vbf vc1 vdf vef vf4 ve0 ved
+                 vf0)
            (type (unsigned-byte 10) state)
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -503,7 +510,8 @@ Returns (VALUES END1 END2 END3 END4 VALID-END NEXT-STATE)."
          (m-f0    (mask64-bits (avx512bw:u8.64-mask= chunk vf0)))
          (m-f4    (mask64-bits (avx512bw:u8.64-mask= chunk vf4))))
     (declare (type (unsigned-byte 64)
-                   m-ascii m-00-8f m-00-9f m-00-bf m-00-c1 m-00-df m-00-ef m-00-f4
+                   m-ascii m-00-8f m-00-9f m-00-bf m-00-c1 m-00-df m-00-ef
+                   m-00-f4
                    m-80-8f m-80-9f m-cont m-lead2 m-lead3 m-lead4
                    m-e0 m-ed m-f0 m-f4))
     (swar:utf8-validate-bits 64 m-ascii m-cont m-lead2 m-lead3 m-lead4
@@ -585,8 +593,10 @@ counting C1 controls and whitespace."
 
   (defun %make-utf8-ws-lut16 (posixly-p)
     (declare (optimize (speed 1)))
-    (let ((hi (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-          (lo (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)))
+    (let ((hi (make-array 16 :element-type '(unsigned-byte 8)
+                          :initial-element 0))
+          (lo (make-array 16 :element-type '(unsigned-byte 8)
+                          :initial-element 0)))
       (flet ((mark (byte bit)
                (let ((h (ash byte -4))
                      (l (logand byte #xF)))
@@ -606,8 +616,10 @@ counting C1 controls and whitespace."
   (defun %make-utf8-vis-lut16 ()
     (declare (optimize (speed 1)))
     (let ((mask (guaranteed-visible-utf8-lead-mask))
-          (hi (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-          (lo (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)))
+          (hi (make-array 16 :element-type '(unsigned-byte 8)
+                          :initial-element 0))
+          (lo (make-array 16 :element-type '(unsigned-byte 8)
+                          :initial-element 0)))
       ;; Bits 0..3: guaranteed-visible lead bytes (C0..FF)
       (setf (aref hi #xC) #x01
             (aref hi #xD) #x02
@@ -647,7 +659,8 @@ counting C1 controls and whitespace."
   (loop for cp from #x2500 to #x2AFF
         do (assert (and (not (unicode-whitespace-code-p cp))
                         (unicode-visible-code-p cp))))
-  ;; E3 80..83: U+3000..U+30FF (all visible except U+3000 WS and U+3040/3097/3098)
+  ;; E3 80..83: U+3000..U+30FF (all visible except U+3000 WS and
+  ;; U+3040/3097/3098)
   (loop for cp from #x3001 to #x30FF
         unless (or (= cp #x3040) (= cp #x3097) (= cp #x3098))
         do (assert (and (not (unicode-whitespace-code-p cp))
@@ -736,32 +749,38 @@ counting C1 controls and whitespace."
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 nil)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi))))
     (sb-ext:defglobal +utf8-ws-lo-lut+
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 nil)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi))))
     (sb-ext:defglobal +utf8-ws-posix-hi-lut+
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 t)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi))))
     (sb-ext:defglobal +utf8-ws-posix-lo-lut+
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 t)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi))))
     (sb-ext:defglobal +utf8-vis-hi-lut+
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 0 (%make-utf8-vis-lut16)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi))))
     (sb-ext:defglobal +utf8-vis-lo-lut+
       #.(multiple-value-bind (lo hi)
             (%pack-lut16-ub64 (nth-value 1 (%make-utf8-vis-lut16)))
           `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo ,hi)))))
+            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                             ,hi)))))
   (sb-ext:defglobal +utf8-v0f+ (avx512bw:u8.64 #x0F))
   (sb-ext:defglobal +utf8-vc2+ (avx512bw:u8.64 #xC2))
   (sb-ext:defglobal +utf8-ve1+ (avx512bw:u8.64 #xE1))
@@ -802,7 +821,8 @@ counting C1 controls and whitespace."
            (or (unicode-whitespace-code-p cp) (= cp #x2060)))))
 
 (defun unicode-word-visible-code-p (cp posixly-correct)
-  "Return T if non-ASCII code point CP is visible (word-forming) under UTF-8 wc."
+  "Return T if non-ASCII code point CP is visible (word-forming) under UTF-8
+wc."
   (declare (type (mod 1114112) cp)
            (type boolean posixly-correct)
            (optimize (speed 3) (safety 1)))
@@ -841,7 +861,8 @@ counting C1 controls and whitespace."
         (cond
           ((>= byte #xC2)
            (let ((guar (not (zerop (logand (aref +vis-hi-bytes+ (ash byte -4))
-                                           (aref +vis-lo-bytes+ (logand byte #xF))
+                                           (aref +vis-lo-bytes+
+                                                 (logand byte #xF))
                                            #x0F)))))
              (cond
                ((<= byte #xDF)
@@ -858,7 +879,8 @@ counting C1 controls and whitespace."
              (setf extra (logior extra (ash 1 14))))
            (when (logbitp 12 prev-word-state)
              (cond
-               ((= byte #x80) (setf extra (logior extra (ash 1 15) (ash 1 20))))
+               ((= byte #x80)
+                (setf extra (logior extra (ash 1 15) (ash 1 20))))
                ((= byte #x81) (setf extra (logior extra (ash 1 16))))
                ((<= #x94 byte #xAB) (setf extra (logior extra (ash 1 20))))))
            (when (logbitp 13 prev-word-state)
@@ -918,28 +940,38 @@ counting C1 controls and whitespace."
                   (s-want80 (logior s-e1-9a s-e3-80))
                   (ws3 (logand end3
                                (logior
-                                (logand ,(sh1 's-want80 '(ldb (byte 1 14) ws-full))
+                                (logand ,(sh1 's-want80
+                                              '(ldb (byte 1 14) ws-full))
                                         ,t-80)
-                                (logand ,(sh1 's-e2-80 '(ldb (byte 1 15) ws-full))
+                                (logand ,(sh1 's-e2-80
+                                              '(ldb (byte 1 15) ws-full))
                                         ,t-e280-b3)
-                                (logand ,(sh1 's-e2-81 '(ldb (byte 1 16) ws-full))
+                                (logand ,(sh1 's-e2-81
+                                              '(ldb (byte 1 16) ws-full))
                                         ,t-e281-b3))))
                   (g2 (logand gl ,m-lead2))
                   (guar2 (logand ,(sh1 'g2 '(ldb (byte 1 18) ws-full)) end2))
                   (g3-1 (logand gl ,m-lead3))
-                  (g3-2 (logior (logand ,(sh1 'g3-1 '(ldb (byte 1 19) ws-full)) ok3-2nd)
+                  (g3-2 (logior (logand ,(sh1 'g3-1 '(ldb (byte 1 19) ws-full))
+                                        ok3-2nd)
                                 s-e2-80 s-e3-80 s-e3-83
                                 (logand sh-e2 ,m-e2-safe)))
-                  (guar3 (logior (logand ,(sh1 'g3-2 '(ldb (byte 1 20) ws-full)) end3)
-                                 (logandc2 (logand ,(sh1 's-e3-81 '(ldb (byte 1 17) ws-full))
+                  (guar3 (logior (logand ,(sh1 'g3-2 '(ldb (byte 1 20)
+                                                           ws-full)) end3)
+                                 (logandc2 (logand ,(sh1 's-e3-81
+                                                         '(ldb (byte 1 17)
+                                                               ws-full))
                                                    end3)
                                            ,t-80)
-                                 (logandc2 (logand ,(sh1 's-e3-82 '(ldb (byte 1 21) ws-full))
+                                 (logandc2 (logand ,(sh1 's-e3-82
+                                                         '(ldb (byte 1 21)
+                                                               ws-full))
                                                    end3)
                                            ,t-97-98)))
                   (sh-f0 ,(sh1 'mf0 '(ldb (byte 1 6) ws-full)))
                   (s-f0-9f (logand sh-f0 ,t-9f))
-                  (g4-3 (logand ,(sh1 's-f0-9f '(ldb (byte 1 22) ws-full)) ,m-emoji-b2))
+                  (g4-3 (logand ,(sh1 's-f0-9f '(ldb (byte 1 22) ws-full))
+                                ,m-emoji-b2))
                   (guar4 (logand ,(sh1 'g4-3 '(ldb (byte 1 23) ws-full)) end4))
                   (guar-end (logior guar2 guar3 guar4))
                   (next-word-state
@@ -973,7 +1005,8 @@ counting C1 controls and whitespace."
                            (unsigned-byte 32) boolean)
                           (values (unsigned-byte 32) &optional))
                 tier2-filter-32))
-(defun tier2-filter-32 (sap-addr base-pos needs-32 end2-32 end3-32 posixly-correct)
+(defun tier2-filter-32
+    (sap-addr base-pos needs-32 end2-32 end3-32 posixly-correct)
   "Return the 32-bit mask of lanes in NEEDS-32 that are NOT visible."
   (declare (type (unsigned-byte 60) sap-addr)
            (type fixnum base-pos)
@@ -1051,7 +1084,8 @@ counting C1 controls and whitespace."
                    (let* ((cp (decode-utf8-cp ,sap ,j end-len))
                           (ws-p (unicode-word-whitespace-code-p cp ,posixly-p))
                           (vis-p (and (not ws-p)
-                                      (unicode-word-visible-code-p cp ,posixly-p))))
+                                      (unicode-word-visible-code-p
+                                       cp ,posixly-p))))
                      (cond (ws-p
                             (when (zerop ,any-event)
                               (setf ,starts-with-vis 0 ,any-event 1))
@@ -1096,7 +1130,8 @@ counting C1 controls and whitespace."
               (ftype (function ((unsigned-byte 60) fixnum fixnum
                                 bit bit bit (unsigned-byte 24) boolean)
                                (values fixnum fixnum fixnum fixnum
-                                       bit bit bit (unsigned-byte 24) &optional))
+                                       bit bit bit (unsigned-byte 24)
+                                       &optional))
                      ,name))
      (defun ,name (sap-addr start loop-end init-in-word init-any init-start-vis
                    init-ws posixly-correct)
@@ -1173,7 +1208,8 @@ counting C1 controls and whitespace."
                                   (ldb (byte 64 0) (ash c 5))))))
                        (declare (type (unsigned-byte 64) e2 m-c2 sh-c2 g2))
                        (setf end2 e2
-                             guar2 (logand e2 (sh1-80 g2 (ldb (byte 1 18) word-state)))
+                             guar2 (logand e2 (sh1-80 g2 (ldb (byte 1 18)
+                                                              word-state)))
                              next-ws (logior next-ws
                                              (ash m-lead2 -63)
                                              (ash (ash m-c2 -63) 10)
@@ -1181,18 +1217,22 @@ counting C1 controls and whitespace."
                        (unless (zerop sh-c2)
                          (setf c1-ctrl
                                (logand sh-c2
-                                       (logandc2 hi (swar:gen-ge-hi-mask lo hi #xA0))))
+                                       (logandc2
+                                        hi (swar:gen-ge-hi-mask lo hi #xA0))))
                          (unless posixly-correct
-                           (setf ws2 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))))
+                           (setf ws2
+                                 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))))
                    ;; Stage 2: 3-byte + Kana/Symbol Tier-1 + WS3 (gated)
                    (unless (and (zerop m-lead3)
                                 (zerop (logand word-state #x3BF81E)))
                      (let* ((m-ge-e4 (swar:gen-ge-hi-mask lo hi #xE4))
                             (m-e0-e3 (logandc2 m-lead3 m-ge-e4))
                             (m-e0 0) (m-e1 0) (m-e2 0) (m-e3 0)
-                            (m-ed (if (zerop m-lead3) 0 (swar:gen-eq-mask c #xED))))
+                            (m-ed (if (zerop m-lead3) 0
+                                      (swar:gen-eq-mask c #xED))))
                        (declare (type (unsigned-byte 64)
-                                      m-ge-e4 m-e0-e3 m-e0 m-e1 m-e2 m-e3 m-ed))
+                                      m-ge-e4 m-e0-e3 m-e0 m-e1 m-e2 m-e3
+                                      m-ed))
                        (unless (zerop m-e0-e3)
                          (let* ((b0 (logand (ldb (byte 64 0) (ash c 7))
                                             #x8080808080808080))
@@ -1204,60 +1244,87 @@ counting C1 controls and whitespace."
                                  m-e1 (logand   e01 b0)
                                  m-e2 (logandc2 e23 b0)
                                  m-e3 (logand   e23 b0))))
-                       (let* ((sh-l3 (sh1-80 m-lead3 (ldb (byte 1 1) word-state)))
+                       (let* ((sh-l3 (sh1-80 m-lead3
+                                             (ldb (byte 1 1) word-state)))
                               (sh-e0 (sh1-80 m-e0 (ldb (byte 1 2) word-state)))
                               (sh-ed (sh1-80 m-ed (ldb (byte 1 3) word-state)))
                               (ok3-2nd
                                 (if (and (zerop sh-e0) (zerop sh-ed))
                                     (logand sh-l3 m-cont)
-                                    (let* ((m809f (logandc2 hi (swar:gen-ge-hi-mask lo hi #xA0)))
-                                           (sh-plain (logandc2 sh-l3 (logior sh-e0 sh-ed)))
+                                    (let* ((m809f (logandc2
+                                                   hi (swar:gen-ge-hi-mask
+                                                       lo hi #xA0)))
+                                           (sh-plain (logandc2 sh-l3
+                                                               (logior sh-e0
+                                                                       sh-ed)))
                                            (m-a0-bf (logandc2 m-cont m809f)))
                                       (logior (logand sh-e0 m-a0-bf)
                                               (logand sh-ed m809f)
                                               (logand sh-plain m-cont)))))
                               (e3 (logand m-cont
-                                          (sh1-80 ok3-2nd (ldb (byte 1 4) word-state))))
+                                          (sh1-80 ok3-2nd (ldb (byte 1 4)
+                                                               word-state))))
                               (g3-1 (if (zerop m-lead3)
                                         0
                                         (logandc2
                                          (logandc2 (logand m-lead3 m-ge-e4)
-                                                   (swar:gen-ge-hi-mask lo hi #xEF))
-                                         (logior m-ed (swar:gen-eq-mask c #xEA)))))
+                                                   (swar:gen-ge-hi-mask lo hi
+                                                                        #xEF))
+                                         (logior m-ed
+                                                 (swar:gen-eq-mask c #xEA)))))
                               (g3-2 (logand ok3-2nd
-                                            (sh1-80 g3-1 (ldb (byte 1 19) word-state))))
+                                            (sh1-80 g3-1 (ldb (byte 1 19)
+                                                              word-state))))
                               (s-want80 0) (s-e2-80 0) (s-e2-81 0)
                               (s-e3-81 0) (s-e3-82 0))
                          (declare (type (unsigned-byte 64)
                                         sh-l3 sh-e0 sh-ed ok3-2nd e3 g3-1 g3-2
-                                        s-want80 s-e2-80 s-e2-81 s-e3-81 s-e3-82))
+                                        s-want80 s-e2-80 s-e2-81 s-e3-81
+                                        s-e3-82))
                          ;; E1/E2/E3 prefix + Kana/Symbol/WS3 (gated)
                          (unless (and (zerop m-e1) (zerop m-e2) (zerop m-e3)
                                       (zerop (logand word-state #x23F800)))
-                           (let* ((t-80 (logandc2 hi (swar:gen-ge-hi-mask lo hi #x81)))
-                                  (sh-e1 (sh1-80 m-e1 (ldb (byte 1 11) word-state)))
-                                  (sh-e2 (sh1-80 m-e2 (ldb (byte 1 12) word-state)))
-                                  (sh-e3 (sh1-80 m-e3 (ldb (byte 1 13) word-state)))
+                           (let* ((t-80 (logandc2
+                                         hi (swar:gen-ge-hi-mask lo hi #x81)))
+                                  (sh-e1 (sh1-80 m-e1
+                                                 (ldb (byte 1 11) word-state)))
+                                  (sh-e2 (sh1-80 m-e2
+                                                 (ldb (byte 1 12) word-state)))
+                                  (sh-e3 (sh1-80 m-e3
+                                                 (ldb (byte 1 13) word-state)))
                                   (s-e3-83 0))
-                             (declare (type (unsigned-byte 64) t-80 sh-e1 sh-e2 sh-e3 s-e3-83))
+                             (declare (type (unsigned-byte 64) t-80 sh-e1 sh-e2
+                                            sh-e3 s-e3-83))
                              (unless (zerop sh-e1)
                                (setf s-want80 (logior s-want80
-                                                      (logand sh-e1 (swar:gen-eq-mask c #x9A)))))
+                                                      (logand sh-e1
+                                                              (swar:gen-eq-mask
+                                                               c #x9A)))))
                              (unless (zerop sh-e2)
-                               (let ((t-81 (logandc2 (swar:gen-ge-hi-mask lo hi #x81)
-                                                     (swar:gen-ge-hi-mask lo hi #x82)))
-                                     (m-e2-safe (logandc2 (swar:gen-ge-hi-mask lo hi #x94)
-                                                          (swar:gen-ge-hi-mask lo hi #xAC))))
+                               (let ((t-81 (logandc2 (swar:gen-ge-hi-mask lo hi
+                                                                          #x81)
+                                                     (swar:gen-ge-hi-mask
+                                                      lo hi #x82)))
+                                     (m-e2-safe (logandc2 (swar:gen-ge-hi-mask
+                                                           lo hi #x94)
+                                                          (swar:gen-ge-hi-mask
+                                                           lo hi #xAC))))
                                  (setf s-e2-80 (logand sh-e2 t-80)
                                        s-e2-81 (logand sh-e2 t-81)
                                        g3-2    (logior g3-2 s-e2-80
-                                                       (logand sh-e2 m-e2-safe)))))
+                                                       (logand sh-e2
+                                                               m-e2-safe)))))
                              (unless (zerop sh-e3)
                                ;; 10-op bit-0/bit-1 split of E3 80..83
-                               (let* ((e3-80-83 (logand sh-e3
-                                                        (logandc2 hi (swar:gen-ge-hi-mask lo hi #x84))))
-                                      (b0 (logand (ldb (byte 64 0) (ash c 7)) #x8080808080808080))
-                                      (b1 (logand (ldb (byte 64 0) (ash c 6)) #x8080808080808080))
+                               (let* ((e3-80-83 (logand
+                                                 sh-e3
+                                                 (logandc2
+                                                  hi (swar:gen-ge-hi-mask
+                                                      lo hi #x84))))
+                                      (b0 (logand (ldb (byte 64 0) (ash c 7))
+                                                  #x8080808080808080))
+                                      (b1 (logand (ldb (byte 64 0) (ash c 6))
+                                                  #x8080808080808080))
                                       (k01 (logandc2 e3-80-83 b1))
                                       (k23 (logand   e3-80-83 b1))
                                       (se380 (logandc2 k01 b0))
@@ -1267,38 +1334,73 @@ counting C1 controls and whitespace."
                                        s-e3-82  (logandc2 k23 b0)
                                        s-e3-83  se383
                                        g3-2     (logior g3-2 se380 s-e3-83))))
-                             (let ((sh-e280 (sh1-80 s-e2-80  (ldb (byte 1 15) word-state)))
-                                   (sh-e281 (sh1-80 s-e2-81  (ldb (byte 1 16) word-state)))
-                                   (sh-e381 (sh1-80 s-e3-81  (ldb (byte 1 17) word-state)))
-                                   (sh-e382 (sh1-80 s-e3-82  (ldb (byte 1 21) word-state)))
-                                   (w3 (logand (sh1-80 s-want80 (ldb (byte 1 14) word-state)) t-80)))
+                             (let ((sh-e280 (sh1-80 s-e2-80  (ldb (byte 1 15)
+                                                                  word-state)))
+                                   (sh-e281 (sh1-80 s-e2-81  (ldb (byte 1 16)
+                                                                  word-state)))
+                                   (sh-e381 (sh1-80 s-e3-81  (ldb (byte 1 17)
+                                                                  word-state)))
+                                   (sh-e382 (sh1-80 s-e3-82  (ldb (byte 1 21)
+                                                                  word-state)))
+                                   (w3 (logand (sh1-80 s-want80
+                                                       (ldb (byte 1 14)
+                                                            word-state))
+                                               t-80)))
                                (declare (type (unsigned-byte 64)
-                                              sh-e280 sh-e281 sh-e381 sh-e382 w3))
+                                              sh-e280 sh-e281 sh-e381 sh-e382
+                                              w3))
                                (unless (zerop sh-e280)
-                                 (let* ((t808a (logandc2 hi (swar:gen-ge-hi-mask lo hi #x8B)))
-                                        (ta8a9 (logandc2 (swar:gen-ge-hi-mask lo hi #xA8)
-                                                         (swar:gen-ge-hi-mask lo hi #xAA)))
+                                 (let* ((t808a (logandc2 hi
+                                                         (swar:gen-ge-hi-mask
+                                                          lo hi #x8B)))
+                                        (ta8a9 (logandc2 (swar:gen-ge-hi-mask
+                                                          lo hi #xA8)
+                                                         (swar:gen-ge-hi-mask
+                                                          lo hi #xAA)))
                                         (b3 (if posixly-correct
-                                                (logior (logandc2 t808a (swar:gen-eq-mask c #x87))
+                                                (logior (logandc2
+                                                         t808a
+                                                         (swar:gen-eq-mask
+                                                          c #x87))
                                                         ta8a9)
-                                                (logior t808a ta8a9 (swar:gen-eq-mask c #xAF)))))
+                                                (logior t808a ta8a9
+                                                        (swar:gen-eq-mask
+                                                         c #xAF)))))
                                    (setf w3 (logior w3 (logand sh-e280 b3)))))
                                (unless (zerop sh-e281)
-                                 (let ((t-9f (logandc2 (swar:gen-ge-hi-mask lo hi #x9F)
-                                                       (swar:gen-ge-hi-mask lo hi #xA0)))
-                                       (t-a0 (if posixly-correct 0 (swar:gen-eq-mask c #xA0))))
-                                   (setf w3 (logior w3 (logand sh-e281 (logior t-9f t-a0))))))
+                                 (let ((t-9f (logandc2
+                                              (swar:gen-ge-hi-mask lo hi #x9F)
+                                              (swar:gen-ge-hi-mask lo hi
+                                                                   #xA0)))
+                                       (t-a0 (if posixly-correct 0
+                                                 (swar:gen-eq-mask c #xA0))))
+                                   (setf w3
+                                         (logior w3
+                                                 (logand sh-e281
+                                                         (logior t-9f
+                                                                 t-a0))))))
                                (setf ws3 (logand e3 w3))
                                (unless (zerop sh-e381)
-                                 (setf guar3 (logior guar3 (logandc2 (logand e3 sh-e381) t-80))))
+                                 (setf guar3
+                                       (logior guar3
+                                               (logandc2 (logand e3 sh-e381)
+                                                         t-80))))
                                (unless (zerop sh-e382)
-                                 (let ((t9798 (logandc2 (swar:gen-ge-hi-mask lo hi #x97)
-                                                        (swar:gen-ge-hi-mask lo hi #x99))))
-                                   (setf guar3 (logior guar3
-                                                       (logandc2 (logand e3 sh-e382) t9798))))))))
+                                 (let ((t9798 (logandc2
+                                               (swar:gen-ge-hi-mask lo hi #x97)
+                                               (swar:gen-ge-hi-mask lo hi
+                                                                    #x99))))
+                                   (setf guar3
+                                         (logior guar3
+                                                 (logandc2
+                                                  (logand e3 sh-e382)
+                                                  t9798))))))))
                          (setf end3 e3
-                               guar3 (logior guar3
-                                             (logand e3 (sh1-80 g3-2 (ldb (byte 1 20) word-state))))
+                               guar3 (logior
+                                      guar3
+                                      (logand e3 (sh1-80
+                                                  g3-2 (ldb (byte 1 20)
+                                                            word-state))))
                                next-ws (logior next-ws
                                                (ash (ash m-lead3 -63) 1)
                                                (ash (ash m-e0 -63) 2)
@@ -1324,34 +1426,43 @@ counting C1 controls and whitespace."
                             (sh-l4 (sh1-80 l4 (ldb (byte 1 5) word-state)))
                             (sh-f0 (sh1-80 f0 (ldb (byte 1 6) word-state)))
                             (sh-f4 (sh1-80 f4 (ldb (byte 1 7) word-state)))
-                            (m808f (logandc2 hi (swar:gen-ge-hi-mask lo hi #x90)))
+                            (m808f (logandc2 hi
+                                             (swar:gen-ge-hi-mask lo hi #x90)))
                             (m-90-bf (logandc2 m-cont m808f))
                             (sh-plain (logandc2 sh-l4 (logior sh-f0 sh-f4)))
                             (ok2 (logior (logand sh-f0 m-90-bf)
                                          (logand sh-f4 m808f)
                                          (logand sh-plain m-cont)))
                             (ok3 (logand m-cont
-                                         (sh1-80 ok2 (ldb (byte 1 8) word-state))))
+                                         (sh1-80 ok2
+                                                 (ldb (byte 1 8) word-state))))
                             (e4  (logand m-cont
-                                         (sh1-80 ok3 (ldb (byte 1 9) word-state))))
+                                         (sh1-80 ok3
+                                                 (ldb (byte 1 9) word-state))))
                             (t-9f (logandc2 (swar:gen-ge-hi-mask lo hi #x9F)
                                             (swar:gen-ge-hi-mask lo hi #xA0)))
                             (sf09f (logand sh-f0 t-9f))
-                            (sh-f09f (sh1-80 sf09f (ldb (byte 1 22) word-state)))
+                            (sh-f09f (sh1-80 sf09f
+                                             (ldb (byte 1 22) word-state)))
                             (m-eb2 (if (zerop sh-f09f)
                                        0
                                        (logior
-                                        (logandc2 (swar:gen-ge-hi-mask lo hi #x8C)
-                                                  (swar:gen-ge-hi-mask lo hi #x9B))
-                                        (logandc2 (swar:gen-ge-hi-mask lo hi #xA4)
-                                                  (swar:gen-ge-hi-mask lo hi #xA8)))))
+                                        (logandc2 (swar:gen-ge-hi-mask lo hi
+                                                                       #x8C)
+                                                  (swar:gen-ge-hi-mask lo hi
+                                                                       #x9B))
+                                        (logandc2 (swar:gen-ge-hi-mask lo hi
+                                                                       #xA4)
+                                                  (swar:gen-ge-hi-mask
+                                                   lo hi #xA8)))))
                             (g4-3 (logand sh-f09f m-eb2)))
                        (declare (type (unsigned-byte 64)
                                       m-ge-f5 l4 f0 f4 sh-l4 sh-f0 sh-f4
                                       m808f m-90-bf sh-plain ok2 ok3 e4
                                       t-9f sf09f sh-f09f m-eb2 g4-3))
                        (setf end4 e4
-                             guar4 (logand e4 (sh1-80 g4-3 (ldb (byte 1 23) word-state)))
+                             guar4 (logand e4 (sh1-80 g4-3 (ldb (byte 1 23)
+                                                                word-state)))
                              next-ws (logior next-ws
                                              (ash (ash l4 -63) 5)
                                              (ash (ash f0 -63) 6)
@@ -1442,7 +1553,8 @@ counting C1 controls and whitespace."
                        (m-ge-c2 (swar:gen-ge-hi-mask lo hi #xC2))
                        (m-ge-e4 (swar:gen-ge-hi-mask lo hi #xE4))
                        (m-ge-ea (swar:gen-ge-hi-mask lo hi #xEA)))
-                  (declare (type (unsigned-byte 64) lo m-ge-c2 m-ge-e4 m-ge-ea))
+                  (declare (type (unsigned-byte 64) lo m-ge-c2 m-ge-e4
+                                 m-ge-ea))
                   (cond
                     ;; Tier 1B: Pure 3-byte E4..E9 Han CJK (+ ASCII)
                     ((and (= m-ge-c2 m-ge-e4)
@@ -1451,13 +1563,16 @@ counting C1 controls and whitespace."
                               (= word-state #x080002)
                               (= word-state #x100010)))
                      ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (let* ((m-cont (logxor hi (swar:gen-ge-hi-mask lo hi #xC0)))
+                     (let* ((m-cont (logxor hi
+                                            (swar:gen-ge-hi-mask lo hi #xC0)))
                             (ok3-2nd (logand m-cont
                                              (sh1-80 m-ge-e4
-                                                     (ldb (byte 1 1) word-state))))
+                                                     (ldb (byte 1 1)
+                                                          word-state))))
                             (end3 (logand m-cont
                                           (sh1-80 ok3-2nd
-                                                  (ldb (byte 1 4) word-state))))
+                                                  (ldb (byte 1 4)
+                                                       word-state))))
                             (b1 (ash m-ge-e4 -63))
                             (b4 (ash ok3-2nd -63))
                             (ws-ascii (if (= hi #x8080808080808080)
@@ -1465,27 +1580,32 @@ counting C1 controls and whitespace."
                             (vis-ascii (if (= hi #x8080808080808080)
                                            0 (swar:gen-ascii-vis-mask c))))
                        (declare (type (unsigned-byte 64)
-                                      m-cont ok3-2nd end3 b1 b4 ws-ascii vis-ascii))
+                                      m-cont ok3-2nd end3 b1 b4 ws-ascii
+                                      vis-ascii))
                        (setf word-state (logior (ash b1 1) (ash b1 19)
                                                 (ash b4 4) (ash b4 20)))
                        ,@(when chars
                            `((incf chars
                                    (swar:fpopcount
-                                    (logior (logxor hi #x8080808080808080) end3)))))
+                                    (logior (logxor hi #x8080808080808080)
+                                            end3)))))
                        (step-3state-swar! ws-ascii (logior vis-ascii end3)
                                           prev-in-word words
                                           any-event starts-with-vis)
                        (incf i 8)))
 
-                    ;; Tier 1A: Pure 1/2-byte UTF-8 (Latin, Cyrillic, Arabic, ...)
+                    ;; Tier 1A: Pure 1/2-byte UTF-8 (Latin, Cyrillic,
+                    ;; Arabic, ...)
                     ((and (zerop m-ge-e4)
                           (zerop (swar:gen-ge-hi-mask lo hi #xE0))
                           (zerop (logand word-state #xFBFBFE)))
                      ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (let* ((m-cont (logxor hi (swar:gen-ge-hi-mask lo hi #xC0)))
+                     (let* ((m-cont (logxor hi
+                                            (swar:gen-ge-hi-mask lo hi #xC0)))
                             (end2 (logand m-cont
                                           (sh1-80 m-ge-c2
-                                                  (ldb (byte 1 0) word-state))))
+                                                  (ldb (byte 1 0)
+                                                       word-state))))
                             (m-c2 (logandc2 m-ge-c2
                                             (swar:gen-ge-hi-mask lo hi #xC3)))
                             (sh-c2 (sh1-80 m-c2 (ldb (byte 1 10) word-state)))
@@ -1498,17 +1618,21 @@ counting C1 controls and whitespace."
                                   (ldb (byte 64 0) (ash c 5)))))
                             (guar2 (logand end2
                                            (sh1-80 g2
-                                                   (ldb (byte 1 18) word-state))))
+                                                   (ldb (byte 1 18)
+                                                        word-state))))
                             (c1-ctrl 0)
                             (ws2 0))
                        (declare (type (unsigned-byte 64)
-                                      m-cont end2 m-c2 sh-c2 g2 guar2 c1-ctrl ws2))
+                                      m-cont end2 m-c2 sh-c2 g2 guar2 c1-ctrl
+                                      ws2))
                        (unless (zerop sh-c2)
                          (setf c1-ctrl
                                (logand sh-c2
-                                       (logandc2 hi (swar:gen-ge-hi-mask lo hi #xA0))))
+                                       (logandc2
+                                        hi (swar:gen-ge-hi-mask lo hi #xA0))))
                          (unless posixly-correct
-                           (setf ws2 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))
+                           (setf ws2
+                                 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))
                        (setf word-state
                              (logior (ash m-ge-c2 -63)
                                      (ash (ash m-c2 -63) 10)
@@ -1516,13 +1640,15 @@ counting C1 controls and whitespace."
                        ,@(when chars
                            `((incf chars
                                    (swar:fpopcount
-                                    (logior (logxor hi #x8080808080808080) end2)))))
+                                    (logior (logxor hi #x8080808080808080)
+                                            end2)))))
                        (let* ((ws-ascii (if (= hi #x8080808080808080)
                                             0 (swar:gen-white-space-mask c)))
                               (vis-ascii (if (= hi #x8080808080808080)
                                              0 (swar:gen-ascii-vis-mask c)))
                               (ws-all (logior ws-ascii ws2))
-                              (non-ascii-vis (logandc2 end2 (logior ws2 c1-ctrl)))
+                              (non-ascii-vis (logandc2 end2
+                                                       (logior ws2 c1-ctrl)))
                               (needs-check (logandc2 non-ascii-vis guar2))
                               (vis (logior vis-ascii non-ascii-vis)))
                          (declare (type (unsigned-byte 64)
@@ -1553,7 +1679,8 @@ counting C1 controls and whitespace."
                        ,@(when chars `((incf chars dc)))))))))))
          (utf8-word-tail! sap loop-end size words chars lines
                           prev-in-word any-event starts-with-vis word-state
-                          posixly-correct :count-lines ,lines :count-chars ,chars)
+                          posixly-correct :count-lines ,lines
+                          :count-chars ,chars)
          (values ,(if lines 'lines 'nil)
                  words
                  ,(if chars 'chars 'nil)
@@ -1573,8 +1700,10 @@ counting C1 controls and whitespace."
               (type boolean posixly-correct)
               (optimize (speed 3) (safety 1)))
      (let ((loop-end (logandc2 size 31))
-           (ws-hi-lut (if posixly-correct +v32-ws-posix-hi-lut+ +v32-ws-hi-lut+))
-           (ws-lo-lut (if posixly-correct +v32-ws-posix-lo-lut+ +v32-ws-lo-lut+))
+           (ws-hi-lut (if posixly-correct +v32-ws-posix-hi-lut+
+                          +v32-ws-hi-lut+))
+           (ws-lo-lut (if posixly-correct +v32-ws-posix-lo-lut+
+                          +v32-ws-lo-lut+))
            (lines 0)
            (words 0)
            (chars 0)
@@ -1592,7 +1721,8 @@ counting C1 controls and whitespace."
              for hi-mask of-type (unsigned-byte 32) = (u8.32-movemask c)
              do ,@(when lines
                     `((incf lines
-                            (fpopcount (u8.32-movemask (u8.32= c +v32-v10+))))))
+                            (fpopcount (u8.32-movemask (u8.32= c
+                                                               +v32-v10+))))))
                 (if (and (zerop word-state) (zerop hi-mask))
                     (progn
                       (step-3state-32!
@@ -1602,8 +1732,10 @@ counting C1 controls and whitespace."
                       ,@(when chars `((incf chars 32))))
                     (let* ((sc (s8.32! c))
                            (m-ascii (logxor #xFFFFFFFF hi-mask))
-                           (m-cont (u8.32-movemask (u8.32! (s8.32> +v32-m64+ sc))))
-                           (m-80-9f (u8.32-movemask (u8.32! (s8.32> +v32-m96+ sc))))
+                           (m-cont (u8.32-movemask (u8.32! (s8.32> +v32-m64+
+                                                                   sc))))
+                           (m-80-9f (u8.32-movemask (u8.32! (s8.32> +v32-m96+
+                                                                    sc))))
                            (m-ge-c2 (logandc2
                                      (u8.32-movemask
                                       (u8.32! (s8.32> sc +v32-m63+)))
@@ -1626,48 +1758,61 @@ counting C1 controls and whitespace."
                                                (u8.32= vis-tag +v32-v0+))))
                            (ws-ascii (if (= hi-mask #xFFFFFFFF)
                                          0
-                                         (ws-bits-32 c +v32-v0+ +v32-v9+ +v32-v4+ +v32-v32+)))
+                                         (ws-bits-32 c +v32-v0+ +v32-v9+
+                                                     +v32-v4+ +v32-v32+)))
                            (vis-ascii (if (= hi-mask #xFFFFFFFF)
                                           0
-                                          (vis-bits-32 c +v32-v0+ +v32-v33+ +v32-v93+))))
+                                          (vis-bits-32 c +v32-v0+ +v32-v33+
+                                                       +v32-v93+))))
                       (declare (type (unsigned-byte 32)
                                      m-ascii m-cont m-80-9f m-ge-c2 m-ge-e0
-                                     m-lead2 m-c2 guar-lead ws-ascii vis-ascii))
+                                     m-lead2 m-c2 guar-lead ws-ascii
+                                     vis-ascii))
                       (if (and (zerop m-ge-e0)
                                (zerop (logand word-state #xFBFBFE)))
-                          ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic, Arabic, ...)
+                          ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
+                          ;; Arabic, ...)
                           (let* ((sh-c2 (logand (logior (ash m-c2 1)
-                                                        (ldb (byte 1 10) word-state))
+                                                        (ldb (byte 1 10)
+                                                             word-state))
                                                 #xFFFFFFFF))
                                  (c1-ctrl (logand sh-c2 m-80-9f))
                                  (ws2 (if posixly-correct
                                           0
                                           (logand sh-c2
-                                                  (u8.32-movemask (u8.32= c +v32-va0+)))))
+                                                  (u8.32-movemask
+                                                   (u8.32= c +v32-va0+)))))
                                  (sh-l2 (logand (logior (ash m-lead2 1)
-                                                        (ldb (byte 1 0) word-state))
+                                                        (ldb (byte 1 0)
+                                                             word-state))
                                                 #xFFFFFFFF))
                                  (end2 (logand m-cont sh-l2))
                                  (g2 (logand guar-lead m-lead2))
                                  (sh-g2 (logand (logior (ash g2 1)
-                                                        (ldb (byte 1 18) word-state))
+                                                        (ldb (byte 1 18)
+                                                             word-state))
                                                 #xFFFFFFFF))
                                  (guar2 (logand sh-g2 end2))
                                  (ws-all (logior ws-ascii ws2))
-                                 (non-ascii-vis (logandc2 end2 (logior ws2 c1-ctrl)))
+                                 (non-ascii-vis
+                                  (logandc2 end2 (logior ws2 c1-ctrl)))
                                  (needs-check (logandc2 non-ascii-vis guar2))
                                  (vis (logior vis-ascii non-ascii-vis)))
                             (declare (type (unsigned-byte 32)
-                                           sh-c2 c1-ctrl ws2 sh-l2 end2 g2 sh-g2
-                                           guar2 ws-all non-ascii-vis needs-check vis))
+                                           sh-c2 c1-ctrl ws2 sh-l2 end2 g2
+                                           sh-g2
+                                           guar2 ws-all non-ascii-vis
+                                           needs-check vis))
                             (setf word-state
                                   (logior (ldb (byte 1 31) m-lead2)
                                           (ash (ldb (byte 1 31) m-c2) 10)
                                           (ash (ldb (byte 1 31) g2) 18)))
                             ,@(when chars
-                                `((incf chars (fpopcount (logior m-ascii end2)))))
+                                `((incf chars
+                                        (fpopcount (logior m-ascii end2)))))
                             (unless (zerop needs-check)
-                              (tier2-filter-vis-32! sap i needs-check vis end2 0
+                              (tier2-filter-vis-32! sap i needs-check vis end2
+                                                    0
                                                     posixly-correct))
                             (step-3state-32! ws-all vis prev-in-word words
                                              any-event starts-with-vis))
@@ -1677,42 +1822,57 @@ counting C1 controls and whitespace."
                                            (u8.32-shuffle ws-hi-lut hi-nib)
                                            (u8.32-shuffle ws-lo-lut lo-nib))))
                                  (vtag64 (u64.4! vis-tag))
-                                 (t-80 (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 7))))
-                                 (t-81 (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 6))))
-                                 (t-80-8a (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 5))))
-                                 (t-ax (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 4))))
-                                 (t-9f (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 3))))
-                                 (t-a0 (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 2))))
-                                 (t-9a (u8.32-movemask (u8.32! (u64.4-shiftl ws-tag 1))))
+                                 (t-80 (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 7))))
+                                 (t-81 (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 6))))
+                                 (t-80-8a (u8.32-movemask
+                                           (u8.32! (u64.4-shiftl ws-tag 5))))
+                                 (t-ax (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 4))))
+                                 (t-9f (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 3))))
+                                 (t-a0 (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 2))))
+                                 (t-9a (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl ws-tag 1))))
                                  (t-e280-b3 (logior t-80-8a t-ax))
                                  (t-e281-b3 (logior t-9f t-a0))
-                                 (t-82 (u8.32-movemask (u8.32! (u64.4-shiftl vtag64 3))))
-                                 (t-97-98 (u8.32-movemask (u8.32! (u64.4-shiftl vtag64 2))))
-                                 (t-83 (u8.32-movemask (u8.32! (u64.4-shiftl vtag64 1))))
+                                 (t-82 (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl vtag64 3))))
+                                 (t-97-98 (u8.32-movemask
+                                           (u8.32! (u64.4-shiftl vtag64 2))))
+                                 (t-83 (u8.32-movemask
+                                        (u8.32! (u64.4-shiftl vtag64 1))))
                                  (m-e1 (u8.32-movemask (u8.32= c +v32-ve1+)))
                                  (m-e2 (u8.32-movemask (u8.32= c +v32-ve2+)))
                                  (m-e3 (u8.32-movemask (u8.32= c +v32-ve3+)))
                                  (m-e2-safe (u8.32-movemask
-                                             (u8.32= (u8.32-sat- (u8.32- c +v32-v94+)
-                                                                 +v32-v17+)
-                                                     +v32-v0+)))
+                                             (u8.32=
+                                              (u8.32-sat- (u8.32- c +v32-v94+)
+                                                          +v32-v17+)
+                                              +v32-v0+)))
                                  (m-ge-f0 (logandc2
                                            (u8.32-movemask
                                             (u8.32! (s8.32> sc +v32-m17+)))
                                            m-ascii))
                                  (has-4b (or (not (zerop m-ge-f0))
-                                             (not (zerop (logand word-state #xC003E0)))))
+                                             (not (zerop (logand word-state
+                                                                 #xC003E0)))))
                                  (m-lead3 (logxor m-ge-e0 m-ge-f0))
                                  (m-e0 (u8.32-movemask (u8.32= c +v32-e0+)))
                                  (m-ed (u8.32-movemask (u8.32= c +v32-ed+)))
                                  (m-lead4 0) (m-80-8f 0) (m-f0 0) (m-f4 0)
                                  (m-emoji-b2 0))
                             (declare (type (unsigned-byte 32)
-                                           t-80 t-81 t-80-8a t-ax t-9f t-a0 t-9a
-                                           t-e280-b3 t-e281-b3 t-82 t-97-98 t-83
+                                           t-80 t-81 t-80-8a t-ax t-9f t-a0
+                                           t-9a
+                                           t-e280-b3 t-e281-b3 t-82 t-97-98
+                                           t-83
                                            m-e1 m-e2 m-e3 m-e2-safe m-ge-f0
                                            m-lead3 m-e0 m-ed
-                                           m-lead4 m-80-8f m-f0 m-f4 m-emoji-b2))
+                                           m-lead4 m-80-8f m-f0 m-f4
+                                           m-emoji-b2))
                             (when has-4b
                               (let ((m-ge-f5 (logandc2
                                               (u8.32-movemask
@@ -1721,16 +1881,20 @@ counting C1 controls and whitespace."
                                 (setf m-lead4 (logxor m-ge-f0 m-ge-f5)
                                       m-80-8f (u8.32-movemask
                                                (u8.32! (s8.32> +v32-m112+ sc)))
-                                      m-f0    (u8.32-movemask (u8.32= c +v32-f0+))
-                                      m-f4    (u8.32-movemask (u8.32= c +v32-f4+))
+                                      m-f0
+                                      (u8.32-movemask (u8.32= c +v32-f0+))
+                                      m-f4
+                                      (u8.32-movemask (u8.32= c +v32-f4+))
                                       m-emoji-b2
                                       (logior (u8.32-movemask
-                                               (u8.32= (u8.32-sat- (u8.32- c +v32-v8c+)
-                                                                   +v32-v0e+)
+                                               (u8.32= (u8.32-sat-
+                                                        (u8.32- c +v32-v8c+)
+                                                        +v32-v0e+)
                                                        +v32-v0+))
                                               (u8.32-movemask vis-tag)))))
                             (multiple-value-bind
-                                  (end1 end2 end3 end4 valid-end ws2 ws3 c1-ctrl
+                                  (end1 end2 end3 end4 valid-end ws2 ws3
+                                        c1-ctrl
                                    guar-end next-ws)
                                 (utf8-word-classify-bits
                                  32 m-ascii m-cont m-lead2 m-lead3 m-lead4
@@ -1742,24 +1906,31 @@ counting C1 controls and whitespace."
                               (declare (ignore end1)
                                        (ignorable valid-end))
                               (setf word-state next-ws)
-                              ,@(when chars `((incf chars (fpopcount valid-end))))
+                              ,@(when chars
+                                  `((incf chars (fpopcount valid-end))))
                               (let* ((ws-all (logior ws-ascii ws2 ws3))
                                      (non-ascii-vis
-                                       (logior (logandc2 end2 (logior ws2 c1-ctrl))
+                                       (logior (logandc2 end2
+                                                         (logior ws2 c1-ctrl))
                                                (logandc2 end3 ws3)
                                                end4))
-                                     (needs-check (logandc2 non-ascii-vis guar-end))
+                                     (needs-check (logandc2 non-ascii-vis
+                                                            guar-end))
                                      (vis (logior vis-ascii non-ascii-vis)))
                                 (declare (type (unsigned-byte 32)
-                                               ws-all non-ascii-vis needs-check vis))
+                                               ws-all non-ascii-vis needs-check
+                                               vis))
                                 (unless (zerop needs-check)
-                                  (tier2-filter-vis-32! sap i needs-check vis end2 end3
+                                  (tier2-filter-vis-32! sap i needs-check vis
+                                                        end2 end3
                                                         posixly-correct))
                                 (step-3state-32! ws-all vis prev-in-word words
-                                                 any-event starts-with-vis))))))))
+                                                 any-event
+                                                 starts-with-vis))))))))
        (utf8-word-tail! sap loop-end size words chars lines
                         prev-in-word any-event starts-with-vis word-state
-                        posixly-correct :count-lines ,lines :count-chars ,chars)
+                        posixly-correct :count-lines ,lines
+                        :count-chars ,chars)
        (values ,(if lines 'lines 'nil)
                words
                ,(if chars 'chars 'nil)
@@ -1821,22 +1992,30 @@ counting C1 controls and whitespace."
                           (progn
                             ,@(when lines
                                 `((incf lines
-                                        (+ (popcount64 (line-bits-512 c0 lf-vec))
-                                           (popcount64 (line-bits-512 c1 lf-vec))
-                                           (popcount64 (line-bits-512 c2 lf-vec))
-                                           (popcount64 (line-bits-512 c3 lf-vec))))))
+                                        (+ (popcount64 (line-bits-512 c0
+                                                                      lf-vec))
+                                           (popcount64 (line-bits-512 c1
+                                                                      lf-vec))
+                                           (popcount64 (line-bits-512 c2
+                                                                      lf-vec))
+                                           (popcount64
+                                            (line-bits-512 c3 lf-vec))))))
                             (step-3state-64! (ws-bits-512 c0 ws-lut)
                                              (vis-bits-512 c0 v33 v93)
-                                             prev-in-word words any-event starts-with-vis)
+                                             prev-in-word words any-event
+                                             starts-with-vis)
                             (step-3state-64! (ws-bits-512 c1 ws-lut)
                                              (vis-bits-512 c1 v33 v93)
-                                             prev-in-word words any-event starts-with-vis)
+                                             prev-in-word words any-event
+                                             starts-with-vis)
                             (step-3state-64! (ws-bits-512 c2 ws-lut)
                                              (vis-bits-512 c2 v33 v93)
-                                             prev-in-word words any-event starts-with-vis)
+                                             prev-in-word words any-event
+                                             starts-with-vis)
                             (step-3state-64! (ws-bits-512 c3 ws-lut)
                                              (vis-bits-512 c3 v33 v93)
-                                             prev-in-word words any-event starts-with-vis)
+                                             prev-in-word words any-event
+                                             starts-with-vis)
                             ,@(when chars `((incf chars 256)))
                             (incf i 256))
                           (return))))
@@ -1867,44 +2046,58 @@ counting C1 controls and whitespace."
                                     (avx512bw:u8.64-shuffle +utf8-vis-lo-lut+
                                                             lo-nib)))
                           (guar-lead (mask64-bits
-                                      (avx512bw:u8.64-mask/= vis-tag +utf8-v00+)))
-                          (m-00-9f (mask64-bits (avx512bw:u8.64-mask<= c +utf8-v9f+)))
-                          (m-00-bf (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vbf+)))
-                          (m-00-c1 (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vc1+)))
-                          (m-00-df (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vdf+)))
+                                      (avx512bw:u8.64-mask/= vis-tag
+                                                             +utf8-v00+)))
+                          (m-00-9f
+                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-v9f+)))
+                          (m-00-bf
+                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vbf+)))
+                          (m-00-c1
+                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vc1+)))
+                          (m-00-df
+                           (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vdf+)))
                           (m-80-9f (logxor m-00-9f m-ascii))
                           (m-cont  (logxor m-00-bf m-ascii))
-                          (m-c2    (mask64-bits (avx512bw:u8.64-mask= c +utf8-vc2+)))
-                          (ws-ascii (if (zerop m-ascii) 0 (ws-bits-512 c ws-lut)))
-                          (vis-ascii (if (zerop m-ascii) 0 (vis-bits-512 c v33 v93))))
+                          (m-c2
+                           (mask64-bits (avx512bw:u8.64-mask= c +utf8-vc2+)))
+                          (ws-ascii (if (zerop m-ascii) 0
+                                        (ws-bits-512 c ws-lut)))
+                          (vis-ascii (if (zerop m-ascii) 0
+                                         (vis-bits-512 c v33 v93))))
                      (declare (type avx512bw:u8.64 lo-nib hi-nib vis-tag)
                               (type (unsigned-byte 64)
                                     guar-lead m-00-9f m-00-bf m-00-c1 m-00-df
                                     m-80-9f m-cont m-c2 ws-ascii vis-ascii))
                      (if (and (= m-00-df #xFFFFFFFFFFFFFFFF)
                               (zerop (logand word-state #xFBFBFE)))
-                         ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic, Arabic, ...)
+                         ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
+                         ;; Arabic, ...)
                          (let* ((m-lead2 (logxor #xFFFFFFFFFFFFFFFF m-00-c1))
                                 (sh-c2 (logand (logior (ash m-c2 1)
-                                                       (ldb (byte 1 10) word-state))
+                                                       (ldb (byte 1 10)
+                                                            word-state))
                                                #xFFFFFFFFFFFFFFFF))
                                 (c1-ctrl (logand sh-c2 m-80-9f))
                                 (ws2 (if posixly-correct
                                          0
                                          (logand sh-c2
                                                  (mask64-bits
-                                                  (avx512bw:u8.64-mask= c +utf8-va0+)))))
+                                                  (avx512bw:u8.64-mask=
+                                                   c +utf8-va0+)))))
                                 (sh-l2 (logand (logior (ash m-lead2 1)
-                                                       (ldb (byte 1 0) word-state))
+                                                       (ldb (byte 1 0)
+                                                            word-state))
                                                #xFFFFFFFFFFFFFFFF))
                                 (end2 (logand m-cont sh-l2))
                                 (g2 (logand guar-lead m-lead2))
                                 (sh-g2 (logand (logior (ash g2 1)
-                                                       (ldb (byte 1 18) word-state))
+                                                       (ldb (byte 1 18)
+                                                            word-state))
                                                #xFFFFFFFFFFFFFFFF))
                                 (guar2 (logand sh-g2 end2))
                                 (ws-all (logior ws-ascii ws2))
-                                (non-ascii-vis (logandc2 end2 (logior ws2 c1-ctrl)))
+                                (non-ascii-vis (logandc2 end2
+                                                         (logior ws2 c1-ctrl)))
                                 (needs-check (logandc2 non-ascii-vis guar2))
                                 (vis (logior vis-ascii non-ascii-vis)))
                            (declare (type (unsigned-byte 64)
@@ -1916,7 +2109,8 @@ counting C1 controls and whitespace."
                                          (ash (ldb (byte 1 63) m-c2) 10)
                                          (ash (ldb (byte 1 63) g2) 18)))
                            ,@(when chars
-                               `((incf chars (popcount64 (logior m-ascii end2)))))
+                               `((incf chars
+                                       (popcount64 (logior m-ascii end2)))))
                            (unless (zerop needs-check)
                              (tier2-filter-vis-64! sap i needs-check vis end2 0
                                                    posixly-correct))
@@ -1924,8 +2118,10 @@ counting C1 controls and whitespace."
                                             any-event starts-with-vis))
                          ;; General 3/4-byte path
                          (let* ((ws-tag (avx512bw:u8.64-and
-                                         (avx512bw:u8.64-shuffle ws-hi-lut hi-nib)
-                                         (avx512bw:u8.64-shuffle ws-lo-lut lo-nib)))
+                                         (avx512bw:u8.64-shuffle ws-hi-lut
+                                                                 hi-nib)
+                                         (avx512bw:u8.64-shuffle ws-lo-lut
+                                                                 lo-nib)))
                                 (t-80 (mask64-bits
                                        (avx512bw:u8.64-mask/=
                                         (avx512bw:u8.64-and ws-tag +utf8-v01+)
@@ -1936,11 +2132,13 @@ counting C1 controls and whitespace."
                                         +utf8-v00+)))
                                 (t-e280-b3 (mask64-bits
                                             (avx512bw:u8.64-mask/=
-                                             (avx512bw:u8.64-and ws-tag +utf8-v0c+)
+                                             (avx512bw:u8.64-and ws-tag
+                                                                 +utf8-v0c+)
                                              +utf8-v00+)))
                                 (t-e281-b3 (mask64-bits
                                             (avx512bw:u8.64-mask/=
-                                             (avx512bw:u8.64-and ws-tag +utf8-v30+)
+                                             (avx512bw:u8.64-and ws-tag
+                                                                 +utf8-v30+)
                                              +utf8-v00+)))
                                 (t-9a (mask64-bits
                                        (avx512bw:u8.64-mask/=
@@ -1960,7 +2158,8 @@ counting C1 controls and whitespace."
                                         +utf8-v00+)))
                                 (t-97-98 (mask64-bits
                                           (avx512bw:u8.64-mask/=
-                                           (avx512bw:u8.64-and vis-tag +utf8-v20+)
+                                           (avx512bw:u8.64-and vis-tag
+                                                               +utf8-v20+)
                                            +utf8-v00+)))
                                 (t-83 (mask64-bits
                                        (avx512bw:u8.64-mask/=
@@ -1970,35 +2169,48 @@ counting C1 controls and whitespace."
                                             (avx512bw:u8.64-mask<=
                                              (avx512bw:u8.64- c +utf8-v94+)
                                              +utf8-v17+)))
-                                (m-00-ef (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vef+)))
+                                (m-00-ef (mask64-bits (avx512bw:u8.64-mask<=
+                                                       c +utf8-vef+)))
                                 (has-4b (or (/= m-00-ef #xFFFFFFFFFFFFFFFF)
-                                            (not (zerop (logand word-state #xC003E0)))))
+                                            (not (zerop (logand word-state
+                                                                #xC003E0)))))
                                 (m-lead2 (logxor m-00-df m-00-c1))
                                 (m-lead3 (logxor m-00-ef m-00-df))
-                                (m-e0    (mask64-bits (avx512bw:u8.64-mask= c +utf8-ve0+)))
-                                (m-ed    (mask64-bits (avx512bw:u8.64-mask= c +utf8-ved+)))
-                                (m-e1    (mask64-bits (avx512bw:u8.64-mask= c +utf8-ve1+)))
-                                (m-e2    (mask64-bits (avx512bw:u8.64-mask= c +utf8-ve2+)))
-                                (m-e3    (mask64-bits (avx512bw:u8.64-mask= c +utf8-ve3+)))
+                                (m-e0    (mask64-bits
+                                          (avx512bw:u8.64-mask= c +utf8-ve0+)))
+                                (m-ed    (mask64-bits
+                                          (avx512bw:u8.64-mask= c +utf8-ved+)))
+                                (m-e1    (mask64-bits
+                                          (avx512bw:u8.64-mask= c +utf8-ve1+)))
+                                (m-e2    (mask64-bits
+                                          (avx512bw:u8.64-mask= c +utf8-ve2+)))
+                                (m-e3    (mask64-bits
+                                          (avx512bw:u8.64-mask= c +utf8-ve3+)))
                                 (m-80-8f 0) (m-lead4 0) (m-f0 0) (m-f4 0)
                                 (m-emoji-b2 0))
                            (declare (type (unsigned-byte 64)
-                                          t-80 t-81 t-e280-b3 t-e281-b3 t-9a t-a0
+                                          t-80 t-81 t-e280-b3 t-e281-b3 t-9a
+                                          t-a0
                                           t-9f t-82 t-97-98 t-83 m-e2-safe
                                           m-00-ef m-lead2 m-lead3 m-e0 m-ed
                                           m-e1 m-e2 m-e3 m-80-8f m-lead4 m-f0
                                           m-f4 m-emoji-b2))
                            (when has-4b
-                             (let ((m-00-8f (mask64-bits (avx512bw:u8.64-mask<= c +utf8-v8f+)))
-                                   (m-00-f4 (mask64-bits (avx512bw:u8.64-mask<= c +utf8-vf4+)))
+                             (let ((m-00-8f (mask64-bits (avx512bw:u8.64-mask<=
+                                                          c +utf8-v8f+)))
+                                   (m-00-f4 (mask64-bits (avx512bw:u8.64-mask<=
+                                                          c +utf8-vf4+)))
                                    (t-a4-a7 (mask64-bits
                                              (avx512bw:u8.64-mask/=
-                                              (avx512bw:u8.64-and vis-tag +utf8-v80+)
+                                              (avx512bw:u8.64-and vis-tag
+                                                                  +utf8-v80+)
                                               +utf8-v00+))))
                                (setf m-80-8f (logxor m-00-8f m-ascii)
                                      m-lead4 (logxor m-00-f4 m-00-ef)
-                                     m-f0    (mask64-bits (avx512bw:u8.64-mask= c +utf8-vf0+))
-                                     m-f4    (mask64-bits (avx512bw:u8.64-mask= c +utf8-vf4+))
+                                     m-f0    (mask64-bits (avx512bw:u8.64-mask=
+                                                           c +utf8-vf0+))
+                                     m-f4    (mask64-bits (avx512bw:u8.64-mask=
+                                                           c +utf8-vf4+))
                                      m-emoji-b2
                                      (logior (mask64-bits
                                               (avx512bw:u8.64-mask<=
@@ -2018,25 +2230,32 @@ counting C1 controls and whitespace."
                              (declare (ignore end1)
                                       (ignorable valid-end))
                              (setf word-state next-ws)
-                             ,@(when chars `((incf chars (popcount64 valid-end))))
+                             ,@(when chars
+                                 `((incf chars (popcount64 valid-end))))
                              (let* ((ws-all (logior ws-ascii ws2 ws3))
                                     (non-ascii-vis
-                                      (logior (logandc2 end2 (logior ws2 c1-ctrl))
+                                      (logior (logandc2 end2
+                                                        (logior ws2 c1-ctrl))
                                               (logandc2 end3 ws3)
                                               end4))
-                                    (needs-check (logandc2 non-ascii-vis guar-end))
+                                    (needs-check (logandc2 non-ascii-vis
+                                                           guar-end))
                                     (vis (logior vis-ascii non-ascii-vis)))
                                (declare (type (unsigned-byte 64)
-                                              ws-all non-ascii-vis needs-check vis))
+                                              ws-all non-ascii-vis needs-check
+                                              vis))
                                (unless (zerop needs-check)
-                                 (tier2-filter-vis-64! sap i needs-check vis end2 end3
+                                 (tier2-filter-vis-64! sap i needs-check vis
+                                                       end2 end3
                                                        posixly-correct))
                                (step-3state-64! ws-all vis prev-in-word words
-                                                any-event starts-with-vis)))))))
+                                                any-event
+                                                starts-with-vis)))))))
              (incf i 64)))))
        (utf8-word-tail! sap loop-end size words chars lines
                         prev-in-word any-event starts-with-vis word-state
-                        posixly-correct :count-lines ,lines :count-chars ,chars)
+                        posixly-correct :count-lines ,lines
+                        :count-chars ,chars)
        (values ,(if lines '(the fixnum lines) 'nil)
                (the fixnum words)
                ,(if chars '(the fixnum chars) 'nil)

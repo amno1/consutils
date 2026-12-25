@@ -54,7 +54,8 @@ subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
            (sb-sys:sap-ref-8 buf-sap -1) (sb-sys:sap-ref-8 buf-sap 0)))))
 
 (defun %snap-utf8-split (fd end pos buf-sap)
-  "Advance POS by up to 3 UTF-8 continuation bytes (#x80..#xBF), clamped to END."
+  "Advance POS by up to 3 UTF-8 continuation bytes (#x80..#xBF), clamped to
+END."
   (declare (type fixnum fd end pos)
            (type sb-sys:system-area-pointer buf-sap)
            (optimize (speed 3) (safety 1)))
@@ -100,7 +101,8 @@ subsequent read starting at BUF-SAP has its 3 preceding stream bytes available."
              (type bit cur-in-word w-any w-first)
              (type (unsigned-byte 24) utf8-state))
     (loop while (< pos stop) do
-      (let* ((want (the fixnum (min actual-buf-size (the fixnum (- stop pos)))))
+      (let* ((want (the fixnum (min actual-buf-size
+                                    (the fixnum (- stop pos)))))
              (n (the fixnum (sb-posix:pread fd buf-sap want pos))))
         (declare (type fixnum want n))
         (when (< n 0)

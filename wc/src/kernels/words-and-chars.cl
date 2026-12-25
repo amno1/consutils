@@ -50,11 +50,13 @@
   (defun count-words-and-chars-ascii-avx2 (sap size init-in-word)
     (count-words-and-chars-ascii sap size init-in-word))
   (defun count-words-and-chars-utf8-avx2
-      (sap size init-in-word &optional (init-utf8-state 0) (posixly-correct nil))
+      (sap size init-in-word &optional (init-utf8-state 0)
+           (posixly-correct nil))
     (count-words-and-chars-utf8 sap size init-in-word init-utf8-state
                                 posixly-correct))
   (defun count-words-and-chars-utf8-strict-avx2
-      (sap size init-in-word &optional (init-utf8-state 0) (posixly-correct nil))
+      (sap size init-in-word &optional (init-utf8-state 0)
+           (posixly-correct nil))
     (count-words-and-chars-utf8-strict sap size init-in-word init-utf8-state
                                        posixly-correct)))
 

@@ -106,7 +106,8 @@
       (loop for j of-type fixnum from loop-end below size
             do (ascii-word-step! (sb-sys:sap-ref-8 sap j)
                                  words prev-in-word any-event starts-with-vis))
-      (values nil (the fixnum words) nil prev-in-word any-event starts-with-vis)))
+      (values nil (the fixnum words) nil prev-in-word any-event
+              starts-with-vis)))
 
   (defun count-words-ascii-avx512 (sap size init-in-word)
     (count-words-512 sap size init-in-word))

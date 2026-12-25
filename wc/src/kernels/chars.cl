@@ -19,7 +19,8 @@
 
 (def-swar-kernel count-chars-utf8 (sap size) :chars t :utf8 t)
 
-(def-swar-kernel count-chars-utf8-strict (sap size &optional (init-utf8-state 0))
+(def-swar-kernel count-chars-utf8-strict
+                 (sap size &optional (init-utf8-state 0))
   :chars t :utf8 'strict)
 
 
@@ -96,7 +97,8 @@
              (type (unsigned-byte 10) utf8-state))
     (macrolet ((chunk (off)
                  `(multiple-value-bind (end1 end2 end3 end4 valid next-state)
-                      (utf8-validate-32 (u8.32-sap-ref sap (+ i ,off)) utf8-state)
+                      (utf8-validate-32 (u8.32-sap-ref sap (+ i ,off))
+                                        utf8-state)
                     (declare (ignore end1 end2 end3 end4))
                     (setf utf8-state next-state)
                     (incf chars (fpopcount valid)))))

@@ -203,7 +203,8 @@ Returns (VALUES FILES ERR-P N-TOKENS PIPE-P)."
                   (setf (cli-config-utf8-strict config) t)
                   :utf8-strict)
                  (t (print-help-and-quit
-                     "Unknown encoding: ~a (must be auto, ascii, utf8, or utf8-strict)"
+                     "Unknown encoding: ~a (must be auto, ascii, utf8, or ~
+                      utf8-strict)"
                      value)))))
     (:debug (setf (cli-config-debug config) t))
     (:help (print-help) (sb-ext:exit :code 0))

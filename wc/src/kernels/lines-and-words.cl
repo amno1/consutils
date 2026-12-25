@@ -71,7 +71,8 @@
     (count-lines-and-words-ascii sap size init-in-word))
   (defun count-lines-and-words-utf8-avx2
       (sap size init-in-word &optional (init-state 0) (posixly-correct nil))
-    (count-lines-and-words-utf8 sap size init-in-word init-state posixly-correct)))
+    (count-lines-and-words-utf8 sap size init-in-word init-state
+                                posixly-correct)))
 
 
 ;;; AVX-512 implementation
