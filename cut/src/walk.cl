@@ -1591,6 +1591,15 @@ offset where the remaining tail begins (leaving 2 bytes of lookahead in UTF-8)."
                    (outbuf-reserve out need))))
           finally (return pos))))
 
+;; A macro, because a function returning 64 bits gets a boxing note.
+(defmacro %low-bits (n)
+  "Return a 64-bit mask with the lowest N bits set.
+N is a variable holding a count from 1 to 64."
+  (check-type n symbol)
+  `(if (= ,n 64)
+       #xffffffffffffffff
+       (1- (the (unsigned-byte 64) (ash 1 ,n)))))
+
 (defun walk-ws-tail (plan out walk sap start to &optional (end to))
   "Walk remaining bytes SAP[START..TO) in 64-byte slices in whitespace mode,
 peeking up to END for 3-byte UTF-8 blanks."
@@ -1615,10 +1624,7 @@ peeking up to END for 3-byte UTF-8 blanks."
         while (and (< pos to) (null (outbuf-error out)))
         for slice-end of-type buffer-index = (min to (the buffer-index (+ pos 64)))
         for nbytes of-type (integer 1 64) = (the fixnum (- slice-end pos))
-        for valid-mask of-type (unsigned-byte 64)
-          = (if (= nbytes 64)
-                #xffffffffffffffff
-                (1- (the (unsigned-byte 64) (ash 1 nbytes))))
+        for valid-mask of-type (unsigned-byte 64) = (%low-bits nbytes)
         do (multiple-value-bind (nl ws new-carry)
                (%scalar-ws-word-values sap pos slice-end end ld utf8-p
                                        (walk-ws-carry walk))
