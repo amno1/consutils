@@ -1052,6 +1052,106 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                  (setf (outbuf-fill out) out-fill)
                  (values full-end 0)))))))))
 
+(defmacro %chars-slice-mask (cs sbit ebit)
+  "Return the bits of CS from bit SBIT up to, but not including, bit EBIT."
+  `(logand ,cs
+           (logandc2 (if (= ,ebit 64)
+                         #xffffffffffffffff
+                         (1- (the (unsigned-byte 64) (ash 1 ,ebit))))
+                     (1- (the (unsigned-byte 64) (ash 1 ,sbit))))))
+
+(defmacro %chars-offset (ascii-p base sbit k slice-cs)
+  "Return the offset of the K-th character of the slice at BASE + SBIT."
+  `(if ,ascii-p
+       (the fixnum (+ ,base ,sbit ,k))
+       (the fixnum (+ ,base (%select-nth-bit ,slice-cs ,k)))))
+
+(defmacro %chars-open-range (tier walk (sap out-sap out-fill) out-delim
+                             (ascii-p base sbit slice-cs)
+                             (cur end-idx lo hi) (seg-start slice-end in-r))
+  "Go to where the range from LO to HI starts in the slice, and write what goes
+before it.  Return from the enclosing loop if the range starts after the slice,
+or if it runs to the end of the line."
+  `(progn
+     (when (<= ,end-idx ,lo)
+       (return))
+     (let ((k (the (mod 64) (- ,lo ,cur))))
+       (declare (type (mod 64) k))
+       (setf ,seg-start (%chars-offset ,ascii-p ,base ,sbit k ,slice-cs)))
+     (when (and (walk-printed ,walk) ,out-delim)
+       (setf ,out-fill (%put-octets-inline ,out-sap ,out-fill ,out-delim)))
+     (setf (walk-printed ,walk) t
+           ,in-r t)
+     (when (= ,hi +open-end+)
+       (setf ,out-fill (%put-span-inline/tier
+                        ,tier ,out-sap ,out-fill ,sap ,seg-start ,slice-end)
+             (walk-open ,walk) t
+             (walk-done ,walk) t)
+       (return))))
+
+(defmacro %chars-close-range (tier (sap out-sap out-fill)
+                              (ascii-p base sbit slice-cs)
+                              (cur end-idx hi) (seg-start slice-end in-r r))
+  "Write the part of the slice that is in the range that ends at HI.  Return
+from the enclosing loop unless a later range can start in the slice."
+  `(cond
+     ((< (1+ ,hi) ,end-idx)
+      (let* ((k-end (the (mod 64) (- (1+ ,hi) ,cur)))
+             (b-end (%chars-offset ,ascii-p ,base ,sbit k-end ,slice-cs)))
+        (declare (type (mod 64) k-end)
+                 (type fixnum b-end))
+        (setf ,out-fill (%put-span-inline/tier
+                         ,tier ,out-sap ,out-fill ,sap ,seg-start b-end)
+              ,in-r nil)
+        (incf ,r 2)))
+     ((= (1+ ,hi) ,end-idx)
+      (setf ,out-fill (%put-span-inline/tier
+                       ,tier ,out-sap ,out-fill ,sap ,seg-start ,slice-end)
+            ,in-r nil)
+      (incf ,r 2)
+      (return))
+     (t
+      (setf ,out-fill (%put-span-inline/tier
+                       ,tier ,out-sap ,out-fill ,sap ,seg-start ,slice-end))
+      (return))))
+
+(defmacro %chars-cut-slice (tier walk (sap out-sap out-fill)
+                            (base sbit ebit cs ascii-p)
+                            (ranges ranges-len out-delim))
+  "Write the selected characters of the bytes from BASE + SBIT to BASE + EBIT,
+which have no line delimiter."
+  `(let* ((slice-cs (if ,ascii-p 0 (%chars-slice-mask ,cs ,sbit ,ebit)))
+          (cnt (if ,ascii-p
+                   (the (integer 1 64) (- ,ebit ,sbit))
+                   (the (integer 0 64) (fpopcount slice-cs))))
+          (cur (walk-index ,walk))
+          (end-idx (the fixnum (+ cur cnt)))
+          (r (walk-range ,walk))
+          (in-r (walk-in-ws ,walk))
+          (seg-start (the fixnum (+ ,base ,sbit)))
+          (slice-end (the fixnum (+ ,base ,ebit))))
+     (declare (type (unsigned-byte 64) slice-cs)
+              (type (integer 0 64) cnt)
+              (type fixnum cur end-idx r seg-start slice-end))
+     (loop while (< r ,ranges-len)
+           for lo of-type fixnum = (aref ,ranges r)
+           for hi of-type fixnum = (aref ,ranges (1+ r))
+           do (unless in-r
+                (%chars-open-range ,tier ,walk (,sap ,out-sap ,out-fill)
+                                   ,out-delim
+                                   (,ascii-p ,base ,sbit slice-cs)
+                                   (cur end-idx lo hi)
+                                   (seg-start slice-end in-r)))
+              (%chars-close-range ,tier (,sap ,out-sap ,out-fill)
+                                  (,ascii-p ,base ,sbit slice-cs)
+                                  (cur end-idx hi)
+                                  (seg-start slice-end in-r r)))
+     (setf (walk-index ,walk) end-idx
+           (walk-range ,walk) r
+           (walk-in-ws ,walk) in-r)
+     (when (and (not (walk-open ,walk)) (>= r ,ranges-len))
+       (setf (walk-done ,walk) t))))
+
 (defmacro %define-walk-chars-helpers (tier)
   "Define inline UTF-8 -c word walker specialized for copy TIER
 (:AVX512, :AVX2, :SWAR, or NIL)."
@@ -1061,7 +1161,7 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
        (declaim (inline ,s-word))
        (defun ,s-word (walk sap out-sap out-fill base nl cs nbytes ascii-p
                        ranges ranges-len out-delim line-delim)
-         "Process NBYTES (<= 64) from BASE in UTF-8 -c mode using NL and CS masks."
+         "Process NBYTES (<= 64) from BASE in UTF-8 -c mode using NL and CS."
          (declare (type walk walk)
                   (type sb-sys:system-area-pointer sap out-sap)
                   (type fixnum out-fill base ranges-len)
@@ -1074,7 +1174,9 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                with nl-rem of-type (unsigned-byte 64) = nl
                while (< sbit nbytes)
                do (let* ((has-nl (not (zerop nl-rem)))
-                         (ebit (if has-nl (the (mod 64) (ftzcnt nl-rem)) nbytes)))
+                         (ebit (if has-nl
+                                   (the (mod 64) (ftzcnt nl-rem))
+                                   nbytes)))
                     (declare (type (integer 0 64) ebit))
                     (when has-nl
                       (setf nl-rem (logand nl-rem (1- nl-rem))))
@@ -1083,93 +1185,88 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                       (cond
                         ((walk-open walk)
                          (setf out-fill
-                               (%put-span-inline/tier ,tier out-sap out-fill sap
-                                                      (the fixnum (+ base sbit))
-                                                      (the fixnum (+ base ebit)))))
+                               (%put-span-inline/tier
+                                ,tier out-sap out-fill sap
+                                (the fixnum (+ base sbit))
+                                (the fixnum (+ base ebit)))))
                         ((not (walk-done walk))
-                         (let* ((slice-cs
-                                  (if ascii-p
-                                      0
-                                      (logand cs
-                                              (logandc2 (if (= ebit 64)
-                                                            #xffffffffffffffff
-                                                            (1- (the (unsigned-byte 64)
-                                                                     (ash 1 ebit))))
-                                                        (1- (the (unsigned-byte 64)
-                                                                 (ash 1 sbit)))))))
-                                (cnt (if ascii-p
-                                         (the (integer 1 64) (- ebit sbit))
-                                         (the (integer 0 64) (fpopcount slice-cs))))
-                                (cur (walk-index walk))
-                                (end-idx (the fixnum (+ cur cnt)))
-                                (r (walk-range walk))
-                                (in-r (walk-in-ws walk))
-                                (seg-start (the fixnum (+ base sbit)))
-                                (slice-end (the fixnum (+ base ebit))))
-                           (declare (type (unsigned-byte 64) slice-cs)
-                                    (type (integer 0 64) cnt)
-                                    (type fixnum cur end-idx r seg-start slice-end))
-                           (loop while (< r ranges-len)
-                                 for lo of-type fixnum = (aref ranges r)
-                                 for hi of-type fixnum = (aref ranges (1+ r))
-                                 do (unless in-r
-                                      (when (<= end-idx lo)
-                                        (return))
-                                      (let ((k (the (mod 64) (- lo cur))))
-                                        (declare (type (mod 64) k))
-                                        (setf seg-start
-                                              (if ascii-p
-                                                  (the fixnum (+ base sbit k))
-                                                  (the fixnum (+ base (%select-nth-bit slice-cs k))))))
-                                      (when (and (walk-printed walk) out-delim)
-                                        (setf out-fill (%put-octets-inline out-sap out-fill out-delim)))
-                                      (setf (walk-printed walk) t
-                                            in-r t)
-                                      (when (= hi +open-end+)
-                                        (setf out-fill (%put-span-inline/tier
-                                                        ,tier out-sap out-fill sap
-                                                        seg-start slice-end)
-                                              (walk-open walk) t
-                                              (walk-done walk) t)
-                                        (return)))
-                                    (cond
-                                      ((< (1+ hi) end-idx)
-                                       (let* ((k-end (the (mod 64) (- (1+ hi) cur)))
-                                              (b-end (if ascii-p
-                                                         (the fixnum (+ base sbit k-end))
-                                                         (the fixnum (+ base (%select-nth-bit slice-cs k-end))))))
-                                         (declare (type (mod 64) k-end)
-                                                  (type fixnum b-end))
-                                         (setf out-fill (%put-span-inline/tier
-                                                         ,tier out-sap out-fill sap
-                                                         seg-start b-end)
-                                               in-r nil)
-                                         (incf r 2)))
-                                      ((= (1+ hi) end-idx)
-                                       (setf out-fill (%put-span-inline/tier
-                                                       ,tier out-sap out-fill sap
-                                                       seg-start slice-end)
-                                             in-r nil)
-                                       (incf r 2)
-                                       (return))
-                                      (t
-                                       (setf out-fill (%put-span-inline/tier
-                                                       ,tier out-sap out-fill sap
-                                                       seg-start slice-end))
-                                       (return))))
-                           (setf (walk-index walk) end-idx
-                                 (walk-range walk) r
-                                 (walk-in-ws walk) in-r)
-                           (when (and (not (walk-open walk)) (>= r ranges-len))
-                             (setf (walk-done walk) t))))))
+                         (%chars-cut-slice ,tier walk (sap out-sap out-fill)
+                                           (base sbit ebit cs ascii-p)
+                                           (ranges ranges-len out-delim)))))
                     (cond
                       (has-nl
-                       (setf out-fill (%put-byte-inline out-sap out-fill line-delim))
+                       (setf out-fill
+                             (%put-byte-inline out-sap out-fill line-delim))
                        (%reset-walk walk (the fixnum (+ base ebit 1)) 1)
                        (setf sbit (the (integer 0 64) (1+ ebit))))
                       (t
                        (setf sbit ebit)))))
          out-fill))))
+
+(defmacro %chars-skip-open-block (tier walk (sap out-sap out-fill)
+                                  base nl line-delim)
+  "Copy the block at BASE, or what comes before the first line delimiter in
+NL, when the rest of the line is written as it is."
+  `(cond
+     ((zerop ,nl)
+      (setf ,out-fill (%put-span-inline/tier
+                       ,tier ,out-sap ,out-fill ,sap
+                       ,base (the fixnum (+ ,base 64)))
+            (walk-delimited ,walk) t
+            ,base (the buffer-index (+ ,base 64))))
+     (t
+      (let* ((first-nl (the (mod 64) (ftzcnt ,nl)))
+             (nl-pos (the buffer-index (+ ,base first-nl))))
+        (declare (type (mod 64) first-nl))
+        (setf ,out-fill (%put-span-inline/tier
+                         ,tier ,out-sap ,out-fill ,sap ,base nl-pos)
+              ,out-fill (%put-byte-inline ,out-sap ,out-fill ,line-delim))
+        (%reset-walk ,walk (the buffer-index (1+ nl-pos)) 1)
+        (setf ,base (the buffer-index (1+ nl-pos)))))))
+
+(defmacro %chars-skip-block (walk (out-sap out-fill) base nl line-delim)
+  "Skip the block at BASE, or what comes before the first line delimiter in
+NL, when no more of the line is selected."
+  `(cond
+     ((zerop ,nl)
+      (setf (walk-delimited ,walk) t
+            ,base (the buffer-index (+ ,base 64))))
+     (t
+      (let* ((first-nl (the (mod 64) (ftzcnt ,nl)))
+             (nl-pos (the buffer-index (+ ,base first-nl))))
+        (declare (type (mod 64) first-nl))
+        (setf ,out-fill (%put-byte-inline ,out-sap ,out-fill ,line-delim))
+        (%reset-walk ,walk (the buffer-index (1+ nl-pos)) 1)
+        (setf ,base (the buffer-index (1+ nl-pos)))))))
+
+(defmacro %chars-cut-block (tier s-cword walk (sap out-sap out-fill)
+                            (base end cn)
+                            (ranges ranges-len out-delim line-delim))
+  "Validate the block at BASE and cut it, or cut it one character at a time if
+it is not valid UTF-8."
+  `(%with-loaded-word/tier ,tier (v0 v1 ,sap ,base)
+     (multiple-value-bind (valid-p nl cs nbytes ascii-p)
+         (%validate-utf8-block/tier ,tier v0 v1 ,cn)
+       (declare (type (unsigned-byte 64) nl cs)
+                (type (integer 0 64) nbytes))
+       (cond
+         (valid-p
+          (setf ,out-fill
+                (,s-cword ,walk ,sap ,out-sap ,out-fill ,base
+                          nl cs nbytes ascii-p
+                          ,ranges ,ranges-len ,out-delim ,line-delim)
+                ,base (the buffer-index (+ ,base nbytes))))
+         (t
+          (multiple-value-bind (snl scs snbytes)
+              (%scalar-utf8-char-starts-and-nl
+               ,sap ,base (the fixnum (+ ,base 64)) ,end ,line-delim)
+            (declare (type (unsigned-byte 64) snl scs)
+                     (type (integer 1 64) snbytes))
+            (setf ,out-fill
+                  (,s-cword ,walk ,sap ,out-sap ,out-fill ,base
+                            snl scs snbytes nil
+                            ,ranges ,ranges-len ,out-delim ,line-delim)
+                  ,base (the buffer-index (+ ,base snbytes)))))))))
 
 (defmacro %define-walk-chars-words (tier)
   "Define the fused UTF-8 -c SIMD/SWAR block loop for TIER."
@@ -1185,7 +1282,8 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                     (type sb-sys:system-area-pointer sap)
                     (type buffer-index first end)
                     ,@(when (not (eq tier :swar))
-                        `(#+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT") '(and) '(or))
+                        `(#+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT")
+                                     '(and) '(or))
                           (sb-ext:unpin-nil))))
            (let* ((out-sap (outbuf-sap out))
                   (out-fill (outbuf-fill out))
@@ -1193,20 +1291,26 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                   (ranges (cut-plan-ranges plan))
                   (ranges-len (length ranges))
                   (out-delim (cut-plan-out-delim plan))
-                  (out-delim-len (if (and out-delim (> ranges-len 2)) (length out-delim) 0))
-                  (block-need (the fixnum (+ 64 (the fixnum (* 64 out-delim-len)))))
+                  (out-delim-len (if (and out-delim (> ranges-len 2))
+                                     (length out-delim)
+                                     0))
+                  (block-need (the fixnum
+                                   (+ 64 (the fixnum (* 64 out-delim-len)))))
                   (line-delim (cut-plan-line-delim plan)))
              (declare (type sb-sys:system-area-pointer out-sap)
-                      (type fixnum out-fill out-size ranges-len out-delim-len block-need)
+                      (type fixnum out-fill out-size ranges-len out-delim-len
+                            block-need)
                       (type (simple-array fixnum (*)) ranges)
-                      (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
+                      (type (or null (simple-array (unsigned-byte 8) (*)))
+                            out-delim)
                       (type (unsigned-byte 8) line-delim))
              (locally (declare (optimize (speed 3) (safety 0)))
                (let ((cn (%broadcast-8/tier ,tier line-delim))
                      (base first))
                  (declare (type buffer-index base))
                  (loop while (<= (the fixnum (+ base 64)) end)
-                       do (when (< (the fixnum (- out-size out-fill)) block-need)
+                       do (when (< (the fixnum (- out-size out-fill))
+                                   block-need)
                             (setf (outbuf-fill out) out-fill)
                             (return-from ,s-cwords (values base block-need)))
                           (cond
@@ -1214,61 +1318,18 @@ true, bail out with NEED = -1 whenever a 64-byte block contains bytes >= 128."
                              (%with-loaded-word/tier ,tier (v0 v1 sap base)
                                (let ((nl (%loaded-mask/tier ,tier v0 v1 cn)))
                                  (declare (type (unsigned-byte 64) nl))
-                                 (cond
-                                   ((walk-open walk)
-                                    (cond
-                                      ((zerop nl)
-                                       (setf out-fill (%put-span-inline/tier
-                                                       ,tier out-sap out-fill sap
-                                                       base (the fixnum (+ base 64)))
-                                             (walk-delimited walk) t
-                                             base (the buffer-index (+ base 64))))
-                                      (t
-                                       (let* ((first-nl (the (mod 64) (ftzcnt nl)))
-                                              (nl-pos (the buffer-index (+ base first-nl))))
-                                         (declare (type (mod 64) first-nl))
-                                         (setf out-fill (%put-span-inline/tier
-                                                         ,tier out-sap out-fill sap
-                                                         base nl-pos)
-                                               out-fill (%put-byte-inline out-sap out-fill line-delim))
-                                         (%reset-walk walk (the buffer-index (1+ nl-pos)) 1)
-                                         (setf base (the buffer-index (1+ nl-pos)))))))
-                                   (t
-                                    (cond
-                                      ((zerop nl)
-                                       (setf (walk-delimited walk) t
-                                             base (the buffer-index (+ base 64))))
-                                      (t
-                                       (let* ((first-nl (the (mod 64) (ftzcnt nl)))
-                                              (nl-pos (the buffer-index (+ base first-nl))))
-                                         (declare (type (mod 64) first-nl))
-                                         (setf out-fill (%put-byte-inline out-sap out-fill line-delim))
-                                         (%reset-walk walk (the buffer-index (1+ nl-pos)) 1)
-                                         (setf base (the buffer-index (1+ nl-pos)))))))))))
+                                 (if (walk-open walk)
+                                     (%chars-skip-open-block
+                                      ,tier walk (sap out-sap out-fill)
+                                      base nl line-delim)
+                                     (%chars-skip-block
+                                      walk (out-sap out-fill)
+                                      base nl line-delim)))))
                             (t
-                             (%with-loaded-word/tier ,tier (v0 v1 sap base)
-                               (multiple-value-bind (valid-p nl cs nbytes ascii-p)
-                                   (%validate-utf8-block/tier ,tier v0 v1 cn)
-                                 (declare (type (unsigned-byte 64) nl cs)
-                                          (type (integer 0 64) nbytes))
-                                 (cond
-                                   (valid-p
-                                    (setf out-fill
-                                          (,s-cword walk sap out-sap out-fill base
-                                                    nl cs nbytes ascii-p
-                                                    ranges ranges-len out-delim line-delim)
-                                          base (the buffer-index (+ base nbytes))))
-                                   (t
-                                    (multiple-value-bind (snl scs snbytes)
-                                        (%scalar-utf8-char-starts-and-nl
-                                         sap base (the fixnum (+ base 64)) end line-delim)
-                                      (declare (type (unsigned-byte 64) snl scs)
-                                               (type (integer 1 64) snbytes))
-                                      (setf out-fill
-                                            (,s-cword walk sap out-sap out-fill base
-                                                      snl scs snbytes nil
-                                                      ranges ranges-len out-delim line-delim)
-                                            base (the buffer-index (+ base snbytes)))))))))))
+                             (%chars-cut-block
+                              ,tier ,s-cword walk (sap out-sap out-fill)
+                              (base end cn)
+                              (ranges ranges-len out-delim line-delim)))))
                  (setf (outbuf-fill out) out-fill)
                  (values base 0)))))))))
 
