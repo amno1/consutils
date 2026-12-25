@@ -292,7 +292,8 @@ Returns NIL or :READ/:WRITE and an errno."
                    ;; (a file that grew), on the sequential path.
                    (format-stream fmt in-fd out-fd (%copy-buffer)
                                   +copy-buffer-size+
-                                  :flush-each (not (sb-posix:s-isreg in-mode))))))))))
+                                  :flush-each (not (sb-posix:s-isreg
+                                                    in-mode))))))))))
 
 (defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
                        show-ends ends show-nonprinting vmode show-tabs tabs

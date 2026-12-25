@@ -385,7 +385,8 @@
       (%reduce-tree
        'logior
        (loop for k of-type fixnum from 0 below 64 by 8
-             for g = `(%swar-gather (%word-swar-mask ,k ,vmode-p ,tabs-p ,nl-p ,cr-p))
+             for g = `(%swar-gather (%word-swar-mask ,k ,vmode-p ,tabs-p ,nl-p
+                                                     ,cr-p))
              collect (if (zerop k)
                          g
                          `(ldb (byte 64 0) (ash ,g ,k)))))))
@@ -422,7 +423,8 @@
          vmode-p tabs-p nl-p cr-p
          '(bits (avx512bw:u8.64-mask>= (avx512bw:u8.64- v c32) c95))
          (lambda (b)
-           `(bits (avx512bw:u8.64-mask= v ,(ecase b (9 'c9) (10 'c10) (13 'c13)))))
+           `(bits (avx512bw:u8.64-mask= v ,(ecase b (9 'c9) (10 'c10)
+                                             (13 'c13)))))
          (lambda (a b) `(logandc2 ,a ,b))
          (lambda (a b) `(logior ,a ,b)))))
 
@@ -461,7 +463,8 @@
                                  ,vmode-p ,tabs-p ,nl-p ,cr-p
                                  '(avx2:u8.32>= (avx2:u8.32- v c32) c95)
                                  (lambda (b)
-                                   `(avx2:u8.32= v ,(ecase b (9 'c9) (10 'c10) (13 'c13))))
+                                   `(avx2:u8.32= v ,(ecase b (9 'c9) (10 'c10)
+                                                      (13 'c13))))
                                  (lambda (a b) `(avx2:u8.32-andc1 ,b ,a))
                                  (lambda (a b) `(avx2:u8.32-or ,a ,b))))))))
            (logior (the (unsigned-byte 32) (half v0))
@@ -820,7 +823,8 @@
                         (type (unsigned-byte 64) acc))
                (loop while (< i batch-end)
                      do (setf acc (ldb (byte 64 0)
-                                       (+ acc (ash (%swar-eq (sb-sys:sap-ref-64 in i) 10)
+                                       (+ acc (ash (%swar-eq (sb-sys:sap-ref-64
+                                                              in i) 10)
                                                    -7)))
                               i (the fixnum (+ i 8))))
                (let* ((s1 (ldb (byte 64 0)
@@ -840,7 +844,8 @@
   `(let* ((m ,newline-bits)
           (p1 (logior (ldb (byte 64 0) (ash m 1)) prev1))
           ,@(when (eq mode :squeeze)
-              `((p2 (logior (ldb (byte 64 0) (ash m 2)) prev2 (ash prev1 1))))))
+              `((p2 (logior (ldb (byte 64 0) (ash m 2)) prev2
+                            (ash prev1 1))))))
      (declare (type (unsigned-byte 64) m p1 ,@(when (eq mode :squeeze) '(p2))))
      (incf count
            (the fixnum
@@ -852,7 +857,8 @@
      (setf prev1 (ldb (byte 1 63) m))
      (incf i 64)))
 
-(defmacro define-count-kernel (name nl-mask-at &key vector-constants plain-nl-form)
+(defmacro define-count-kernel
+    (name nl-mask-at &key vector-constants plain-nl-form)
   `(defun ,name (in n prev1 prev2 squeeze nonblank)
      (declare (type sb-sys:system-area-pointer in)
               (type fixnum n)
@@ -869,7 +875,8 @@
          (declare (type fixnum count i)
                   (ignorable ,@(mapcar #'car vector-constants)))
          (cond
-           ;; Plain -n: sum(p1[0..n-1]) = prev1 + total_nl(0..n-1) - last_byte_is_nl.
+           ;; Plain -n: sum(p1[0..n-1]) =
+           ;; prev1 + total_nl(0..n-1) - last_byte_is_nl.
            ((and (not nonblank) (not squeeze))
             (let ((nl-total
                     ,(or plain-nl-form
@@ -879,9 +886,12 @@
                                   do (incf acc
                                            (the fixnum
                                                 (+ (fpopcount (,nl-mask-at i))
-                                                   (fpopcount (,nl-mask-at (+ i 64)))
-                                                   (fpopcount (,nl-mask-at (+ i 128)))
-                                                   (fpopcount (,nl-mask-at (+ i 192))))))
+                                                   (fpopcount
+                                                    (,nl-mask-at (+ i 64)))
+                                                   (fpopcount
+                                                    (,nl-mask-at (+ i 128)))
+                                                   (fpopcount
+                                                    (,nl-mask-at (+ i 192))))))
                                      (incf i 256))
                             (loop while (<= (+ i 64) n)
                                   do (incf acc (fpopcount (,nl-mask-at i)))
@@ -894,7 +904,8 @@
               (declare (type fixnum nl-total))
               (the fixnum
                    (+ prev1 nl-total
-                      (if (= (sb-sys:sap-ref-8 in (the fixnum (1- n))) 10) -1 0)))))
+                      (if (= (sb-sys:sap-ref-8 in (the fixnum (1- n))) 10) -1
+                          0)))))
            (t
             (if nonblank
                 (loop while (<= (+ i 64) n)
@@ -953,7 +964,8 @@
     %nl-mask-avx512-at
     :vector-constants ((c10 (avx512bw:u8.64 10)))))
 
-(declaim (ftype (function (t) (values keyword &optional)) resolve-implementation))
+(declaim (ftype (function (t) (values keyword &optional))
+                resolve-implementation))
 
 (declaim (inline %count-numbered))
 (defun %count-numbered (impl in n prev1 prev2 squeeze nonblank)

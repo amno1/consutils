@@ -51,7 +51,8 @@
    #:null-sap)
   (:local-nicknames #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
                     (#:avx2 #:sb-simd-avx2)
-                    #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and) '(or))
+                    #+#.(cl:if (cl:find-package "SB-SIMD-AVX512BW") '(and)
+                               '(or))
                     (#:avx512bw #:sb-simd-avx512bw))
   (:export
    ;; Configuration

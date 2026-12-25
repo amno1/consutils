@@ -63,7 +63,8 @@
     (in-stride 0 :type fixnum)
     (out-cap 0 :type fixnum)
     (nchunks 0 :type fixnum)
-    (proto nil :type (or null fmt))       ; options and tables; workers clone it
+    ;; options and tables; workers clone it
+    (proto nil :type (or null fmt))
     (entry-newlines 0 :type fixnum)       ; state at START
     (entry-cr nil :type boolean)
     (mutex (sb-thread:make-mutex :name "cat-job"))
@@ -88,7 +89,8 @@
 
 (defmacro pjob-wait-until (job queue test)
   "Block on QUEUE until TEST (evaluated with the job's mutex held) is true or
-   the job has been aborted.  Returns true iff TEST holds and JOB is not aborted."
+   the job has been aborted.  Returns true iff TEST holds and JOB is not
+   aborted."
   `(sb-thread:with-mutex ((pjob-mutex ,job))
      (loop
        (cond ((pjob-aborted ,job) (return nil))
@@ -132,7 +134,8 @@ are, or NIL when reading failed."
                  nil)
           ;; The file may have shrunk under us; work with what there is.
           ;; If fewer than NBACK bytes were read, the end of the look-behind
-          ;; window [in - nback, in - 1] was never filled (and HAVE = 0, LEN = 0).
+          ;; window [in - nback, in - 1] was never filled (and HAVE = 0,
+          ;; LEN = 0).
           (let* ((have (max 0 (- got nback)))
                  (len (min len have)))
             (declare (type fixnum have len))
@@ -181,7 +184,8 @@ line number, or NIL when the job was aborted."
          (base 0))
     (declare (type fixnum count window k-slot next-slot base))
     ;; Wait for the number of lines before this chunk; bounded ring wrap-around
-    ;; cannot overtake TURN because at most NTHREADS < WINDOW chunks run at once.
+    ;; cannot overtake TURN because at most NTHREADS < WINDOW chunks run at
+    ;; once.
     (sb-thread:with-mutex ((pjob-mutex job))
       (loop
         (cond ((pjob-aborted job)
@@ -383,7 +387,8 @@ Returns false when the job was aborted."
   (sb-thread:with-mutex ((pjob-mutex job))
     (unless have-turn
       (loop until (or (= (pjob-turn job) k) (pjob-aborted job))
-            do (sb-thread:condition-wait (pjob-turn-queue job) (pjob-mutex job))))
+            do (sb-thread:condition-wait (pjob-turn-queue job)
+                                         (pjob-mutex job))))
     (unless (pjob-aborted job)
       (when (> len 0)
         (setf (pjob-last-newlines job) (fmt-newlines fmt)
@@ -411,10 +416,12 @@ Returns false when the job was aborted."
                (not (%pass-turn job fmt k 0 nil))))
           (t
            ;; State at the start of the chunk, from the bytes before it.
-           (multiple-value-bind (b1 b2 b3) (%entry-newlines-before job in nback)
+           (multiple-value-bind (b1 b2 b3)
+               (%entry-newlines-before job in nback)
              (let* ((newlines (entry-state b1 b2 b3))
                     (chunk-base (if (fmt-number fmt)
-                                    (%claim-line-numbers job fmt in len k b1 b2)
+                                    (%claim-line-numbers job fmt in len k b1
+                                                         b2)
                                     0)))
                (declare (type fixnum newlines))
                (cond
@@ -428,7 +435,8 @@ Returns false when the job was aborted."
                         (fmt-out-len fmt) 0)
                   (multiple-value-bind (ok have-turn)
                       (%format-and-write job fmt in len lookahead k chunk-base)
-                    (not (and ok (%pass-turn job fmt k len have-turn)))))))))))))
+                    (not (and ok
+                              (%pass-turn job fmt k len have-turn)))))))))))))
 
 (defun %worker-out-cap (chunk)
   "Size a worker's output buffer to fit a full formatted chunk in the common
