@@ -28,8 +28,9 @@
            (write-char (if rest #\Space #\Newline) stream)
         finally (return (values names))))
 
-(defun users-driver (filename check-pids &key (stream *standard-output*)
-                                                  (error-stream *error-output*))
+(defun users-driver (filename check-pids
+                     &key (stream *standard-output*)
+                       (error-stream *error-output*))
   "Read FILENAME and list user names; return 0 on success or 1 if FILENAME
    cannot be read."
   (declare (type string filename))
