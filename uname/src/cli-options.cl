@@ -69,7 +69,8 @@
         (write-string *uname-options-help* stream)
         (format stream "      --help               display this help and exit
       --version            output version information and exit~%")))
-  (format stream "~%~?" *help-header* (list (if (eq mode :arch) "arch" "uname"))))
+  (format stream "~%~?" *help-header*
+          (list (if (eq mode :arch) "arch" "uname"))))
 
 (defun print-version (&optional (stream *standard-output*) (mode :uname))
   (print-version-info (if (eq mode :arch) "arch" "uname")
