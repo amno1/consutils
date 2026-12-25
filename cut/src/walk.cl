@@ -360,221 +360,257 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
       '(#+#.(cl:if (cl:find-symbol "UNPIN-THREAD" "SB-EXT") '(and) '(or))
         (sb-ext:unpin-thread)))))
 
+(defmacro %define-flush-pending (name tier)
+  "Define NAME, which writes the held back fields, for copy TIER."
+  `(defun ,name (walk sap out-sap out-fill out-delim)
+     "Write held-back selected fields and return the new OUT-FILL."
+     (declare (type walk walk)
+              (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill)
+              (type (simple-array (unsigned-byte 8) (*)) out-delim))
+     (when (plusp (walk-pending-index walk))
+       (when (walk-printed walk)
+         (setf out-fill (%put-octets-inline out-sap out-fill out-delim)))
+       (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap
+                                             (walk-pending-start walk)
+                                             (walk-pending-end walk))
+             (walk-printed walk) t
+             (walk-pending-index walk) 0))
+     out-fill))
+
+(defmacro %define-emit-field (name s-flush)
+  "Define NAME, which holds back a selected field, writing with S-FLUSH."
+  `(defun ,name (walk sap out-sap out-fill end ranges out-delim merge)
+     "Hold back the current field if RANGES selects it."
+     (declare (type walk walk)
+              (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill end)
+              (type (simple-array fixnum (*)) ranges)
+              (type (simple-array (unsigned-byte 8) (*)) out-delim))
+     (multiple-value-bind (selected where)
+         (%field-selected-p ranges (walk-index walk) (walk-range walk))
+       (declare (type fixnum where))
+       (setf (walk-range walk) where)
+       (when selected
+         (unless (and merge
+                      (plusp (walk-pending-index walk))
+                      (= (walk-pending-index walk) (1- (walk-index walk))))
+           (setf out-fill (,s-flush walk sap out-sap out-fill out-delim)
+                 (walk-pending-start walk) (walk-field-start walk)))
+         (setf (walk-pending-end walk) end
+               (walk-pending-index walk) (walk-index walk))
+         (when (and merge (= (aref ranges (1+ where)) +open-end+))
+           (setf (walk-open walk) t
+                 (walk-done walk) t))))
+     out-fill))
+
+(defmacro %define-end-field (name s-emit)
+  "Define NAME, the field delimiter handler that emits with S-EMIT."
+  `(defun ,name (walk sap out-sap out-fill position ranges out-delim merge)
+     "Handle the field delimiter at POSITION and return the new OUT-FILL."
+     (declare (type walk walk)
+              (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill position)
+              (type (simple-array fixnum (*)) ranges)
+              (type (simple-array (unsigned-byte 8) (*)) out-delim))
+     (setf (walk-delimited walk) t)
+     (setf out-fill (,s-emit walk sap out-sap out-fill position
+                             ranges out-delim merge))
+     (setf (walk-field-start walk) (1+ position))
+     (incf (walk-index walk))
+     out-fill))
+
+(defmacro %define-end-line (name tier s-emit s-flush)
+  "Define NAME, the line delimiter handler for copy TIER."
+  `(defun ,name (walk sap out-sap out-fill position ranges out-delim
+                 line-delim suppress merge)
+     "Handle the line delimiter at POSITION and return the new OUT-FILL."
+     (declare (type walk walk)
+              (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill position)
+              (type (simple-array fixnum (*)) ranges)
+              (type (simple-array (unsigned-byte 8) (*)) out-delim)
+              (type (unsigned-byte 8) line-delim))
+     (cond
+       ((walk-delimited walk)
+        (cond
+          ((walk-open walk)
+           (setf (walk-pending-end walk) position))
+          ((not (walk-done walk))
+           (setf out-fill (,s-emit walk sap out-sap out-fill position
+                                   ranges out-delim merge))))
+        (setf out-fill (,s-flush walk sap out-sap out-fill out-delim)
+              out-fill (%put-byte-inline out-sap out-fill line-delim)))
+       ((not suppress)
+        (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap
+                                              (walk-line-start walk) position)
+              out-fill (%put-byte-inline out-sap out-fill line-delim))))
+     (%reset-walk walk (1+ position))
+     out-fill))
+
+(defmacro %skip-within-word (walk (events dl-line base) (idx lo skip))
+  "Skip the field delimiters in DL-LINE that come before field LO, the SKIP-th
+field after field IDX."
+  `(let ((cnt (fpopcount ,dl-line)))
+     (declare (type (integer 1 64) cnt))
+     (setf (walk-delimited ,walk) t)
+     (cond
+       ((> ,skip cnt)
+        (setf (walk-index ,walk) (the fixnum (+ ,idx cnt))
+              (walk-field-start ,walk) (the fixnum (+ ,base 64))
+              ,events (logxor ,events ,dl-line)))
+       ((= ,skip cnt)
+        (setf (walk-index ,walk) ,lo
+              (walk-field-start ,walk)
+              (the fixnum (+ ,base (the (integer 1 64)
+                                        (integer-length ,dl-line))))
+              ,events (logxor ,events ,dl-line)))
+       (t
+        (loop repeat (the fixnum (1- ,skip))
+              do (setf ,events (logand ,events (1- ,events))))
+        (let ((bit (the (mod 64) (ftzcnt ,events))))
+          (declare (type (mod 64) bit))
+          (setf ,events (logand ,events (1- ,events))
+                (walk-index ,walk) ,lo
+                (walk-field-start ,walk)
+                (the fixnum (+ ,base 1 bit))))))))
+
+(defmacro %skip-unselected-fields (walk (events nl base) (ranges ranges-len)
+                                   next)
+  "If the next selected field is further on in the line, pass the delimiters
+before it all at once and go to the tag NEXT."
+  `(let ((idx (walk-index ,walk))
+         (r (walk-range ,walk)))
+     (declare (type fixnum idx r))
+     (loop while (and (< r ,ranges-len) (< (aref ,ranges (1+ r)) idx))
+           do (incf r 2))
+     (setf (walk-range ,walk) r)
+     (when (and (< r ,ranges-len) (< idx (aref ,ranges r)))
+       (let* ((lo (aref ,ranges r))
+              (skip (the fixnum (- lo idx)))
+              (nl-rem (logand ,events ,nl))
+              (dl-line (if (zerop nl-rem)
+                           ,events
+                           (logand ,events
+                                   (1- (logand nl-rem
+                                               (ldb (byte 64 0)
+                                                    (- nl-rem))))))))
+         (declare (type fixnum lo skip)
+                  (type (unsigned-byte 64) nl-rem dl-line))
+         (unless (zerop dl-line)
+           (%skip-within-word ,walk (,events dl-line ,base) (idx lo skip))
+           (go ,next))))))
+
+(defmacro %handle-next-delimiter (s-eline s-efield walk (sap out-sap out-fill)
+                                  (base events nl all)
+                                  (ranges max-field out-delim line-delim
+                                   suppress merge))
+  "Handle the first delimiter that is left in the mask EVENTS."
+  `(let ((bit (the (mod 64) (ftzcnt ,events))))
+     (declare (type (mod 64) bit))
+     (setf ,events (logand ,events (1- ,events)))
+     (cond
+       ((logbitp bit ,nl)
+        (setf ,out-fill (,s-eline ,walk ,sap ,out-sap ,out-fill
+                                  (the fixnum (+ ,base bit))
+                                  ,ranges ,out-delim ,line-delim
+                                  ,suppress ,merge))
+        (setf ,events
+              (logand ,all
+                      (ldb (byte 64 0) (ash #xfffffffffffffffe bit)))))
+       (t
+        (setf ,out-fill (,s-efield ,walk ,sap ,out-sap ,out-fill
+                                   (the fixnum (+ ,base bit))
+                                   ,ranges ,out-delim ,merge))
+        (when (or (walk-open ,walk)
+                  (> (walk-index ,walk) ,max-field))
+          (setf (walk-done ,walk) t
+                ,events (logand ,events ,nl)))))))
+
+(defmacro %define-walk-word (name s-eline s-efield)
+  "Define NAME, the word walker that calls S-ELINE and S-EFIELD."
+  `(defun ,name (walk sap out-sap out-fill base nl dl ranges max-field
+                 out-delim line-delim suppress merge)
+     "Handle the delimiters in the 64 bytes from BASE on."
+     (declare (type walk walk)
+              (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill base max-field)
+              (type (unsigned-byte 64) nl dl)
+              (type (simple-array fixnum (*)) ranges)
+              (type (simple-array (unsigned-byte 8) (*)) out-delim)
+              (type (unsigned-byte 8) line-delim))
+     (loop with ranges-len of-type fixnum = (length ranges)
+           with all of-type (unsigned-byte 64) = (logior nl dl)
+           with events of-type (unsigned-byte 64)
+             = (if (walk-done walk) nl all)
+           until (zerop events)
+           do (tagbody
+                 (unless (walk-done walk)
+                   (%skip-unselected-fields walk (events nl base)
+                                            (ranges ranges-len) next-iter))
+                 (%handle-next-delimiter
+                  ,s-eline ,s-efield walk (sap out-sap out-fill)
+                  (base events nl all)
+                  (ranges max-field out-delim line-delim suppress merge))
+               next-iter))
+     out-fill))
+
+(defmacro %define-put-bytes-line (name tier)
+  "Define NAME, which writes the selected bytes of one line, for copy TIER."
+  `(defun ,name (sap out-sap out-fill start end
+                 ranges ranges-len out-delim line-delim)
+     "Write the selected bytes of SAP[START..END) plus LINE-DELIM."
+     (declare (type sb-sys:system-area-pointer sap out-sap)
+              (type fixnum out-fill start end ranges-len)
+              (type (simple-array fixnum (*)) ranges)
+              (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
+              (type (unsigned-byte 8) line-delim))
+     (let ((len (the fixnum (- end start))))
+       (declare (type fixnum len))
+       (cond
+         ((= ranges-len 2)
+          (let ((lo (aref ranges 0)))
+            (declare (type fixnum lo))
+            (when (<= lo len)
+              (setf out-fill
+                    (%put-span-inline/tier
+                     ,tier out-sap out-fill sap
+                     (the fixnum (+ start lo -1))
+                     (the fixnum (+ start (min (aref ranges 1) len))))))))
+         (t
+          (loop with printed = nil
+                for i of-type fixnum from 0 below ranges-len by 2
+                for lo of-type fixnum = (aref ranges i)
+                while (<= lo len)
+                do (when (and printed out-delim)
+                     (setf out-fill
+                           (%put-octets-inline out-sap out-fill out-delim)))
+                   (setf out-fill
+                         (%put-span-inline/tier
+                          ,tier out-sap out-fill sap
+                          (the fixnum (+ start lo -1))
+                          (the fixnum (+ start
+                                         (min (aref ranges (1+ i)) len))))
+                         printed t)))))
+     (%put-byte-inline out-sap out-fill line-delim)))
+
 (defmacro %define-walk-word-helpers (tier)
   "Define inline field/line walk helpers specialized for copy TIER
 (:AVX512, :AVX2, :SWAR, or NIL)."
-  (let ((suffix (if tier (symbol-name tier) "SCALAR")))
-    (flet ((sym (prefix) (intern (format nil "~a/~a" prefix suffix) :cut.api)))
-      (let ((s-flush  (sym "%FLUSH-PENDING"))
-            (s-emit   (sym "%EMIT-FIELD"))
-            (s-efield (sym "%END-FIELD"))
-            (s-eline  (sym "%END-LINE"))
-            (s-word   (sym "%WALK-WORD"))
-            (s-bline  (sym "%PUT-BYTES-LINE")))
-        `(progn
-           (declaim (inline ,s-flush ,s-emit ,s-efield ,s-eline ,s-word ,s-bline))
-
-           (defun ,s-flush (walk sap out-sap out-fill out-delim)
-             "Write held-back selected fields and return the new OUT-FILL."
-             (declare (type walk walk)
-                      (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill)
-                      (type (simple-array (unsigned-byte 8) (*)) out-delim))
-             (when (plusp (walk-pending-index walk))
-               (when (walk-printed walk)
-                 (setf out-fill (%put-octets-inline out-sap out-fill out-delim)))
-               (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap
-                                                     (walk-pending-start walk)
-                                                     (walk-pending-end walk))
-                     (walk-printed walk) t
-                     (walk-pending-index walk) 0))
-             out-fill)
-
-           (defun ,s-emit (walk sap out-sap out-fill end ranges out-delim merge)
-             "Hold back the current field if RANGES selects it."
-             (declare (type walk walk)
-                      (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill end)
-                      (type (simple-array fixnum (*)) ranges)
-                      (type (simple-array (unsigned-byte 8) (*)) out-delim))
-             (multiple-value-bind (selected where)
-                 (%field-selected-p ranges (walk-index walk) (walk-range walk))
-               (declare (type fixnum where))
-               (setf (walk-range walk) where)
-               (when selected
-                 (unless (and merge
-                              (plusp (walk-pending-index walk))
-                              (= (walk-pending-index walk) (1- (walk-index walk))))
-                   (setf out-fill (,s-flush walk sap out-sap out-fill out-delim)
-                         (walk-pending-start walk) (walk-field-start walk)))
-                 (setf (walk-pending-end walk) end
-                       (walk-pending-index walk) (walk-index walk))
-                 (when (and merge (= (aref ranges (1+ where)) +open-end+))
-                   (setf (walk-open walk) t
-                         (walk-done walk) t))))
-             out-fill)
-
-           (defun ,s-efield (walk sap out-sap out-fill position ranges out-delim merge)
-             "Handle the field delimiter at POSITION and return the new OUT-FILL."
-             (declare (type walk walk)
-                      (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill position)
-                      (type (simple-array fixnum (*)) ranges)
-                      (type (simple-array (unsigned-byte 8) (*)) out-delim))
-             (setf (walk-delimited walk) t)
-             (setf out-fill (,s-emit walk sap out-sap out-fill position
-                                     ranges out-delim merge))
-             (setf (walk-field-start walk) (1+ position))
-             (incf (walk-index walk))
-             out-fill)
-
-           (defun ,s-eline (walk sap out-sap out-fill position ranges out-delim
-                            line-delim suppress merge)
-             "Handle the line delimiter at POSITION and return the new OUT-FILL."
-             (declare (type walk walk)
-                      (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill position)
-                      (type (simple-array fixnum (*)) ranges)
-                      (type (simple-array (unsigned-byte 8) (*)) out-delim)
-                      (type (unsigned-byte 8) line-delim))
-             (cond
-               ((walk-delimited walk)
-                (cond
-                  ((walk-open walk)
-                   (setf (walk-pending-end walk) position))
-                  ((not (walk-done walk))
-                   (setf out-fill (,s-emit walk sap out-sap out-fill position
-                                           ranges out-delim merge))))
-                (setf out-fill (,s-flush walk sap out-sap out-fill out-delim)
-                      out-fill (%put-byte-inline out-sap out-fill line-delim)))
-               ((not suppress)
-                (setf out-fill (%put-span-inline/tier ,tier out-sap out-fill sap
-                                                      (walk-line-start walk) position)
-                      out-fill (%put-byte-inline out-sap out-fill line-delim))))
-             (%reset-walk walk (1+ position))
-             out-fill)
-
-           (defun ,s-word (walk sap out-sap out-fill base nl dl ranges max-field
-                           out-delim line-delim suppress merge)
-             "Handle the delimiters in the 64 bytes from BASE on."
-             (declare (type walk walk)
-                      (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill base max-field)
-                      (type (unsigned-byte 64) nl dl)
-                      (type (simple-array fixnum (*)) ranges)
-                      (type (simple-array (unsigned-byte 8) (*)) out-delim)
-                      (type (unsigned-byte 8) line-delim))
-             (loop with ranges-len of-type fixnum = (length ranges)
-                   with all of-type (unsigned-byte 64) = (logior nl dl)
-                   with events of-type (unsigned-byte 64) = (if (walk-done walk) nl all)
-                   until (zerop events)
-                   do (tagbody
-                         (unless (walk-done walk)
-                           (let ((idx (walk-index walk))
-                                 (r (walk-range walk)))
-                             (declare (type fixnum idx r))
-                             (loop while (and (< r ranges-len)
-                                              (< (aref ranges (1+ r)) idx))
-                                   do (incf r 2))
-                             (setf (walk-range walk) r)
-                             (when (and (< r ranges-len) (< idx (aref ranges r)))
-                               (let* ((lo (aref ranges r))
-                                      (skip (the fixnum (- lo idx)))
-                                      (nl-rem (logand events nl))
-                                      (dl-line (if (zerop nl-rem)
-                                                   events
-                                                   (logand events
-                                                           (1- (logand nl-rem
-                                                                       (ldb (byte 64 0)
-                                                                            (- nl-rem))))))))
-                                 (declare (type fixnum lo skip)
-                                          (type (unsigned-byte 64) nl-rem dl-line))
-                                 (unless (zerop dl-line)
-                                   (let ((cnt (fpopcount dl-line)))
-                                     (declare (type (integer 1 64) cnt))
-                                     (setf (walk-delimited walk) t)
-                                     (cond
-                                       ((> skip cnt)
-                                        (setf (walk-index walk) (the fixnum (+ idx cnt))
-                                              (walk-field-start walk) (the fixnum (+ base 64))
-                                              events (logxor events dl-line)))
-                                       ((= skip cnt)
-                                        (setf (walk-index walk) lo
-                                              (walk-field-start walk)
-                                              (the fixnum (+ base (the (integer 1 64)
-                                                                       (integer-length dl-line))))
-                                              events (logxor events dl-line)))
-                                       (t
-                                        (loop repeat (the fixnum (1- skip))
-                                              do (setf events (logand events (1- events))))
-                                        (let ((bit (the (mod 64) (ftzcnt events))))
-                                          (declare (type (mod 64) bit))
-                                          (setf events (logand events (1- events))
-                                                (walk-index walk) lo
-                                                (walk-field-start walk)
-                                                (the fixnum (+ base 1 bit))))))
-                                     (go next-iter)))))))
-                         (let ((bit (the (mod 64) (ftzcnt events))))
-                           (declare (type (mod 64) bit))
-                           (setf events (logand events (1- events)))
-                           (cond
-                             ((logbitp bit nl)
-                              (setf out-fill (,s-eline walk sap out-sap out-fill
-                                                       (the fixnum (+ base bit))
-                                                       ranges out-delim line-delim
-                                                       suppress merge))
-                              (setf events
-                                    (logand all
-                                            (ldb (byte 64 0)
-                                                 (ash #xfffffffffffffffe bit)))))
-                             (t
-                              (setf out-fill (,s-efield walk sap out-sap out-fill
-                                                        (the fixnum (+ base bit))
-                                                        ranges out-delim merge))
-                              (when (or (walk-open walk)
-                                        (> (walk-index walk) max-field))
-                                (setf (walk-done walk) t
-                                      events (logand events nl))))))
-                       next-iter))
-             out-fill)
-
-           (defun ,s-bline (sap out-sap out-fill start end
-                            ranges ranges-len out-delim line-delim)
-             "Write the selected bytes of SAP[START..END) plus LINE-DELIM."
-             (declare (type sb-sys:system-area-pointer sap out-sap)
-                      (type fixnum out-fill start end ranges-len)
-                      (type (simple-array fixnum (*)) ranges)
-                      (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
-                      (type (unsigned-byte 8) line-delim))
-             (let ((len (the fixnum (- end start))))
-               (declare (type fixnum len))
-               (cond
-                 ((= ranges-len 2)
-                  (let ((lo (aref ranges 0)))
-                    (declare (type fixnum lo))
-                    (when (<= lo len)
-                      (setf out-fill
-                            (%put-span-inline/tier
-                             ,tier out-sap out-fill sap
-                             (the fixnum (+ start lo -1))
-                             (the fixnum (+ start
-                                            (min (aref ranges 1) len))))))))
-                 (t
-                  (loop with printed = nil
-                        for i of-type fixnum from 0 below ranges-len by 2
-                        for lo of-type fixnum = (aref ranges i)
-                        while (<= lo len)
-                        do (when (and printed out-delim)
-                             (setf out-fill (%put-octets-inline out-sap out-fill out-delim)))
-                           (setf out-fill
-                                 (%put-span-inline/tier
-                                  ,tier out-sap out-fill sap
-                                  (the fixnum (+ start lo -1))
-                                  (the fixnum (+ start
-                                                 (min (aref ranges (1+ i))
-                                                      len))))
-                                 printed t)))))
-             (%put-byte-inline out-sap out-fill line-delim)))))))
+  (let ((s-flush  (%tier-symbol "%FLUSH-PENDING" tier))
+        (s-emit   (%tier-symbol "%EMIT-FIELD" tier))
+        (s-efield (%tier-symbol "%END-FIELD" tier))
+        (s-eline  (%tier-symbol "%END-LINE" tier))
+        (s-word   (%tier-symbol "%WALK-WORD" tier))
+        (s-bline  (%tier-symbol "%PUT-BYTES-LINE" tier)))
+    `(progn
+       (declaim (inline ,s-flush ,s-emit ,s-efield ,s-eline ,s-word ,s-bline))
+       (%define-flush-pending ,s-flush ,tier)
+       (%define-emit-field ,s-emit ,s-flush)
+       (%define-end-field ,s-efield ,s-emit)
+       (%define-end-line ,s-eline ,tier ,s-emit ,s-flush)
+       (%define-walk-word ,s-word ,s-eline ,s-efield)
+       (%define-put-bytes-line ,s-bline ,tier))))
 
 (defmacro %put-newline-lines (s-bline (sap out-sap) (out out-fill out-size)
                               (nl base line-start)
