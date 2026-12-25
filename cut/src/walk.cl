@@ -70,7 +70,7 @@ none."
       (aref ranges (1- (length ranges)))))
 
 (defun %chars-block-need (out-delim ranges-len)
-  "Return the room that cutting 64 bytes in -c mode can take in the output."
+  "Return how much room we need in the output to cut 64 bytes in -c mode."
   (declare (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
            (type fixnum ranges-len))
   (the fixnum
@@ -247,8 +247,9 @@ fields."
            (walk-field-start walk) 0))))
 
 (defun %undelimited-held-need (walk base delims suppress ranges)
-  "Return the room that the line before BASE can take when it has no field
-delimiter yet. DELIMS has a bit set for each delimiter in the block at BASE."
+  "Return how much room to reserve for the part of the line before BASE, when
+the line has no field delimiter yet.  DELIMS has a bit set for each delimiter
+in the block at BASE."
   (declare (type walk walk)
            (type fixnum base)
            (type (unsigned-byte 64) delims)
@@ -260,8 +261,8 @@ delimiter yet. DELIMS has a bit set for each delimiter in the block at BASE."
       (the fixnum (- base (walk-line-start walk)))))
 
 (defun %ws-open-field-need (walk base out-delim-len)
-  "Return the room the field still open at BASE can take, with the output
-delimiter that goes before it."
+  "Return how much room to reserve for the field that is still open at BASE,
+and for the output delimiter in front of it."
   (declare (type walk walk)
            (type fixnum base out-delim-len))
   (the fixnum
@@ -269,8 +270,8 @@ delimiter that goes before it."
           (the fixnum (- base (walk-field-start walk))))))
 
 (defun %ws-trimmed-held-need (walk base out-delim-len suppress ranges)
-  "Return the room that the bytes before BASE, not yet written, can take in
-:TRIMMED mode."
+  "Return how much room to reserve in :TRIMMED mode for the bytes before BASE
+that we have not written yet."
   (declare (type walk walk)
            (type fixnum base out-delim-len)
            (type (simple-array fixnum (*)) ranges))
@@ -280,7 +281,8 @@ delimiter that goes before it."
      (if (and (walk-in-ws walk) (not (walk-done walk)))
          (%ws-open-field-need walk base out-delim-len)
          0))
-    ;; A line with no delimiter is written whole, or dropped.
+    ;; The line has no delimiter.  We hold nothing if it has no token yet, or
+    ;; if we are going to drop it.
     ((or (/= (walk-index walk) 1)
          (and suppress (not (%field-selected-p ranges 1 0))))
      0)
@@ -291,8 +293,8 @@ delimiter that goes before it."
 
 (defun %ws-untrimmed-held-need (walk base ws-word out-delim-len
                                 suppress ranges)
-  "Return the room that the bytes before BASE, not yet written, can take in
-:UNTRIMMED mode."
+  "Return how much room to reserve in :UNTRIMMED mode for the bytes before BASE
+that we have not written yet."
   (declare (type walk walk)
            (type fixnum base out-delim-len)
            (type (unsigned-byte 64) ws-word)
@@ -310,7 +312,8 @@ delimiter that goes before it."
            (type fixnum base out-delim-len)
            (type (unsigned-byte 64) ws-word)
            (type (simple-array fixnum (*)) ranges))
-  ;; Held bytes, the 64 bytes of the block, and up to 33 output delimiters.
+  ;; We need room for the held bytes, the 64 bytes of the block, and up to 33
+  ;; output delimiters.
   (the fixnum
        (+ (the fixnum
                (if trimmed-p
@@ -367,7 +370,8 @@ checked writes, so OUTBUF does not have to grow on long lines."
   nil)
 
 (defun %pending-need (walk base out-delim-len)
-  "Return the room that the selected fields held back can take."
+  "Return how much room to reserve for the selected fields that we are holding
+back."
   (declare (type walk walk)
            (type fixnum base out-delim-len))
   (if (plusp (walk-pending-index walk))
@@ -379,8 +383,8 @@ checked writes, so OUTBUF does not have to grow on long lines."
       0))
 
 (defun %current-field-need (walk base out-delim-len)
-  "Return the room that the field BASE is in can take, with the output
-delimiter that goes before it."
+  "Return how much room to reserve for the field that BASE is in, and for the
+output delimiter in front of it."
   (declare (type walk walk)
            (type fixnum base out-delim-len))
   (if (walk-done walk)
@@ -399,7 +403,8 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
            (type fixnum base out-delim-len)
            (type (unsigned-byte 64) dl-word)
            (type (simple-array fixnum (*)) ranges))
-  ;; Held bytes, the 64 bytes of the block, and what longer delimiters add.
+  ;; We need room for the held bytes, the 64 bytes of the block, and whatever
+  ;; longer output delimiters add.
   (the fixnum
        (+ (the fixnum
                (if (walk-delimited walk)
@@ -416,7 +421,7 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun %tier-symbol (prefix tier)
-    "Return the name, starting with PREFIX, of the walker made for TIER."
+    "Return the name of the walker for TIER.  The name starts with PREFIX."
     (intern (format nil "~a/~a" prefix
                     (if tier (symbol-name tier) "SCALAR"))
             :cut.api))
@@ -434,7 +439,7 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
         (sb-ext:unpin-thread)))))
 
 (defmacro %define-flush-pending (name tier)
-  "Define NAME, which writes the held back fields, for copy TIER."
+  "Define NAME, the TIER version of the function that writes the held fields."
   `(defun ,name (walk sap out-sap out-fill out-delim)
      "Write held-back selected fields and return the new OUT-FILL."
      (declare (type walk walk)
@@ -452,7 +457,7 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
      out-fill))
 
 (defmacro %define-emit-field (name s-flush)
-  "Define NAME, which holds back a selected field, writing with S-FLUSH."
+  "Define NAME, which holds back a selected field.  It uses S-FLUSH to write."
   `(defun ,name (walk sap out-sap out-fill end ranges out-delim merge)
      "Hold back the current field if RANGES selects it."
      (declare (type walk walk)
@@ -478,7 +483,8 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
      out-fill))
 
 (defmacro %define-end-field (name s-emit)
-  "Define NAME, the field delimiter handler that emits with S-EMIT."
+  "Define NAME, which handles a field delimiter.  It calls S-EMIT for the field
+that the delimiter ends."
   `(defun ,name (walk sap out-sap out-fill position ranges out-delim merge)
      "Handle the field delimiter at POSITION and return the new OUT-FILL."
      (declare (type walk walk)
@@ -494,7 +500,8 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
      out-fill))
 
 (defmacro %define-end-line (name tier s-emit s-flush)
-  "Define NAME, the line delimiter handler for copy TIER."
+  "Define NAME, the TIER version of the function that handles a line
+delimiter."
   `(defun ,name (walk sap out-sap out-fill position ranges out-delim
                  line-delim suppress merge)
      "Handle the line delimiter at POSITION and return the new OUT-FILL."
@@ -522,8 +529,8 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
      out-fill))
 
 (defmacro %skip-within-word (walk (events dl-line base) (idx lo skip))
-  "Skip the field delimiters in DL-LINE that come before field LO, the SKIP-th
-field after field IDX."
+  "Skip the field delimiters in DL-LINE that come before field LO.  LO is SKIP
+fields after field IDX."
   `(let ((cnt (fpopcount ,dl-line)))
      (declare (type (integer 1 64) cnt))
      (setf (walk-delimited ,walk) t)
@@ -601,7 +608,8 @@ before it all at once and go to the tag NEXT."
                 ,events (logand ,events ,nl)))))))
 
 (defmacro %define-walk-word (name s-eline s-efield)
-  "Define NAME, the word walker that calls S-ELINE and S-EFIELD."
+  "Define NAME, which walks the delimiters of a 64 byte block.  It calls
+S-ELINE for line delimiters and S-EFIELD for field delimiters."
   `(defun ,name (walk sap out-sap out-fill base nl dl ranges max-field
                  out-delim line-delim suppress merge)
      "Handle the delimiters in the 64 bytes from BASE on."
@@ -629,7 +637,8 @@ before it all at once and go to the tag NEXT."
      out-fill))
 
 (defmacro %define-put-bytes-line (name tier)
-  "Define NAME, which writes the selected bytes of one line, for copy TIER."
+  "Define NAME, the TIER version of the function that writes the selected bytes
+of one line."
   `(defun ,name (sap out-sap out-fill start end
                  ranges ranges-len out-delim line-delim)
      "Write the selected bytes of SAP[START..END) plus LINE-DELIM."
@@ -855,7 +864,7 @@ nothing more to select."
                       ,line-delim ,suppress ,merge)))))
 
 (defmacro %define-walk-words (name tier s-word)
-  "Define NAME, the field and line walker over whole blocks for TIER."
+  "Define NAME, the TIER walker that cuts fields and lines a block at a time."
   `(defun ,name (plan out walk sap first full-end)
      "Handle the delimiters of the 64-byte blocks in SAP[FIRST..FULL-END)."
      (declare (type cut-plan plan)
@@ -920,7 +929,8 @@ nothing more to select."
        (%define-walk-chars-words ,tier))))
 
 (defmacro %define-ws-emit (name tier)
-  "Define NAME, which writes a whitespace separated field, for copy TIER."
+  "Define NAME, the TIER version of the function that writes a whitespace
+separated field."
   `(defun ,name (walk sap out-sap out-fill start end idx ranges out-delim)
      "Emit SAP[START..END) if field IDX is selected by RANGES."
      (declare (type walk walk)
@@ -972,7 +982,8 @@ nothing more to select."
              ,events (logand ,events ,nl)))))
 
 (defmacro %define-walk-ws-untrimmed-word (name tier s-emit)
-  "Define NAME, the :UNTRIMMED whitespace word walker for copy TIER."
+  "Define NAME, the TIER version of the word walker for :UNTRIMMED whitespace
+mode."
   `(defun ,name (walk sap out-sap out-fill base nl ws valid-mask nbytes
                  ranges max-field out-delim line-delim suppress)
      "Process up to 64 bytes at BASE in :UNTRIMMED whitespace mode."
@@ -1039,8 +1050,9 @@ nothing more to select."
 
 (defmacro %ws-token-start (s-emit walk (sap out-sap out-fill) pos
                            (ranges out-delim max-field) (events nl))
-  "Handle a token that starts at POS in :TRIMMED mode.  The first field is held
-back until the second one starts, because only then is the line delimited."
+  "Handle a token that starts at POS in :TRIMMED mode.  We hold the first field
+back until the second one starts, because the line only counts as delimited
+from then on."
   `(let ((idx (incf (walk-index ,walk))))
      (declare (type fixnum idx))
      (setf (walk-in-ws ,walk) t)
@@ -1077,7 +1089,8 @@ back until the second one starts, because only then is the line delimited."
                    ,events (logand ,events ,nl)))))))
 
 (defmacro %define-walk-ws-trimmed-word (name tier s-emit)
-  "Define NAME, the :TRIMMED whitespace word walker for copy TIER."
+  "Define NAME, the TIER version of the word walker for :TRIMMED whitespace
+mode."
   `(defun ,name (walk sap out-sap out-fill base nl ws valid-mask nbytes
                  ranges max-field out-delim line-delim suppress)
      "Process up to 64 bytes at BASE in :TRIMMED whitespace mode."
@@ -1174,8 +1187,8 @@ more of the line is selected.  Return from the enclosing loop if there is none."
 
 (defmacro %ws-load-block (tier walk (sap base limit) (cn csp ctab utf8-p)
                           (nl ws has-nonascii saved-carry))
-  "Get the masks of the block at BASE, with the blanks that the block before it
-carried over."
+  "Get the masks of the block at BASE, including any blanks carried over from
+the block before it."
   `(progn
      (%with-loaded-word/tier ,tier (v0 v1 ,sap ,base)
        (multiple-value-setq (,nl ,ws ,has-nonascii)
@@ -1375,8 +1388,8 @@ from the enclosing loop unless a later range can start in the slice."
 (defmacro %chars-cut-slice (tier walk (sap out-sap out-fill)
                             (base sbit ebit cs ascii-p)
                             (ranges ranges-len out-delim))
-  "Write the selected characters of the bytes from BASE + SBIT to BASE + EBIT,
-which have no line delimiter."
+  "Write the selected characters from BASE + SBIT to BASE + EBIT.  There is no
+line delimiter in those bytes."
   `(let* ((slice-cs (if ,ascii-p 0 (%chars-slice-mask ,cs ,sbit ,ebit)))
           (cnt (if ,ascii-p
                    (the (integer 1 64) (- ,ebit ,sbit))
@@ -1462,8 +1475,8 @@ which have no line delimiter."
 
 (defmacro %chars-skip-open-block (tier walk (sap out-sap out-fill)
                                   base nl line-delim)
-  "Copy the block at BASE, or what comes before the first line delimiter in
-NL, when the rest of the line is written as it is."
+  "Copy the block at BASE when the rest of the line is written as it is.  If
+there is a line delimiter in NL, only copy up to it."
   `(cond
      ((zerop ,nl)
       (setf ,out-fill (%put-span-inline/tier
@@ -1482,8 +1495,8 @@ NL, when the rest of the line is written as it is."
         (setf ,base (the buffer-index (1+ nl-pos)))))))
 
 (defmacro %chars-skip-block (walk (out-sap out-fill) base nl line-delim)
-  "Skip the block at BASE, or what comes before the first line delimiter in
-NL, when no more of the line is selected."
+  "Skip the block at BASE when no more of the line is selected.  If there is a
+line delimiter in NL, only skip up to it."
   `(cond
      ((zerop ,nl)
       (setf (walk-delimited ,walk) t
@@ -1909,7 +1922,7 @@ offset where the remaining tail begins (leaving 2 bytes of lookahead in UTF-8)."
                    (outbuf-reserve out need))))
           finally (return pos))))
 
-;; A macro, because a function returning 64 bits gets a boxing note.
+;; This is a macro because a function returning 64 bits gets a boxing note.
 (defmacro %low-bits (n)
   "Return a 64-bit mask with the lowest N bits set.
 N is a variable holding a count from 1 to 64."
@@ -1970,8 +1983,8 @@ peeking up to END for 3-byte UTF-8 blanks."
 (declaim (inline %ws-open-last-field %ws-finish-trimmed %ws-finish-untrimmed))
 
 (defun %ws-open-last-field (plan out walk)
-  "Return true if the last field of the line is selected, after writing the
-output delimiter that goes before it."
+  "If the last field of the line is selected, write the output delimiter in
+front of it, if it needs one, and return true."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk))
@@ -1986,7 +1999,7 @@ output delimiter that goes before it."
       (setf (walk-printed walk) t))))
 
 (defun %ws-finish-trimmed (plan out walk sap end)
-  "Finish the line that the input ends with in :TRIMMED whitespace mode."
+  "Finish the last line of the input in :TRIMMED whitespace mode."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk)
@@ -2007,7 +2020,7 @@ output delimiter that goes before it."
      (outbuf-put-byte out (cut-plan-line-delim plan)))))
 
 (defun %ws-finish-untrimmed (plan out walk sap end)
-  "Finish the line that the input ends with in :UNTRIMMED whitespace mode."
+  "Finish the last line of the input in :UNTRIMMED whitespace mode."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk)

@@ -463,9 +463,10 @@ V0/V1."
                                                (ash (%swar-pack-msb ,m) ,off))))))
             ,acc))))))
 
-;;; UTF-8 validation of a 64-byte block.  Both validators return (VALUES
-;;; VALID-P NL CS NBYTES ASCII-P): the masks of the line delimiters and of the
-;;; bytes that start a character, and how many bytes the masks cover.
+;;; The code below checks that a 64-byte block is valid UTF-8.  Both
+;;; validators return (VALUES VALID-P NL CS NBYTES ASCII-P).  NL is the mask of
+;;; the line delimiters, CS is the mask of the bytes that start a character,
+;;; and NBYTES is how many bytes the masks cover.
 
 (defmacro %utf8-block-result (nl-raw valid-mask mc nbytes)
   "Return the values for a valid block of NBYTES bytes.
@@ -492,8 +493,9 @@ M-C2 and M-CONT are the masks of the lead and the continuation bytes."
          (values nil 0 0 0 nil))))
 
 (defmacro %utf8-check-second-byte (ok tier v0 v1 leads low high bound)
-  "Set OK to NIL if a byte after a LOW lead byte is below BOUND, or a byte after
-a HIGH lead byte is not, among the lead bytes in the mask LEADS."
+  "Set OK to NIL if the second byte of a character is out of range.  After a
+LOW lead byte it has to be at least BOUND, and after a HIGH lead byte it has
+to be below BOUND.  LEADS is the mask of the lead bytes to look at."
   `(let* ((m-low (logand ,leads (%loaded-mask/tier
                                  ,tier ,v0 ,v1
                                  (%broadcast-8/tier ,tier ,low))))
@@ -548,8 +550,8 @@ SP3, SP4          are masks that are zero when no 3 or 4 byte lead needs its
 
 (defmacro %swar-utf8-word (sap base off (m-cont m-c2 m-e0 m-f0) (bad sp3 sp4))
   "Classify the eight bytes at SAP + BASE + OFF and add them to the masks.
-BAD, SP3 and SP4 collect, per byte lane, the invalid bytes and the 3 and 4
-byte leads whose second byte needs a check."
+BAD collects the invalid bytes in each byte lane.  SP3 and SP4 collect the 3
+and 4 byte leads whose second byte still needs a check."
   `(let* ((k (sb-sys:sap-ref-64 ,sap (the fixnum (+ ,base ,off))))
           (hi (logand k #x8080808080808080))
           (lo (logand k #x7f7f7f7f7f7f7f7f))
@@ -581,8 +583,8 @@ byte leads whose second byte needs a check."
                                         (ash (%swar-pack-msb f0) ,off))))))))
 
 (defmacro %validate-utf8-block-swar (sap base cn)
-  "Validate the 64 bytes at SAP + BASE with 64-bit words.
-CN is the line delimiter broadcast to a word."
+  "Validate the 64 bytes at SAP + BASE with 64-bit words.  CN is a word with
+the line delimiter in every byte."
   `(multiple-value-bind (has-hi nl-raw)
        (%loaded-nonascii-and-mask/tier :swar ,sap ,base ,cn)
      (declare (type (unsigned-byte 64) nl-raw))
@@ -602,8 +604,8 @@ CN is the line delimiter broadcast to a word."
                                         (m-c2 m-e0 m-f0 m-cont) sp3 sp4)))))))
 
 (defmacro %validate-utf8-block-simd (tier v0 v1 cn)
-  "Validate the 64 bytes loaded in V0 (and V1) with the vectors of TIER.
-CN is the line delimiter broadcast to a vector."
+  "Validate the 64 bytes loaded in V0 (and V1) with the vectors of TIER.  CN is
+a vector with the line delimiter in every lane."
   `(let ((nl-raw (%loaded-mask/tier ,tier ,v0 ,v1 ,cn))
          (m-hi (%loaded-ge-mask/tier ,tier ,v0 ,v1 #x80)))
      (declare (type (unsigned-byte 64) nl-raw m-hi))
@@ -630,8 +632,9 @@ CN is the line delimiter broadcast to a vector."
                                             nil nil)))))))))
 
 (defmacro %validate-utf8-block/tier (tier v0 v1 cn)
-  "Validate 64 bytes in V0/V1 starting at a character boundary, trimming any
-incomplete trailing multi-byte lead, with the instructions of TIER."
+  "Validate the 64 bytes in V0/V1 with the instructions of TIER.  The bytes
+have to start at a character boundary.  An incomplete multi-byte character at
+the end is left out."
   (if (eq tier :swar)
       `(%validate-utf8-block-swar ,v0 ,v1 ,cn)
       `(%validate-utf8-block-simd ,tier ,v0 ,v1 ,cn)))

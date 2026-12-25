@@ -103,8 +103,8 @@
 (declaim (inline %cut-lines-from %cut-region-scanned))
 
 (defun %cut-lines-from (plan out sap start from len)
-  "Cut the lines of SAP[START..LEN) one at a time, ending with a line that has
-no delimiter.  FROM is where to look for the first delimiter."
+  "Cut the lines of SAP[START..LEN) one at a time.  The last one may have no
+delimiter.  FROM is where to look for the first delimiter."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
@@ -296,8 +296,8 @@ delimiter."
 (declaim (inline %start-long-line %grow-long-buffer %long-line-step))
 
 (defun %start-long-line (plan out walk line len dst)
-  "Cut the first LEN bytes of a long line, at LINE, and keep what is still
-needed at DST.  Return the number of bytes kept and where to go on scanning."
+  "Cut the first LEN bytes of the long line at LINE, and keep what we still
+need at DST.  Return how many bytes we kept and where to continue scanning."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type walk walk)
@@ -489,9 +489,9 @@ owns none.  IN-CHUNK is the number of bytes of the chunk in IN."
            (1+ nl)))))))
 
 (defun %cut-owned-lines (job out walk in off rel-start in-chunk have eof-p)
-  "Cut the lines of the chunk in IN that start at REL-START or later, the last
-one up to its end even past IN-CHUNK.  EOF-P is true when IN holds the end of
-the region.  Return true if JOB aborted."
+  "Cut the lines of the chunk in IN that start at REL-START or later.  The last
+line is cut to its end, even if that is past IN-CHUNK.  EOF-P is true when IN
+holds the end of the region.  Return true if JOB aborted."
   (declare (type pjob job)
            (type outbuf out)
            (type walk walk)
@@ -556,14 +556,16 @@ no heap spill). Returns T on abort."
               (pjob-aborted job)))))))
 
 (defstruct (pturn (:copier nil))
-  "The chunk a worker is cutting, and whether it holds the turn to write."
+  "This holds the number of the chunk that a worker is cutting, and whether the
+worker has the turn to write."
   (k 0 :type fixnum)
   (held nil :type boolean))
 
 (declaim (inline %pjob-acquire-turn))
 
 (defun %pjob-acquire-turn (job turn)
-  "Return true once TURN holds the turn to write, or NIL if JOB is aborted."
+  "Wait until it is TURN's turn to write.  Return true once it is, or NIL if
+JOB is aborted."
   (declare (type pjob job)
            (type pturn turn))
   (or (pturn-held turn)
@@ -571,8 +573,8 @@ no heap spill). Returns T on abort."
         (setf (pturn-held turn) t))))
 
 (defun %pjob-write (job turn src n)
-  "Write N bytes at SRC when it is TURN's turn.  Return a write errno, NIL on
-success, or 0 if JOB is aborted."
+  "Wait for the turn, then write N bytes at SRC.  Return NIL on success, the
+errno if the write fails, or 0 if JOB is aborted."
   (declare (type pjob job)
            (type pturn turn)
            (type sb-sys:system-area-pointer src)
@@ -613,7 +615,7 @@ stop."
   (not (%pjob-advance-turn job k (pturn-held turn))))
 
 (defun %pjob-worker (job buf-sap)
-  "Cut chunks of JOB until none is left, with BUF-SAP as this worker's input
+  "Cut chunks of JOB until there are none left.  BUF-SAP is this worker's input
 and output buffer."
   (declare (type pjob job)
            (type sb-sys:system-area-pointer buf-sap))
