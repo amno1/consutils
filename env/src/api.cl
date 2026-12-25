@@ -30,13 +30,13 @@
 
 (declaim (inline %name-start-p))
 (defun %name-start-p (c)
-  "True if C can begin a C identifier."
+  "Return true if C can begin a C identifier."
   (declare (type character c))
   (or (alphabetic-char-p c :ascii) (char= c #\_)))
 
 (defun %scan-varname (str start)
-  "If STR at START begins with ${VARNAME} (valid C identifier), return
-END-BRACE index."
+  "If STR has ${VARNAME} at START, where VARNAME is a valid C identifier,
+return the index of the closing brace."
   (declare (type fixnum start))
   (with-cstrings (str)
     (let ((len (length str)))
@@ -60,7 +60,8 @@ END-BRACE index."
 
 (declaim (inline %env-ensure-arg %env-emit-char %env-step-quote))
 (defun %env-ensure-arg (st)
-  "Flush any completed argument in ST and start a new buffer if at a separator."
+  "Finish any completed argument in ST, and start a new buffer if ST is at a
+separator."
   (declare (type env-split st))
   (when (env-split-sep st)
     (when (env-split-started-p st)
@@ -194,7 +195,7 @@ STOP-P)."
 ;;; Signal name / number resolution & manipulation
 
 (defun signal-number->name (sig)
-  "Return the name of the signal SIG, SIGn if it has none."
+  "Return the name of the signal SIG.  If it has no name, return SIGn."
   (declare (type fixnum sig))
   ;; The name is a string of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -204,8 +205,9 @@ STOP-P)."
         name)))
 
 (defun parse-signal-spec (spec)
-  "Return the number of the signal SPEC, a name or number, means, or NIL.
-Signal 0, EXIT, is none."
+  "Return the number of the signal that SPEC names.  SPEC is a name or a
+number.  Return NIL if there is no such signal.  Signal 0, EXIT, does not
+count."
   (declare (type string spec))
   ;; The signal number is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -269,9 +271,11 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
     (%set-signal-handler (car entry) (cdr entry) t)))
 
 (defmacro %with-sigmask ((svar) &body body)
-  "Bind SVAR to a pinned sigset populated with the current process signal mask."
+  "Bind SVAR to a pinned sigset that holds the current signal mask of the
+process."
   (let ((buf (gensym "SBUF-")))
-    `(let ((,buf (make-array +sizeof-sigset+ :element-type '(unsigned-byte 8))))
+    `(let ((,buf (make-array +sizeof-sigset+
+                             :element-type '(unsigned-byte 8))))
        (sb-sys:with-pinned-objects (,buf)
          (let ((,svar (sb-sys:vector-sap ,buf)))
            (%sigemptyset ,svar)
@@ -290,8 +294,8 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
                             ((and unblock-set (aref unblock-set i))
                              (%sigdelset s i) "UNBLOCK"))
           when (and label *dev-debug*)
-            do (vmsg "signal ~a (~d) mask set to ~a~%" (signal-number->name i) i
-                     label))
+            do (vmsg "signal ~a (~d) mask set to ~a~%"
+                     (signal-number->name i) i label))
     (unless (zerop (%sigprocmask +sig-setmask+ s (sb-sys:int-sap 0)))
       (diag-errno (errno) "failed to set signal process mask")
       (maybe-exit +exit-canceled+))))
@@ -416,10 +420,12 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
 
 (defconstant +unignorable-sigmask+
   (logior (ash 1 (1- 9)) (ash 1 (1- 19)))
-  "Bitmask of SIGKILL (9) and SIGSTOP (19), which cannot be ignored or blocked.")
+  "The mask bits of SIGKILL (9) and SIGSTOP (19), which cannot be ignored or
+blocked.")
 
 (defun %coerce-signal-number (s)
-  "Resolve signal designator S (integer or string/symbol) to 1..+SIGNUM-BOUND+."
+  "Return the number, from 1 to +SIGNUM-BOUND+, of the signal that S stands
+for.  S is an integer, a string or a symbol."
   ;; Mixed public input representation.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (and (integerp s) (<= 1 s +signum-bound+) s)
@@ -441,7 +447,8 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
         (t
          (let ((mask 0))
            (dolist (s (if (listp spec) spec (list spec)) mask)
-             (setf mask (logior mask (ash 1 (1- (%coerce-signal-number s))))))))))
+             (setf mask (logior mask
+                                (ash 1 (1- (%coerce-signal-number s))))))))))
 
 (defun %mark-signal-modes (modes spec mode)
   "Set MODE in MODES for every signal specified by mask, vector, or list SPEC."
@@ -458,7 +465,8 @@ Returns list of deferred (SIG . :DEFAULT) entries for SIGBUS/SIGSEGV."
            (setf (aref modes (%coerce-signal-number s)) mode)))))
 
 (defun env-signals->masks (default ignore block)
-  "Convert DEFAULT, IGNORE, and BLOCK signal specs into 3 disjoint uint64 masks:
+  "Convert DEFAULT, IGNORE, and BLOCK signal specs into three disjoint 64 bit
+masks:
 \(VALUES DEFAULT-MASK IGNORE-MASK BLOCK-MASK). When a signal appears in both
 DEFAULT and IGNORE, IGNORE wins (matching CLI order)."
   ;; Mixed public input representation.
@@ -471,31 +479,35 @@ DEFAULT and IGNORE, IGNORE wins (matching CLI order)."
     (%mark-signal-modes modes ignore :ignore)
     (loop for i from 1 to +signum-bound+
           for m = (aref modes i)
-          when (eq m :default) do (setf dfl-mask (logior dfl-mask (ash 1 (1- i))))
-          when (eq m :ignore)  do (setf ign-mask (logior ign-mask (ash 1 (1- i)))))
+          when (eq m :default)
+            do (setf dfl-mask (logior dfl-mask (ash 1 (1- i))))
+          when (eq m :ignore)
+            do (setf ign-mask (logior ign-mask (ash 1 (1- i)))))
     (values dfl-mask ign-mask blk-mask)))
+
+(defun %status-mask (line)
+  "Return the hexadecimal mask that follows the name in LINE, or NIL."
+  ;; The mask is 64 bits.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((start (position-if #'hex-digit-char-p line :start 7)))
+    (when start
+      (parse-integer line :start start :radix 16 :junk-allowed t))))
 
 (defun %read-proc-sigmasks ()
   "Return (VALUES SIGIGN SIGBLK) bitmasks from /proc/self/status."
   ;; Parsed integers are 64-bit unsigned.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (handler-case
-      (let ((ign 0)
-            (blk 0))
-        (with-open-file (s "/proc/self/status")
-          (loop for line = (read-line s nil)
-                while line
-                do (cond ((eql 0 (search "SigIgn:" line))
-                          (let ((p (position-if #'hex-digit-char-p line :start 7)))
-                            (when p
-                              (setf ign (parse-integer line :start p :radix 16
-                                                            :junk-allowed t)))))
-                         ((eql 0 (search "SigBlk:" line))
-                          (let ((p (position-if #'hex-digit-char-p line :start 7)))
-                            (when p
-                              (setf blk (parse-integer line :start p :radix 16
-                                                            :junk-allowed t))))))))
-        (values ign blk))
+      (with-open-file (s "/proc/self/status")
+        (loop with ign = 0
+              with blk = 0
+              for line = (read-line s nil)
+              while line
+              when (eql 0 (search "SigIgn:" line))
+                do (setf ign (or (%status-mask line) ign))
+              when (eql 0 (search "SigBlk:" line))
+                do (setf blk (or (%status-mask line) blk))
+              finally (return (values ign blk))))
     (file-error ()
       (values 0 0))))
 
@@ -515,6 +527,37 @@ DEFAULT and IGNORE, IGNORE wins (matching CLI order)."
                 (logbitp (1- i) child-blk)
                 (logbitp (1- i) child-ign)))
     (finish-output err)))
+
+(defun %exec-failure-code (serr prog)
+  "Report that PROG could not be executed, with errno SERR, and return the
+exit status for that."
+  (declare (type fixnum serr))
+  (let ((status (if (= serr sb-posix:enoent)
+                    +exit-enoent+
+                    +exit-cannot-invoke+)))
+    (diag-errno serr "~a" (quote-arg prog))
+    (when (and (= status +exit-enoent+)
+               (stringp prog)
+               (some (lambda (c) (whitespace-char-p c :ascii)) prog))
+      (diag "use -[v]S to pass options in shebang lines"))
+    status))
+
+(defun %spawn-failure-code (stage serr prog chdir)
+  "Report why PROG did not run, and return the exit status for that.  STAGE
+says where it failed, SERR is the errno, and CHDIR is the directory that was
+asked for."
+  (case stage
+    (:execve
+     (%exec-failure-code serr prog))
+    (:chdir
+     (diag-errno serr "cannot change directory to ~a" (quoteaf-arg chdir))
+     +exit-canceled+)
+    ((nil :already-reaped)
+     (diag-errno serr "cannot wait for ~a" (quote-arg prog))
+     +exit-canceled+)
+    (t
+     (diag-errno serr "cannot execute ~a" (quote-arg prog))
+     +exit-canceled+)))
 
 (defun spawn-env (command &key (environment nil env-supplied-p)
                                argv0 chdir
@@ -554,33 +597,10 @@ When WAIT is NIL, returns (VALUES PID NIL 0) or (VALUES NIL FAIL-CODE ERRNO)."
                :block-sigmask blk-mask
                :wait wait
                (when env-supplied-p (list :environment environment)))
-      (cond
-        ((null res)
-         (let ((code (cond
-                       ((eq stage-or-sig :execve)
-                        (let ((status (if (= serr sb-posix:enoent)
-                                          +exit-enoent+
-                                          +exit-cannot-invoke+)))
-                          (diag-errno serr "~a" (quote-arg prog))
-                          (when (and (= status +exit-enoent+)
-                                     (stringp prog)
-                                     (some (lambda (c) (whitespace-char-p c :ascii))
-                                           prog))
-                            (diag "use -[v]S to pass options in shebang lines"))
-                          status))
-                       ((eq stage-or-sig :chdir)
-                        (diag-errno serr "cannot change directory to ~a"
-                                    (quoteaf-arg chdir))
-                        +exit-canceled+)
-                       ((or (null stage-or-sig)
-                            (eq stage-or-sig :already-reaped))
-                        (diag-errno serr "cannot wait for ~a" (quote-arg prog))
-                        +exit-canceled+)
-                       (t
-                        (diag-errno serr "cannot execute ~a" (quote-arg prog))
-                        +exit-canceled+))))
-           (values nil code serr)))
-        (t
-         (values res nil 0))))))
+      (if res
+          (values res nil 0)
+          (values nil
+                  (%spawn-failure-code stage-or-sig serr prog chdir)
+                  serr)))))
 
 ;;; api.cl ends here

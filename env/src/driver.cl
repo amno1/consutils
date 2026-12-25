@@ -26,7 +26,8 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defun %listing-style (config out-fd program-p)
-  "Return how to quote the entries env prints, or NIL for as they are."
+  "Return how to quote the entries that env prints, or NIL to print them as
+they are."
   ;; The style is a keyword or NIL.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((style (env-config-quoting-style config)))

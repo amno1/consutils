@@ -138,7 +138,7 @@ Assaf Gordon"
             (setf (aref modes sig) (if default-p :default :ignore)))))))
 
 (defun %check-blockable (sig)
-  "Exit, as env does, if no signal set takes SIG."
+  "Exit the way env does if SIG cannot be added to a signal set."
   (declare (type fixnum sig))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -186,7 +186,7 @@ Assaf Gordon"
         style)))
 
 (defun %invalid-short-option (c)
-  "Exit because -C, a character, is no option."
+  "Exit because the character C is not an option."
   (declare (type character c))
   (cond
     ((whitespace-char-p c :ascii)
@@ -198,7 +198,8 @@ Assaf Gordon"
                  "invalid option -- '~a'" c))))
 
 (defun %apply-split-string (value splice)
-  "Put the arguments that -S VALUE splits into in front, through SPLICE."
+  "Split VALUE, the argument of -S, and use SPLICE to put the pieces in front
+of the other arguments."
   (declare (type function splice))
   (let ((split (split-env-string value)))
     (when (and *dev-debug* split)
@@ -209,7 +210,7 @@ Assaf Gordon"
     (funcall splice split)))
 
 (defun %apply-signal-option (config key value)
-  "Record in CONFIG the signal option KEY with VALUE."
+  "Record the signal option KEY and its VALUE in CONFIG."
   (case key
     (:default-signal (%parse-signal-action config value t)
                      (%parse-block-signal config value nil))
@@ -219,7 +220,7 @@ Assaf Gordon"
      (setf (env-config-list-signal-handling config) t))))
 
 (defun %apply-option (config key value splice)
-  "Record in CONFIG the option KEY with VALUE."
+  "Record the option KEY and its VALUE in CONFIG."
   (case key
     (#\a (setf (env-config-argv0 config) value))
     (#\i (setf (env-config-ignore-environment config) t))
