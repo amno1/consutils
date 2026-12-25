@@ -217,6 +217,91 @@ simple octet vector."
     (t (error "cut: invalid whitespace mode ~s (expected NIL, T, :UNTRIMMED, or :TRIMMED)"
               whitespace))))
 
+(defun %cut-mode (bytes chars fields)
+  "Return :BYTES, :CHARS or :FIELDS, for the one list that is given."
+  (let ((count (+ (if bytes 1 0) (if chars 1 0) (if fields 1 0))))
+    (cond
+      ((zerop count)
+       (error "cut: you must specify a list of bytes, characters, or fields"))
+      ((> count 1) (error "cut: only one list may be specified"))
+      (bytes :bytes)
+      (chars :chars)
+      (t :fields))))
+
+(defun %cut-or-nul (octets)
+  "Return OCTETS, or one NUL byte if they are empty."
+  (declare (type (simple-array (unsigned-byte 8) (*)) octets))
+  (if (zerop (length octets))
+      (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0)
+      octets))
+
+(defun %cut-delimiter (delimiter utf8-p)
+  "Return the bytes of the input DELIMITER, or NIL if none is given."
+  ;; Public Lisp API: the delimiter is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (when delimiter
+    (let ((octets (%cut-octets delimiter utf8-p)))
+      (unless (cut.api:single-char-bytes-p octets utf8-p)
+        (error "cut: the delimiter must be a single character"))
+      (%cut-or-nul octets))))
+
+(defun %cut-out-delimiter (output-delimiter utf8-p fields-p delim-bytes delim)
+  "Return the bytes to write between the selected parts, or NIL for none.
+Without OUTPUT-DELIMITER, fields are separated by the input delimiter, which is
+DELIM-BYTES if it is longer than one byte, and DELIM otherwise."
+  ;; Public Lisp API: the delimiter is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    (output-delimiter (%cut-or-nul (%cut-octets output-delimiter utf8-p)))
+    (fields-p (or delim-bytes
+                  (make-array 1 :element-type '(unsigned-byte 8)
+                                :initial-element delim)))))
+
+(defun %cut-check-options (delimiter-p whitespace-p fields-p only-delimited)
+  "Signal an error if the options about delimiters do not go together."
+  (when (and delimiter-p whitespace-p)
+    (error "cut: delimiter and whitespace are mutually exclusive"))
+  (when (and (or delimiter-p whitespace-p) (not fields-p))
+    (error
+     "cut: an input delimiter makes sense only when operating on fields"))
+  (when (and only-delimited (not fields-p))
+    (error "cut: only-delimited makes sense only when operating on fields")))
+
+(defun %cut-ranges (list-spec fields-p out-delim complement)
+  "Return the ranges that LIST-SPEC selects."
+  ;; Public Lisp API: the list is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((ranges (handler-case
+                    (cut.api:parse-range-list
+                     (conslib.common:cstr (princ-to-string list-spec))
+                     fields-p (null out-delim))
+                  (cut.api:list-error (e)
+                    (error "cut: ~a" (cut.api:list-error-text e))))))
+    (if complement (cut.api:complement-ranges ranges) ranges)))
+
+(defun %cut-merge-p (fields-p ws-mode delim-bytes delim out-delim)
+  "Return true if the output delimiter is the same as the input delimiter."
+  (declare (type (or null (simple-array (unsigned-byte 8) (*)))
+                 delim-bytes out-delim)
+           (type (unsigned-byte 8) delim))
+  (and fields-p
+       (null ws-mode)
+       (if delim-bytes
+           (equalp out-delim delim-bytes)
+           (and (= (length out-delim) 1)
+                (= (aref out-delim 0) delim)))))
+
+(defun %cut-scanner (fields-p ws-mode delim-bytes delim line-delim utf8-p)
+  "Return the SIMD tier to scan with, or NIL if it cannot be used."
+  (declare (type (or null (simple-array (unsigned-byte 8) (*))) delim-bytes)
+           (type (unsigned-byte 8) delim line-delim))
+  (and (null delim-bytes)
+       (or (not fields-p)
+           ws-mode
+           (and (/= delim line-delim)
+                (or (not utf8-p) (< delim 128))))
+       (cut.api:simd-tier)))
+
 (defun %cut-build-plan (bytes chars fields delimiter output-delimiter
                         only-delimited complement zero whitespace no-partial
                         &key (utf8 (conslib.common:utf8-locale-p)))
@@ -224,81 +309,35 @@ simple octet vector."
 combinations or range lists."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((count (+ (if bytes 1 0) (if chars 1 0) (if fields 1 0)))
-         (mode (cond
-                 ((zerop count)
-                  (error "cut: you must specify a list of bytes, characters, or fields"))
-                 ((> count 1)
-                  (error "cut: only one list may be specified"))
-                 (bytes :bytes)
-                 (chars :chars)
-                 (t :fields)))
-         (list-spec (or bytes chars fields))
+  (let* ((mode (%cut-mode bytes chars fields))
          (fields-p (eq mode :fields))
          (utf8-p (not (null utf8)))
-         (chars-p (and utf8-p (eq mode :chars)))
-         (no-partial-p (and utf8-p (eq mode :bytes) (not (null no-partial))))
          (ws-mode (%cut-whitespace-mode whitespace))
-         (delim-vec (when delimiter
-                      (let ((b (%cut-octets delimiter utf8-p)))
-                        (unless (cut.api:single-char-bytes-p b utf8-p)
-                          (error "cut: the delimiter must be a single character"))
-                        (if (zerop (length b))
-                            (make-array 1 :element-type '(unsigned-byte 8)
-                                          :initial-element 0)
-                            b))))
+         (delim-vec (%cut-delimiter delimiter utf8-p))
          (delim-bytes (and delim-vec (> (length delim-vec) 1) delim-vec))
          (delim (cond (delim-bytes 0)
                       (delim-vec (aref delim-vec 0))
                       (t 9)))
          (line-delim (if zero 0 10))
-         (out-delim (cond
-                      (output-delimiter
-                       (let ((b (%cut-octets output-delimiter utf8-p)))
-                         (if (zerop (length b))
-                             (make-array 1 :element-type '(unsigned-byte 8)
-                                           :initial-element 0)
-                             b)))
-                      (fields-p
-                       (or delim-bytes
-                           (make-array 1 :element-type '(unsigned-byte 8)
-                                         :initial-element delim))))))
-    (when (and delim-vec ws-mode)
-      (error "cut: delimiter and whitespace are mutually exclusive"))
-    (when (and (or delim-vec ws-mode) (not fields-p))
-      (error "cut: an input delimiter makes sense only when operating on fields"))
-    (when (and only-delimited (not fields-p))
-      (error "cut: only-delimited makes sense only when operating on fields"))
-    (let ((ranges (handler-case
-                      (cut.api:parse-range-list
-                       (conslib.common:cstr (princ-to-string list-spec)) fields-p
-                       (null out-delim))
-                    (cut.api:list-error (e)
-                      (error "cut: ~a" (cut.api:list-error-text e))))))
-      (cut.api:make-cut-plan
-       :ranges (if complement (cut.api:complement-ranges ranges) ranges)
-       :fields-p fields-p
-       :chars-p chars-p
-       :no-partial no-partial-p
-       :utf8 utf8-p
-       :delim delim
-       :delim-bytes delim-bytes
-       :out-delim out-delim
-       :suppress (not (null only-delimited))
-       :line-delim line-delim
-       :whitespace ws-mode
-       :merge (and fields-p
-                   (null ws-mode)
-                   (if delim-bytes
-                       (equalp out-delim delim-bytes)
-                       (and (= (length out-delim) 1)
-                            (= (aref out-delim 0) delim))))
-       :scanner (and (null delim-bytes)
-                     (or (not fields-p)
-                         ws-mode
-                         (and (/= delim line-delim)
-                              (or (not utf8-p) (< delim 128))))
-                     (cut.api:simd-tier))))))
+         (out-delim (%cut-out-delimiter output-delimiter utf8-p fields-p
+                                        delim-bytes delim)))
+    (%cut-check-options delim-vec ws-mode fields-p only-delimited)
+    (cut.api:make-cut-plan
+     :ranges (%cut-ranges (or bytes chars fields) fields-p out-delim
+                          complement)
+     :fields-p fields-p
+     :chars-p (and utf8-p (eq mode :chars))
+     :no-partial (and utf8-p (eq mode :bytes) (not (null no-partial)))
+     :utf8 utf8-p
+     :delim delim
+     :delim-bytes delim-bytes
+     :out-delim out-delim
+     :suppress (not (null only-delimited))
+     :line-delim line-delim
+     :whitespace ws-mode
+     :merge (%cut-merge-p fields-p ws-mode delim-bytes delim out-delim)
+     :scanner (%cut-scanner fields-p ws-mode delim-bytes delim line-delim
+                            utf8-p))))
 
 (defun cut (files &key bytes chars fields delimiter output-delimiter
                        only-delimited complement zero whitespace
