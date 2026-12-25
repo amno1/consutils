@@ -89,6 +89,37 @@
         ((and newline (= q k)) (values (1+ i) o t))
         (t (values i o (and newline (plusp q)))))))
 
+  (defmacro %b2-clean-pairs (in i n out o msb-first fe c48 c49 rev8)
+    "Decode two blocks of IN at a time to OUT while both hold only digits,
+stepping I and O."
+    `(loop while (<= (+ ,i 128) ,n)
+           do (let* ((v1 (avx512bw:u8.64-sap-ref ,in ,i))
+                     (v2 (avx512bw:u8.64-sap-ref ,in (+ ,i 64)))
+                     (b1 (%b2-invalid-mask v1 ,fe ,c48))
+                     (b2 (%b2-invalid-mask v2 ,fe ,c48)))
+                (unless (zerop (logior b1 b2))
+                  (return))
+                (setf (sb-sys:sap-ref-64 ,out ,o)
+                      (%b2-pack-64 v1 ,msb-first ,c49 ,rev8)
+                      (sb-sys:sap-ref-64 ,out (+ ,o 8))
+                      (%b2-pack-64 v2 ,msb-first ,c49 ,rev8))
+                (incf ,i 128)
+                (incf ,o 16))))
+
+  (defmacro %b2-take-squeezed (i out o k v msb-first c49 rev8 drop)
+    "Drop byte K, a newline, from the block V and write the 7 octets of its
+first 56 digits to OUT at O, stepping I and O."
+    `(let* ((shifted (avx512vbmi:u8.64-permute
+                      (avx512bw:u8.64-aref ,drop (* 64 ,k))
+                      ,v))
+            (packed (%b2-pack-64 shifted ,msb-first ,c49 ,rev8)))
+       (declare (type (unsigned-byte 64) packed))
+       (dotimes (j 7)
+         (setf (sb-sys:sap-ref-8 ,out (+ ,o j))
+               (ldb (byte 8 (* 8 j)) packed)))
+       (incf ,i 57)
+       (incf ,o 7)))
+
   (defun decode-base2-avx512-sap (in i n out o msb-first)
     (declare (type sb-sys:system-area-pointer in out)
              (type (and fixnum unsigned-byte) i n o)
@@ -116,40 +147,15 @@
                        (if (= clean 1)
                            (progn
                              (setf clean 0)
-                             (loop while (<= (+ i 128) n)
-                                   do (let* ((v1 (avx512bw:u8.64-sap-ref in i))
-                                             (v2 (avx512bw:u8.64-sap-ref
-                                                  in (+ i 64)))
-                                             (b1 (%b2-invalid-mask v1 fe c48))
-                                             (b2 (%b2-invalid-mask v2 fe c48)))
-                                        (unless (zerop (logior b1 b2))
-                                          (return))
-                                        (setf (sb-sys:sap-ref-64 out o)
-                                              (%b2-pack-64 v1 msb-first c49
-                                                           rev8)
-                                              (sb-sys:sap-ref-64 out (+ o 8))
-                                              (%b2-pack-64 v2 msb-first c49
-                                                           rev8))
-                                        (incf i 128)
-                                        (incf o 16))))
+                             (%b2-clean-pairs in i n out o msb-first fe c48 c49
+                                              rev8))
                            (setf clean 1)))
                      (let ((k (sb-kernel:count-trailing-zeros bad)))
                        (declare (type (integer 0 63) k))
                        (setf clean 0)
                        (if (%b2-lone-newline-p in i bad k)
-                           (let* ((shifted (avx512vbmi:u8.64-permute
-                                            (avx512bw:u8.64-aref drop (* 64 k))
-                                            v))
-                                  (packed (%b2-pack-64 shifted msb-first
-                                                       c49 rev8)))
-                             (declare (type (unsigned-byte 64) packed))
-                             ;; Byte k was dropped; first 56 bytes hold 7
-                             ;; octets.
-                             (dotimes (j 7)
-                               (setf (sb-sys:sap-ref-8 out (+ o j))
-                                     (ldb (byte 8 (* 8 j)) packed)))
-                             (incf i 57)
-                             (incf o 7))
+                           (%b2-take-squeezed i out o k v msb-first c49 rev8
+                                              drop)
                            (multiple-value-bind (ni no more)
                                (%decode-2-partial in i out o k v msb-first
                                                   c49 rev8)
