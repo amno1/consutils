@@ -1661,6 +1661,75 @@ past it.  CHARS-P says if characters are counted."
                         ,any-event ,starts-with-vis)
      (incf ,i 8)))
 
+(defmacro %word-swar-two-byte-step
+    (sap i c hi end2 ws2 c1-ctrl guar2 posixly-correct prev-in-word words
+      any-event starts-with-vis)
+  "Count the words of the word C from the masks of its 1 and 2 byte
+characters, and step I past it."
+  `(let* ((ws-ascii (if (= ,hi #x8080808080808080)
+                        0 (swar:gen-white-space-mask ,c)))
+          (vis-ascii (if (= ,hi #x8080808080808080)
+                         0 (swar:gen-ascii-vis-mask ,c)))
+          (ws-all (logior ws-ascii ,ws2))
+          (non-ascii-vis (logandc2 ,end2
+                                   (logior ,ws2 ,c1-ctrl)))
+          (needs-check (logandc2 non-ascii-vis ,guar2))
+          (vis (logior vis-ascii non-ascii-vis)))
+     (declare (type (unsigned-byte 64)
+                    ws-ascii vis-ascii ws-all
+                    non-ascii-vis needs-check vis))
+     (unless (zerop needs-check)
+       (tier2-filter-vis-swar! ,sap ,i needs-check vis
+                               ,end2 0 ,posixly-correct))
+     (step-3state-swar! ws-all vis ,prev-in-word ,words
+                        ,any-event ,starts-with-vis)
+     (incf ,i 8)))
+
+(defmacro %word-swar-two-byte
+    (sap i c hi lo m-ge-c2 word-state posixly-correct prev-in-word words
+      any-event starts-with-vis chars chars-p)
+  "Count the word C, which holds only 1 and 2 byte characters, and step I
+past it.  CHARS-P says if characters are counted."
+  `(let* ((m-cont (logxor ,hi
+                          (swar:gen-ge-hi-mask ,lo ,hi #xC0)))
+          (end2 (logand m-cont
+                        (sh1-80 ,m-ge-c2
+                                (ldb (byte 1 0)
+                                     ,word-state))))
+          (m-c2 (logandc2 ,m-ge-c2
+                          (swar:gen-ge-hi-mask ,lo ,hi #xC3)))
+          (sh-c2 (sh1-80 m-c2 (ldb (byte 1 10) ,word-state)))
+          (g2 (logior
+               (logandc2 ,m-ge-c2
+                         (swar:gen-ge-hi-mask ,lo ,hi #xCD))
+               (logandc2
+                (logand ,m-ge-c2
+                        (swar:gen-ge-hi-mask ,lo ,hi #xD0))
+                (ldb (byte 64 0) (ash ,c 5)))))
+          (guar2 (logand end2
+                         (sh1-80 g2
+                                 (ldb (byte 1 18)
+                                      ,word-state))))
+          (c1-ctrl 0)
+          (ws2 0))
+     (declare (type (unsigned-byte 64)
+                    m-cont end2 m-c2 sh-c2 g2 guar2 c1-ctrl
+                    ws2))
+     (%swar-c1-bytes ,c ,hi ,lo sh-c2 ,posixly-correct c1-ctrl
+       ws2)
+     (setf ,word-state
+           (logior (ash ,m-ge-c2 -63)
+                   (ash (ash m-c2 -63) 10)
+                   (ash (ash g2 -63) 18)))
+     ,@(when chars-p
+         `((incf ,chars
+                 (swar:fpopcount
+                  (logior (logxor ,hi #x8080808080808080)
+                          end2)))))
+     (%word-swar-two-byte-step ,sap ,i ,c ,hi end2 ws2 c1-ctrl
+       guar2 ,posixly-correct ,prev-in-word ,words ,any-event
+       ,starts-with-vis)))
+
 (defmacro def-utf8-word-swar-kernel (name &key lines chars)
   (let ((gen-fn (cond ((and lines chars) '%swar-utf8-gen-lwc)
                       (lines '%swar-utf8-gen-lw)
@@ -1727,60 +1796,9 @@ past it.  CHARS-P says if characters are counted."
                           (zerop (swar:gen-ge-hi-mask lo hi #xE0))
                           (zerop (logand word-state #xFBFBFE)))
                      ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (let* ((m-cont (logxor hi
-                                            (swar:gen-ge-hi-mask lo hi #xC0)))
-                            (end2 (logand m-cont
-                                          (sh1-80 m-ge-c2
-                                                  (ldb (byte 1 0)
-                                                       word-state))))
-                            (m-c2 (logandc2 m-ge-c2
-                                            (swar:gen-ge-hi-mask lo hi #xC3)))
-                            (sh-c2 (sh1-80 m-c2 (ldb (byte 1 10) word-state)))
-                            (g2 (logior
-                                 (logandc2 m-ge-c2
-                                           (swar:gen-ge-hi-mask lo hi #xCD))
-                                 (logandc2
-                                  (logand m-ge-c2
-                                          (swar:gen-ge-hi-mask lo hi #xD0))
-                                  (ldb (byte 64 0) (ash c 5)))))
-                            (guar2 (logand end2
-                                           (sh1-80 g2
-                                                   (ldb (byte 1 18)
-                                                        word-state))))
-                            (c1-ctrl 0)
-                            (ws2 0))
-                       (declare (type (unsigned-byte 64)
-                                      m-cont end2 m-c2 sh-c2 g2 guar2 c1-ctrl
-                                      ws2))
-                       (%swar-c1-bytes c hi lo sh-c2 posixly-correct c1-ctrl
-                         ws2)
-                       (setf word-state
-                             (logior (ash m-ge-c2 -63)
-                                     (ash (ash m-c2 -63) 10)
-                                     (ash (ash g2 -63) 18)))
-                       ,@(when chars
-                           `((incf chars
-                                   (swar:fpopcount
-                                    (logior (logxor hi #x8080808080808080)
-                                            end2)))))
-                       (let* ((ws-ascii (if (= hi #x8080808080808080)
-                                            0 (swar:gen-white-space-mask c)))
-                              (vis-ascii (if (= hi #x8080808080808080)
-                                             0 (swar:gen-ascii-vis-mask c)))
-                              (ws-all (logior ws-ascii ws2))
-                              (non-ascii-vis (logandc2 end2
-                                                       (logior ws2 c1-ctrl)))
-                              (needs-check (logandc2 non-ascii-vis guar2))
-                              (vis (logior vis-ascii non-ascii-vis)))
-                         (declare (type (unsigned-byte 64)
-                                        ws-ascii vis-ascii ws-all
-                                        non-ascii-vis needs-check vis))
-                         (unless (zerop needs-check)
-                           (tier2-filter-vis-swar! sap i needs-check vis
-                                                   end2 0 posixly-correct))
-                         (step-3state-swar! ws-all vis prev-in-word words
-                                            any-event starts-with-vis)
-                         (incf i 8))))
+                     (%word-swar-two-byte sap i c hi lo m-ge-c2 word-state
+                       posixly-correct prev-in-word words any-event
+                       starts-with-vis chars ,chars))
 
                     ;; General 1/2/3/4-byte runner (Kana, Emoji, WS3, mixed)
                     (t
