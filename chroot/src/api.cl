@@ -125,7 +125,8 @@
       (values uid gid err))))
 
 (defun %parse-dotted (spec)
-  "Return the ids of SPEC read as USER.GROUP, or NIL if it is not that."
+  "Read SPEC as USER.GROUP and return its ids, or NIL if it does not have that
+form."
   (declare (type cstring spec))
   ;; Ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -143,7 +144,7 @@
   (with-cstrings (spec)
     (let ((colon (position #\: spec)))
       (multiple-value-bind (uid gid err) (%parse-with-separator spec colon)
-        ;; A user name may have a dot in it, so that comes second.
+        ;; A user name may contain a dot, so we try this form second.
         (when (and err (not colon))
           (multiple-value-bind (dot-uid dot-gid found) (%parse-dotted spec)
             (when found
@@ -168,7 +169,8 @@
               (t (values nil err)))))))
 
 (defun %group-or-complain (token show-errors)
-  "Return the gid of TOKEN, or NIL, saying so if SHOW-ERRORS."
+  "Return the gid of TOKEN, or NIL.  If SHOW-ERRORS is true, print a message
+when there is none."
   (declare (type cstring token))
   ;; Group ids and errnos are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

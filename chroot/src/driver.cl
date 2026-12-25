@@ -38,7 +38,7 @@
   (outer-gids-p nil :type boolean))
 
 (defun %lookup-outside (ids userspec groups)
-  "Note in IDS what can be told about USERSPEC and GROUPS before chroot."
+  "Store in IDS what we can find out about USERSPEC and GROUPS before chroot."
   (declare (type (or null cstring) groups))
   ;; sb-posix takes and returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -56,7 +56,7 @@
         (setf (ids-username ids) (user-entry-name pw))))))
 
 (defun %lookup-groups-outside (ids groups)
-  "Note in IDS the supplementary groups, as far as they show before chroot."
+  "Store in IDS the supplementary groups that can be found before chroot."
   (declare (type (or null cstring) groups))
   ;; Group ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -89,7 +89,8 @@
                nil)))))
 
 (defun %parse-spec-inside (ids userspec groups)
-  "Take the ids of USERSPEC as seen in the new root; false if it is bad."
+  "Look up the ids of USERSPEC in the new root.  Return false if it is not
+valid."
   (declare (type (or null cstring) groups))
   ;; Ids are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -114,7 +115,7 @@
           t))))
 
 (defun %complete-from-passwd (ids groups)
-  "Fill in IDS from the passwd entry; false if no group can be had."
+  "Fill in IDS from the passwd entry.  Return false if no group can be found."
   (declare (type (or null cstring) groups))
   ;; sb-posix takes and returns boxed objects.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -185,7 +186,8 @@
          (not err))))))
 
 (defun %set-ids (ids)
-  "Change to the group and user of IDS; false, diagnosed, on failure."
+  "Change to the group and user of IDS.  On failure, print a message and return
+false."
   ;; sb-posix takes boxed ids.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (flet ((change (function id label)
@@ -200,7 +202,8 @@
          (change #'sb-posix:setuid (ids-uid ids) "user"))))
 
 (defun %run-in-root (config ids)
-  "Take on IDS and execute the command of CONFIG; return the exit status."
+  "Switch to the ids in IDS and execute the command of CONFIG.  Return the exit
+status."
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   ;; The command defaults to "$SHELL -i", or "/bin/sh -i".
