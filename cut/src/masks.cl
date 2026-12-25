@@ -138,7 +138,8 @@ for compile-time SIMD TIER. For :SWAR, bind V0=SAP and V1=BASE."
        `(let* ((,s ,sap)
                (,b ,base)
                (,v0 (sb-simd-avx2:u8.32-sap-ref ,s ,b))
-               (,v1 (sb-simd-avx2:u8.32-sap-ref ,s (the buffer-index (+ ,b 32)))))
+               (,v1 (sb-simd-avx2:u8.32-sap-ref ,s
+                                                (the buffer-index (+ ,b 32)))))
           (declare (ignorable ,v0 ,v1))
           ,@body))
      #-cut-avx2
@@ -160,7 +161,8 @@ for compile-time SIMD TIER. For :SWAR, bind V0=SAP and V1=BASE."
     (:avx2
      #+cut-avx2
      `(logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,c))
-              (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,c)) 32))
+              (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,c))
+                   32))
      #-cut-avx2
      (error "SB-SIMD-AVX2 is not available"))
     (:swar
@@ -172,12 +174,14 @@ for compile-time SIMD TIER. For :SWAR, bind V0=SAP and V1=BASE."
           ,@(loop for off from 0 below 64 by 8
                   for shift = off
                   collect
-                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0
+                                                 (the fixnum (+ ,v1 ,off))))
                           (,eqm (%swar-eq-splat ,k ,c)))
                      (declare (type (unsigned-byte 64) ,k ,eqm))
                      (setf ,acc (logior ,acc
                                         (the (unsigned-byte 64)
-                                             (ash (%swar-pack-msb ,eqm) ,shift))))))
+                                             (ash (%swar-pack-msb ,eqm)
+                                                  ,shift))))))
           ,acc)))))
 
 (defmacro %loaded-two-masks/tier (tier v0 v1 c1 c2)
@@ -195,7 +199,8 @@ On :SWAR, each 8-byte word is loaded once."
           (declare (type (unsigned-byte 64) ,a1 ,a2))
           ,@(loop for off from 0 below 64 by 8
                   collect
-                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0
+                                                 (the fixnum (+ ,v1 ,off))))
                           (,e1 (%swar-eq-splat ,k ,c1))
                           (,e2 (%swar-eq-splat ,k ,c2)))
                      (declare (type (unsigned-byte 64) ,k ,e1 ,e2))
@@ -204,7 +209,8 @@ On :SWAR, each 8-byte word is loaded once."
                                             (ash (%swar-pack-msb ,e1) ,off)))
                            ,a2 (logior ,a2
                                        (the (unsigned-byte 64)
-                                            (ash (%swar-pack-msb ,e2) ,off))))))
+                                            (ash (%swar-pack-msb ,e2)
+                                                 ,off))))))
           (values ,a1 ,a2))))
     (t
      `(values (%loaded-mask/tier ,tier ,v0 ,v1 ,c1)
@@ -229,7 +235,8 @@ multiply-free on :SWAR."
      (error "SB-SIMD-AVX2 is not available"))
     (:swar
      `(logtest (logior ,@(loop for off from 0 below 64 by 8
-                               collect `(sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off)))))
+                               collect `(sb-sys:sap-ref-64
+                                         ,v0 (the fixnum (+ ,v1 ,off)))))
                #x8080808080808080))))
 
 (defmacro %loaded-nonascii-and-mask/tier (tier v0 v1 c)
@@ -247,13 +254,15 @@ multiplies for the non-ASCII test."
           (declare (type (unsigned-byte 64) ,acc ,hi))
           ,@(loop for off from 0 below 64 by 8
                   collect
-                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                  `(let* ((,k (sb-sys:sap-ref-64 ,v0
+                                                 (the fixnum (+ ,v1 ,off))))
                           (,eqm (%swar-eq-splat ,k ,c)))
                      (declare (type (unsigned-byte 64) ,k ,eqm))
                      (setf ,hi (logior ,hi ,k)
                            ,acc (logior ,acc
                                         (the (unsigned-byte 64)
-                                             (ash (%swar-pack-msb ,eqm) ,off))))))
+                                             (ash (%swar-pack-msb ,eqm)
+                                                  ,off))))))
           (values (logtest ,hi #x8080808080808080) ,acc))))
     (t
      `(values (%loaded-has-nonascii-p/tier ,tier ,v0 ,v1)
@@ -289,7 +298,8 @@ multiplies for the non-ASCII test."
             (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,ctab))
             (ash (logior
                   (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,csp))
-                  (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,ctab)))
+                  (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1
+                                                                    ,ctab)))
                  32))
     (and ,utf8-p
          (not (zerop (logior (sb-simd-avx2:u8.32-movemask ,v0)
@@ -326,7 +336,8 @@ V1)."
        (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,cn))
        (logior
         (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,csp))
-        (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,ctab)))
+        (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0
+                                                                    ,ctab)))
        (and ,utf8-p
             (not (zerop (sb-simd-avx512bw:m8.64-value
                          (sb-simd-avx512bw:u8.64-mask>=
@@ -354,7 +365,8 @@ SAP[BASE..BASE+64) (with LIMIT >= BASE+66) into WS. Returns (VALUES WS CARRY)."
     (declare (type (integer 0 2) carry))
     (loop for off of-type fixnum from 0 below 64 by 8
           for m of-type (unsigned-byte 64)
-            = (%swar-e1-e3-mask (sb-sys:sap-ref-64 sap (the fixnum (+ base off))))
+            = (%swar-e1-e3-mask (sb-sys:sap-ref-64 sap
+                                                   (the fixnum (+ base off))))
           do (loop while (plusp m)
                    do (let* ((lane (ash (the (mod 64) (ftzcnt m)) -3))
                              (bit (the (mod 64) (+ off lane)))
@@ -368,12 +380,15 @@ SAP[BASE..BASE+64) (with LIMIT >= BASE+66) into WS. Returns (VALUES WS CARRY)."
                                                (sb-sys:sap-ref-8 sap (+ p 2)))
                           (cond
                             ((<= bit 61)
-                             (setf ws (logior ws (the (unsigned-byte 64) (ash 7 bit)))))
+                             (setf ws (logior ws (the (unsigned-byte
+                                                       64) (ash 7 bit)))))
                             ((= bit 62)
-                             (setf ws (logior ws (the (unsigned-byte 64) (ash 3 62)))
+                             (setf ws (logior
+                                       ws (the (unsigned-byte 64) (ash 3 62)))
                                    carry 1))
                             (t
-                             (setf ws (logior ws (the (unsigned-byte 64) (ash 1 63)))
+                             (setf ws (logior
+                                       ws (the (unsigned-byte 64) (ash 1 63)))
                                    carry 2)))))))
     (values ws carry)))
 
@@ -427,7 +442,8 @@ V0/V1."
       (:avx512
        #+cut-avx512bw
        `(sb-simd-avx512bw:m8.64-value
-         (sb-simd-avx512bw:u8.64-mask>= ,v0 (sb-simd-avx512bw:u8.64-broadcast ,thr)))
+         (sb-simd-avx512bw:u8.64-mask>=
+          ,v0 (sb-simd-avx512bw:u8.64-broadcast ,thr)))
        #-cut-avx512bw
        (error "SB-SIMD-AVX512BW is not available"))
       (:avx2
@@ -436,8 +452,10 @@ V0/V1."
            `(logior (sb-simd-avx2:u8.32-movemask ,v0)
                     (ash (sb-simd-avx2:u8.32-movemask ,v1) 32))
            `(let ((c (sb-simd-avx2:u8.32-broadcast ,thr)))
-              (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32>= ,v0 c))
-                      (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32>= ,v1 c)) 32))))
+              (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32>= ,v0
+                                                                         c))
+                      (ash (sb-simd-avx2:u8.32-movemask
+                            (sb-simd-avx2:u8.32>= ,v1 c)) 32))))
        #-cut-avx2
        (error "SB-SIMD-AVX2 is not available"))
       (:swar
@@ -449,18 +467,21 @@ V0/V1."
             (declare (type (unsigned-byte 64) ,acc))
             ,@(loop for off from 0 below 64 by 8
                     collect
-                    `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
+                    `(let* ((,k (sb-sys:sap-ref-64 ,v0
+                                                   (the fixnum (+ ,v1 ,off))))
                             (,m ,(if (= thr 128)
                                      `(logand ,k #x8080808080808080)
                                      `(logand ,k
                                               (ldb (byte 64 0)
-                                                   (+ (logand ,k #x7f7f7f7f7f7f7f7f)
+                                                   (+ (logand
+                                                       ,k #x7f7f7f7f7f7f7f7f)
                                                       ,add-const))
                                               #x8080808080808080))))
                        (declare (type (unsigned-byte 64) ,k ,m))
                        (setf ,acc (logior ,acc
                                           (the (unsigned-byte 64)
-                                               (ash (%swar-pack-msb ,m) ,off))))))
+                                               (ash (%swar-pack-msb ,m)
+                                                    ,off))))))
             ,acc))))))
 
 ;;; The code below checks that a 64-byte block is valid UTF-8.  Both

@@ -35,7 +35,8 @@
 
 (declaim (inline %memmove))
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("memmove" %memmove) sb-sys:system-area-pointer
+  (sb-alien:define-alien-routine ("memmove" %memmove)
+                                 sb-sys:system-area-pointer
     (to sb-sys:system-area-pointer)
     (from sb-sys:system-area-pointer)
     (n sb-alien:unsigned-long)))
@@ -232,13 +233,15 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
                  (tail-off (the fixnum (- ,n 32))))
              (setf (sb-simd-avx2:u8.32-sap-ref ,to ,to-offset) head
                    (sb-simd-avx2:u8.32-sap-ref ,to (+ ,to-offset tail-off))
-                   (sb-simd-avx2:u8.32-sap-ref ,from (+ ,from-offset tail-off)))))
+                   (sb-simd-avx2:u8.32-sap-ref ,from
+                                               (+ ,from-offset tail-off)))))
           (t
            (let ((head (sb-simd-sse2:u8.16-sap-ref ,from ,from-offset))
                  (tail-off (the fixnum (- ,n 16))))
              (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
                    (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
-                   (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
+                   (sb-simd-sse2:u8.16-sap-ref ,from
+                                               (+ ,from-offset tail-off)))))))
      #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
@@ -253,7 +256,8 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
                  (tail-off (the fixnum (- ,n 16))))
              (setf (sb-simd-sse2:u8.16-sap-ref ,to ,to-offset) head
                    (sb-simd-sse2:u8.16-sap-ref ,to (+ ,to-offset tail-off))
-                   (sb-simd-sse2:u8.16-sap-ref ,from (+ ,from-offset tail-off)))))))
+                   (sb-simd-sse2:u8.16-sap-ref ,from
+                                               (+ ,from-offset tail-off)))))))
      #-cut-avx2
      (error "SB-SIMD-AVX2 is not available"))
     (t
@@ -261,7 +265,8 @@ SAP-REF loads/stores of WIDTH bytes with an overlapping tail store."
             do (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset i))
                      (sb-sys:sap-ref-64 ,from (+ ,from-offset i)))
             finally (setf (sb-sys:sap-ref-64 ,to (+ ,to-offset (- ,n 8)))
-                          (sb-sys:sap-ref-64 ,from (+ ,from-offset (- ,n 8))))))))
+                          (sb-sys:sap-ref-64 ,from
+                                             (+ ,from-offset (- ,n 8))))))))
 
 (defmacro %copy-inline/tier (tier from from-offset to to-offset n)
   "Copy N bytes without calls using compile-time SIMD TIER."

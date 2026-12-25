@@ -32,7 +32,8 @@
 ;;;     Only a line extending past that tail falls back to streaming pread(2).
 ;;;
 ;;;   * Each worker cuts into the output half of its pooled scratch buffer
-;;;     (spilling directly through OUT's WRITE-FN under TURN if output overflows)
+;;;     (spilling directly through OUT's WRITE-FN under TURN if output
+;;;     overflows)
 ;;;     and writes to OUT-FD in chunk order under TURN.
 
 ;;; Code:
@@ -208,7 +209,8 @@ retaining [KEEP-FROM..LEN) in DST and shifting active offsets."
            (type sb-sys:system-area-pointer src dst)
            (type fixnum start tail-end len))
   (let* ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
-         (keep-from (min start tail-end (%walk-ws-keep-from plan walk tail-end)))
+         (keep-from (min start tail-end
+                         (%walk-ws-keep-from plan walk tail-end)))
          (kept (the fixnum (- len keep-from)))
          (from-sap (sb-sys:sap+ src keep-from)))
     (declare (type fixnum keep-from kept))
@@ -336,7 +338,8 @@ and otherwise NIL, the number of bytes kept, and where to go on scanning."
            (%scan-long-part plan out walk sap resume fill sap)
          (values nil kept next))))))
 
-(defun %stream-long-scanned-line (job plan out walk in long-start have file-pos)
+(defun %stream-long-scanned-line
+    (job plan out walk in long-start have file-pos)
   "Stream one trailing line (starting at IN[LONG-START..HAVE), continuing from
 FILE-POS) in scanned-fields, whitespace, or UTF-8 -c mode. Returns T if JOB
 aborted."
@@ -427,7 +430,8 @@ continuing from FILE-POS) for plain or bytes plans. Returns T if JOB aborted."
                         (when (zerop got)
                           (return))
                         (incf file-pos got)
-                        (let ((nl (find-byte buf fill (+ fill got) line-delim)))
+                        (let ((nl (find-byte buf fill (+ fill got)
+                                             line-delim)))
                           (declare (type fixnum nl))
                           (when (>= nl 0)
                             (%put-line plan out buf 0 nl)
@@ -438,7 +442,8 @@ continuing from FILE-POS) for plain or bytes plans. Returns T if JOB aborted."
            (pjob-aborted job))
       (%free buf))))
 
-(defun %cut-long-trailing-line (job plan out walk in off rel-start in-chunk have)
+(defun %cut-long-trailing-line
+    (job plan out walk in off rel-start in-chunk have)
   "Cut complete lines in IN[REL-START..IN-CHUNK), then stream the single
 trailing line that extends past IN[0..HAVE). Returns T if JOB aborted."
   (declare (type pjob job)
@@ -539,7 +544,8 @@ no heap spill). Returns T on abort."
     (declare (type fixnum file-start file-end chunk off nominal nback
                    tail-want want))
     (multiple-value-bind (got err)
-        (full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want (- off nback))
+        (full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want
+                    (- off nback))
       (declare (type fixnum got))
       (when err
         (pjob-fail job :read err)

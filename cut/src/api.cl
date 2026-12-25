@@ -102,10 +102,12 @@ READER and advance START to the remaining tail."
            (type reader reader))
   (let* ((sap (reader-sap reader))
          (start (reader-start reader))
-         (safe-end (max start (%chars-holdback-end sap start (reader-fill reader)))))
+         (safe-end (max start
+                        (%chars-holdback-end sap start (reader-fill reader)))))
     (declare (type buffer-index start safe-end))
     (setf (reader-start reader)
-          (walk-chars-chunk plan out (reader-walk reader) sap start safe-end))))
+          (walk-chars-chunk plan out (reader-walk reader) sap start
+                            safe-end))))
 
 (defun %cut-complete-lines (plan out reader)
   "Cut every complete line in READER and move START past them."
@@ -291,10 +293,12 @@ input, or minus the errno if the read failed."
                         (fill (reader-fill reader)))
                     (cond
                       (scanned-chars-p
-                       (walk-chars-tail plan out walk sap (reader-start reader) fill fill)
+                       (walk-chars-tail plan out walk sap (reader-start reader)
+                                        fill fill)
                        (walk-chars-finish-eof plan out walk sap fill))
                       (ws-p
-                       (walk-ws-tail plan out walk sap (reader-start reader) fill fill)
+                       (walk-ws-tail plan out walk sap (reader-start reader)
+                                     fill fill)
                        (walk-ws-finish-eof plan out walk sap fill))
                       (t
                        (walk-tail plan out walk sap (reader-start reader) fill)
@@ -329,7 +333,8 @@ requests > 1). Returns NIL on success or write failure, or a read errno."
              (remaining (and pos (- size pos))))
         (when (and remaining (> remaining 0)
                    (null (outbuf-write-fn out))
-                   (not (%same-regular-file-p in-st (fd-status (outbuf-fd out)))))
+                   (not (%same-regular-file-p in-st
+                                              (fd-status (outbuf-fd out)))))
           (let ((nthreads (%parallel-threads plan remaining threads)))
             (when (> nthreads 1)
               (when (outbuf-flush out)

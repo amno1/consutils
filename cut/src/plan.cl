@@ -293,7 +293,8 @@ SAP[POS..END). Returns the new byte offset (<= END)."
                   (loop repeat (1- count)
                         do (setf m (logand m (1- m))))
                   (return-from %advance-utf8-chars
-                    (the fixnum (+ pos 1 (ash (the (integer 0 63) (ftzcnt m)) -3)))))))))
+                    (the fixnum (+ pos 1 (ash (the (integer 0 63) (ftzcnt m))
+                                              -3)))))))))
   (loop while (and (plusp count) (< pos end))
         do (let ((b (sb-sys:sap-ref-8 sap pos)))
              (declare (type (unsigned-byte 8) b))
@@ -351,18 +352,21 @@ invalid single byte) covering relative byte REL in [FLOOR..LEN)."
       ((< b 128)
        (values rel (1+ rel)))
       ((/= (logand b #xc0) #x80)
-       (values rel (the fixnum (- (nth-value 1 (utf8-decode-sap sap abs-pos end))
-                                  base))))
+       (values rel
+               (the fixnum (- (nth-value 1 (utf8-decode-sap sap abs-pos end))
+                              base))))
       (t
        (let ((p (1- rel))
              (limit (max floor (- rel 3))))
          (declare (type fixnum p limit))
          (loop while (and (> p limit)
-                          (= (logand (sb-sys:sap-ref-8 sap (+ base p)) #xc0) #x80))
+                          (= (logand (sb-sys:sap-ref-8 sap (+ base p)) #xc0)
+                             #x80))
                do (decf p))
          (when (>= p floor)
            (let ((next-rel
-                   (the fixnum (- (nth-value 1 (utf8-decode-sap sap (+ base p) end))
+                   (the fixnum (- (nth-value 1 (utf8-decode-sap sap (+ base p)
+                                                                end))
                                   base))))
              (declare (type fixnum next-rel))
              (when (> next-rel rel)
@@ -527,7 +531,8 @@ UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
                     (when (and (<= (the fixnum (+ p 3)) end)
                                (%utf8-blank-3-p b0
                                                 (sb-sys:sap-ref-8 sap (1+ p))
-                                                (sb-sys:sap-ref-8 sap (+ p 2))))
+                                                (sb-sys:sap-ref-8 sap
+                                                                  (+ p 2))))
                       (return-from %find-blank-utf8 p))
                     (setf i (1+ p)))))))
     (loop while (< i end)
@@ -564,7 +569,8 @@ UTF-8 characters (-b -n), matching GNU cut 9.12 range and delimiter semantics."
                                (declare (type (unsigned-byte 64) non))
                                (cond
                                  ((zerop non) (incf i 8))
-                                 (t (setf i (the fixnum (+ i (%swar-first-lane non))))
+                                 (t (setf i (the fixnum (+ i (%swar-first-lane
+                                                              non))))
                                     (return)))))))
                  ((and (<= #xe1 b0 #xe3)
                        (<= (the fixnum (+ i 3)) end)

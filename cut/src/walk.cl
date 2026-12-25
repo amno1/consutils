@@ -52,8 +52,10 @@ none."
   (in-ws nil :type boolean)
   (ws-carry 0 :type (integer 0 2)))
 
-(declaim (inline %flush-open-prefix %block-need %ws-block-need %resolve-simd-tier
-                 %reset-walk %walk-keep-from %walk-ws-keep-from %ws-holdback-end
+(declaim (inline %flush-open-prefix %block-need %ws-block-need
+                 %resolve-simd-tier
+                 %reset-walk %walk-keep-from %walk-ws-keep-from
+                 %ws-holdback-end
                  %shift-ws-walk-offsets %select-nth-bit %chars-holdback-end))
 
 (declaim (inline %undelimited-held-need %pending-need %current-field-need
@@ -160,7 +162,8 @@ never split across a buffer refill."
     ((not (cut-plan-utf8 plan)) fill)
     ((and (> fill start) (<= #xe1 (sb-sys:sap-ref-8 sap (1- fill)) #xe3))
      (1- fill))
-    ((and (>= (- fill start) 2) (<= #xe1 (sb-sys:sap-ref-8 sap (- fill 2)) #xe3))
+    ((and (>= (- fill start) 2)
+          (<= #xe1 (sb-sys:sap-ref-8 sap (- fill 2)) #xe3))
      (- fill 2))
     (t fill)))
 
@@ -181,7 +184,8 @@ fields."
           (if (not (walk-in-ws walk))
               tail-end
               (multiple-value-bind (sel where)
-                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                  (%field-selected-p ranges (walk-index walk)
+                                     (walk-range walk))
                 (setf (walk-range walk) where)
                 (if sel (walk-field-start walk) tail-end))))
          ((= (walk-index walk) 1)
@@ -196,7 +200,8 @@ fields."
           (if (walk-in-ws walk)
               tail-end
               (multiple-value-bind (sel where)
-                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
+                  (%field-selected-p ranges (walk-index walk)
+                                     (walk-range walk))
                 (setf (walk-range walk) where)
                 (if sel (walk-field-start walk) tail-end))))
          ((and (cut-plan-suppress plan)
@@ -241,7 +246,8 @@ fields."
     ((and (walk-delimited walk) (not (walk-done walk))
           (if trimmed-p (walk-in-ws walk) (not (walk-in-ws walk))))
      (setf (walk-line-start walk) 0
-           (walk-field-start walk) (max 0 (- (walk-field-start walk) keep-from))))
+           (walk-field-start walk)
+           (max 0 (- (walk-field-start walk) keep-from))))
     (t
      (setf (walk-line-start walk) 0
            (walk-field-start walk) 0))))
@@ -1438,7 +1444,8 @@ line delimiter in those bytes."
                   (type (unsigned-byte 64) nl cs)
                   (type (integer 1 64) nbytes)
                   (type (simple-array fixnum (*)) ranges)
-                  (type (or null (simple-array (unsigned-byte 8) (*))) out-delim)
+                  (type (or null (simple-array (unsigned-byte 8) (*)))
+                        out-delim)
                   (type (unsigned-byte 8) line-delim))
          (loop with sbit of-type (integer 0 64) = 0
                with nl-rem of-type (unsigned-byte 64) = nl
@@ -1707,14 +1714,16 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
         with mrg = (cut-plan-merge plan)
         for pos of-type buffer-index = start then slice-end
         while (and (< pos end) (null (outbuf-error out)))
-        for slice-end of-type buffer-index = (min end (the buffer-index (+ pos 64)))
+        for slice-end of-type buffer-index
+        = (min end (the buffer-index (+ pos 64)))
         do (multiple-value-bind (nl dl)
                (%scalar-word-values sap pos slice-end ld dl-byte)
              (declare (type (unsigned-byte 64) nl dl))
              (unless (zerop (logior nl dl))
                (when (walk-open walk)
                  (%flush-open-prefix plan out walk sap pos))
-               (%ensure-room out (%block-need walk pos dl out-delim-len sup ranges))
+               (%ensure-room out (%block-need walk pos dl out-delim-len sup
+                                              ranges))
                (setf (outbuf-fill out)
                      (%tier-call tier (%walk-word/avx512 %walk-word/avx2
                                        %walk-word/swar %walk-word/scalar)
@@ -1866,13 +1875,16 @@ scanning from (MAX START PROBE) through the last full 64-byte block. Returns
                  (cond
                    #+cut-avx512bw
                    ((eq tier :avx512)
-                    (%walk-bytes-words/avx512 plan out sap line-start pos full-end))
+                    (%walk-bytes-words/avx512 plan out sap line-start pos
+                                              full-end))
                    #+cut-avx2
                    ((eq tier :avx2)
-                    (%walk-bytes-words/avx2 plan out sap line-start pos full-end))
+                    (%walk-bytes-words/avx2 plan out sap line-start pos
+                                            full-end))
                    #+cut-swar
                    ((eq tier :swar)
-                    (%walk-bytes-words/swar plan out sap line-start pos full-end))
+                    (%walk-bytes-words/swar plan out sap line-start pos
+                                            full-end))
                    (t (values line-start pos 0)))
                (declare (type buffer-index new-start stopped)
                         (type fixnum need))
@@ -1952,7 +1964,8 @@ peeking up to END for 3-byte UTF-8 blanks."
         with utf8-p = (cut-plan-utf8 plan)
         for pos of-type buffer-index = start then slice-end
         while (and (< pos to) (null (outbuf-error out)))
-        for slice-end of-type buffer-index = (min to (the buffer-index (+ pos 64)))
+        for slice-end of-type buffer-index
+        = (min to (the buffer-index (+ pos 64)))
         for nbytes of-type (integer 1 64) = (the fixnum (- slice-end pos))
         for valid-mask of-type (unsigned-byte 64) = (%low-bits nbytes)
         do (multiple-value-bind (nl ws new-carry)
@@ -2065,7 +2078,8 @@ offset where the remaining < 64-byte tail begins."
     (unless tier
       (return-from walk-chars-chunk start))
     (loop with pos of-type buffer-index = start
-          while (and (<= (the fixnum (+ pos 64)) end) (null (outbuf-error out)))
+          while (and (<= (the fixnum (+ pos 64)) end)
+                     (null (outbuf-error out)))
           do (multiple-value-bind (stopped need)
                  (cond
                    #+cut-avx512bw
@@ -2083,7 +2097,8 @@ offset where the remaining < 64-byte tail begins."
                (setf pos stopped)
                (when (and (plusp need)
                           (<= (the fixnum (+ pos 64)) end)
-                          (> need (the fixnum (- (outbuf-size out) (outbuf-fill out)))))
+                          (> need (the fixnum (- (outbuf-size out)
+                                                 (outbuf-fill out)))))
                  (outbuf-reserve out need)))
           finally (return pos))))
 

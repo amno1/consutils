@@ -141,7 +141,8 @@ locale, or NUL when empty)."
       (program-usage-failure "the delimiter must be a single character"))
     (setf (cut-config-delim config)
           (if (zerop (length bytes))
-              (make-array 1 :element-type '(unsigned-byte 8) :initial-element 0)
+              (make-array 1 :element-type '(unsigned-byte 8)
+                          :initial-element 0)
               bytes))))
 
 (defun %whitespace-mode (value)

@@ -162,7 +162,8 @@ adjacent ranges such as 1-2 and 3-4 are also merged into 1-4."
              (if (and merged
                       (if coalesce-touching
                           (or (= prev-hi +open-end+)
-                              (<= (the fixnum (car range)) (the fixnum (1+ prev-hi))))
+                              (<= (the fixnum (car range))
+                                  (the fixnum (1+ prev-hi))))
                           (<= (the fixnum (car range)) prev-hi)))
                  (setf (cdr (first merged))
                        (max prev-hi (the fixnum (cdr range))))
@@ -193,7 +194,8 @@ ranges are merged. An invalid TEXT signals a LIST-ERROR."
              (setf pos end))
         until (>= pos (length text))
         do (incf pos)
-        finally (return (%ranges-vector (%merge-ranges ranges coalesce-touching)))))
+        finally (return (%ranges-vector (%merge-ranges ranges
+                                                       coalesce-touching)))))
 
 (defun complement-ranges (ranges)
   "The positions that the vector RANGES leaves out, as a vector of ranges in the
