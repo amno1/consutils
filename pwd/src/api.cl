@@ -199,7 +199,8 @@ Returns (VALUES NAME PARENT-ID)."
              (progn
                (clear-errno)
                (when (minusp (%c-chdir ".."))
-                 (%syscall-fail (errno) "failed to chdir to ~a" (parent-label)))
+                 (%syscall-fail (errno) "failed to chdir to ~a"
+                                (parent-label)))
                (multiple-value-bind (parent-id err) (%stat-dev-ino "." t)
                  (unless parent-id
                    (%syscall-fail err "failed to stat ~a" (parent-label)))
@@ -210,13 +211,15 @@ Returns (VALUES NAME PARENT-ID)."
                      (%syscall-fail search-err "reading directory ~a"
                                     (parent-label)))
                    (unless name
-                     (error "couldn't find directory entry in ~a with matching ~
+                     (error
+                      "couldn't find directory entry in ~a with matching ~
                              i-node" (parent-label)))
                    (values name parent-id))))
           (%closedir dir))))))
 
 (defun %walk-to-root ()
-  "Return the raw byte-string path of the current directory, leaving cwd at \"/\"."
+  "Return the raw byte-string path of the current directory, leaving cwd at
+\"/\"."
   (multiple-value-bind (dot-id err) (%stat-dev-ino "." t)
     (unless dot-id
       (%syscall-fail err "failed to stat ~a" (quoteaf-arg ".")))
