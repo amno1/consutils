@@ -100,7 +100,8 @@
 ;;; Logical validation
 
 (defun %dot-component-p (path after-dot n)
-  "True if PATH starting one past #\. at AFTER-DOT ends the component (\".\" or \"..\")."
+  "AFTER-DOT is the position after a #\. in PATH.  Return true if that dot ends
+a \".\" or \"..\" component."
   (or (>= after-dot n)
       (char= (char path after-dot) #\/)
       (and (char= (char path after-dot) #\.)
