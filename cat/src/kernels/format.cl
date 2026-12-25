@@ -857,6 +857,28 @@
      (setf prev1 (ldb (byte 1 63) m))
      (incf i 64)))
 
+(defmacro %count-newlines (nl-mask-at in n i)
+  "Count the newlines of the N bytes at IN from I on, four blocks of 64 at a
+time, then single blocks, then bytes.  NL-MASK-AT names the mask function."
+  `(let ((acc 0))
+     (declare (type fixnum acc))
+     (loop while (<= (+ ,i 256) ,n)
+           do (incf acc
+                    (the fixnum
+                         (+ (fpopcount (,nl-mask-at ,i))
+                            (fpopcount (,nl-mask-at (+ ,i 64)))
+                            (fpopcount (,nl-mask-at (+ ,i 128)))
+                            (fpopcount (,nl-mask-at (+ ,i 192))))))
+              (incf ,i 256))
+     (loop while (<= (+ ,i 64) ,n)
+           do (incf acc (fpopcount (,nl-mask-at ,i)))
+              (incf ,i 64))
+     (loop while (< ,i ,n)
+           do (when (= (sb-sys:sap-ref-8 ,in ,i) 10)
+                (incf acc))
+              (incf ,i))
+     acc))
+
 (defmacro define-count-kernel
     (name nl-mask-at &key vector-constants plain-nl-form)
   `(defun ,name (in n prev1 prev2 squeeze nonblank)
@@ -880,27 +902,7 @@
            ((and (not nonblank) (not squeeze))
             (let ((nl-total
                     ,(or plain-nl-form
-                         `(let ((acc 0))
-                            (declare (type fixnum acc))
-                            (loop while (<= (+ i 256) n)
-                                  do (incf acc
-                                           (the fixnum
-                                                (+ (fpopcount (,nl-mask-at i))
-                                                   (fpopcount
-                                                    (,nl-mask-at (+ i 64)))
-                                                   (fpopcount
-                                                    (,nl-mask-at (+ i 128)))
-                                                   (fpopcount
-                                                    (,nl-mask-at (+ i 192))))))
-                                     (incf i 256))
-                            (loop while (<= (+ i 64) n)
-                                  do (incf acc (fpopcount (,nl-mask-at i)))
-                                     (incf i 64))
-                            (loop while (< i n)
-                                  do (when (= (sb-sys:sap-ref-8 in i) 10)
-                                       (incf acc))
-                                     (incf i))
-                            acc))))
+                         `(%count-newlines ,nl-mask-at in n i))))
               (declare (type fixnum nl-total))
               (the fixnum
                    (+ prev1 nl-total
