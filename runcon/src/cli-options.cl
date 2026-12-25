@@ -97,7 +97,8 @@ Exit status:
                       (%set-once (runcon-config-user config) val "users")))
                (:range
                 (setf (runcon-config-range config)
-                      (%set-once (runcon-config-range config) val "levelranges"))))))
+                      (%set-once (runcon-config-range config) val
+                                 "levelranges"))))))
       (let ((rest-args
               (with-cli-args (args :long *long-options*
                                    :short "+r:t:u:l:c"
@@ -109,7 +110,8 @@ Exit status:
                 ((#\t :type) (set-once :type value))
                 ((#\u :user) (set-once :user value))
                 ((#\l :range) (set-once :range value))
-                ((#\c :compute) (setf (runcon-config-compute-trans-p config) t))
+                ((#\c :compute)
+                 (setf (runcon-config-compute-trans-p config) t))
                 (:help (setf (runcon-config-action config) :help)
                        (return-from parse-cli-args config))
                 (:version (setf (runcon-config-action config) :version)

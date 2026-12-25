@@ -183,7 +183,8 @@ The arguments are as for APPLY-SELINUX-CONTEXT."
       (%fail-errno err "invalid context: ~a" (quote-arg string))))
   (multiple-value-bind (result err) (%call-with-string "setexeccon" string)
     (when (/= result 0)
-      (%fail-errno err "unable to set security context ~a" (quote-arg string)))))
+      (%fail-errno err "unable to set security context ~a"
+                   (quote-arg string)))))
 
 (defun %free-context-object (context)
   "Release the context object CONTEXT, if there is one."
@@ -231,9 +232,11 @@ EXPLICIT-CONTEXT is a whole context to use instead of the current one."
                                       explicit-context cmd-path)))
     (multiple-value-bind (result err) (%call-with-string "setexeccon" str)
       (when (/= result 0)
-        (%fail-errno err "unable to set security context ~a" (quote-arg str))))))
+        (%fail-errno err "unable to set security context ~a"
+                     (quote-arg str))))))
 
-(defun spawn-runcon (command &key role type user range compute context (wait t))
+(defun spawn-runcon
+    (command &key role type user range compute context (wait t))
   "Spawn COMMAND in a child process under the computed/explicit SELinux context
 via /proc/thread-self/attr/exec without mutating the host process context.
 
