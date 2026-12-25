@@ -1439,20 +1439,29 @@ and the end of what to use of it, and NIL when there are no more."
                         (strerror errno)))))))))
 
 (defun %tee-open (paths append fail)
-  "Return streams for those of PATHS that open, calling FAIL on the others."
+  "Return streams for those of PATHS that open, calling FAIL on the others.
+Closes any already-opened streams if FAIL performs a non-local exit."
   ;; Public Lisp API: the paths are of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop for path in paths
-        for out = (handler-case
-                      (open (if (stringp path)
-                                (sb-ext:parse-native-namestring path)
-                                path)
-                            :direction :output
-                            :element-type '(unsigned-byte 8)
-                            :if-exists (if append :append :supersede)
-                            :if-does-not-exist :create)
-                    (error (e) (funcall fail e) nil))
-        when out collect out))
+  (let ((opened nil)
+        (done nil))
+    (unwind-protect
+         (progn
+           (dolist (path paths)
+             (let ((out (handler-case
+                            (open (if (stringp path)
+                                      (sb-ext:parse-native-namestring path)
+                                      path)
+                                  :direction :output
+                                  :element-type '(unsigned-byte 8)
+                                  :if-exists (if append :append :supersede)
+                                  :if-does-not-exist :create)
+                          (error (e) (funcall fail e) nil))))
+               (when out (push out opened))))
+           (setf done t)
+           (nreverse opened))
+      (unless done
+        (mapc #'close opened)))))
 
 (defun %tee-copy (source fd files fail)
   "Write what SOURCE gives to the descriptor FD and to the streams FILES."

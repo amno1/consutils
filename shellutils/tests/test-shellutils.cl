@@ -503,6 +503,13 @@
            (check-equal "yes :stream nil returns nil"
                         (shellutils:yes :stream nil)
                         nil)
+           (let ((tf (concatenate 'string tmp-dir "tee_leak.txt")))
+             (check-signals "tee :output-error :exit unwinds cleanly"
+                            error
+                            (shellutils:tee (list tf "/nonexistent/dir/x")
+                                            :input "x" :stream nil
+                                            :output-error :exit))
+             (ignore-errors (sb-posix:unlink tf)))
            (check-equal "cut-string whitespace trimmed"
                         (shellutils:cut-string (format nil "  one  two  three  ~%")
                                                :whitespace :trimmed :fields "2")
