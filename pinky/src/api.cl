@@ -149,7 +149,7 @@ character capitalized."
             (loop while (plusp n)
                   do (write-string buffer stream :end n)
                      (setf n (read-sequence buffer in)))))
-      ;; As pinky, say nothing of a file that cannot be read.
+      ;; Like pinky, print nothing about a file that cannot be read.
       ((or file-error stream-error) () nil))))
 
 (defun print-long-entry (config name &optional (stream *standard-output*))
