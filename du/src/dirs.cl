@@ -31,7 +31,8 @@
 
 (defconstant +f-dupfd-cloexec+ 1030)
 
-;; Linux/glibc 64-bit struct dirent layout: d_ino(8) + d_off(8) + d_reclen(2) + d_type(1).
+;; The layout of struct dirent in 64-bit Linux glibc is d_ino(8) + d_off(8) +
+;; d_reclen(2) + d_type(1).
 (defconstant +dirent-name-offset+ 19)
 
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -149,7 +150,8 @@ be found."
             (push name names)))))))
 
 (defun %directory-entries (link)
-  "Return the names in the directory LINK and NIL, or partial names/NIL and errno."
+  "Return the names in the directory LINK and NIL, or partial names/NIL and
+errno."
   (declare (type dirlink link))
   ;; Descriptors, pointers and errnos are boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

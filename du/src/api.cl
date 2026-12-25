@@ -274,7 +274,8 @@ GROUP says to group digits."
   "Return the printing options of the block size SPEC; GROUP groups digits."
   (declare (type cstring spec))
   ;; A suffix given without a number means that it should be printed.
-  (let* ((digit (position-if (lambda (c) (decimal-digit-char-p c :ascii)) spec))
+  (let* ((digit (position-if (lambda (c) (decimal-digit-char-p c :ascii))
+                             spec))
          (len (length spec))
          (bare (and (not digit) (plusp len)))
          (b (and bare (char= (char spec (1- len)) #\B))))
@@ -579,7 +580,8 @@ may be abbreviated, or NIL and what is wrong with it."
       (setf (sb-alien:deref time 0) sec)
       (if (sb-sys:sap= (%localtime-r (sb-alien:alien-sap time) tm-sap)
                        (sb-sys:int-sap 0))
-          ;; Fallback to raw epoch seconds when localtime_r rejects out-of-range.
+          ;; If localtime_r rejects the time as out of range, we print the raw
+          ;; epoch seconds.
           (princ-to-string sec)
           (with-output-to-string (out)
             (write-time-format out format tm-sap sec nsec))))))

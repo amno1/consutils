@@ -640,7 +640,7 @@ the start of the first one.  Returns INDEX plus the number of names."
               for index of-type fixnum from 1
               do (%walk-argument state nil name index)))
     (when (du-config-total config)
-      ;; GNU du intentionally prints "total" unquoted regardless of quoting style.
+      ;; GNU du prints "total" unquoted on purpose, whatever the quoting style.
       (%emit-line state (walk-state-tot-dui state) "total" nil))
     (%flush state)
     (if (walk-state-ok state) 0 1)))
