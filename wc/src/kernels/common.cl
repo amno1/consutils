@@ -907,6 +907,89 @@ wc."
              (setf extra (logior extra (ash 1 23))))))
         (the (unsigned-byte 24) (logior next-utf8-state extra)))))
 
+;; These build parts of the form that UTF8-WORD-CLASSIFY-BITS expands into.
+;; The bindings refer to WS-FULL, the state carried in from the last word, and
+;; to the variables that the bindings before them have made.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun %shift-in (width expr bit)
+    "EXPR moved up one lane within WIDTH bits, with bit BIT of WS-FULL as
+lane 0."
+    (declare (optimize (speed 1)))
+    `(the (unsigned-byte ,width)
+          (logior (logand (ash ,expr 1) ,(1- (ash 1 width)))
+                  (ldb (byte 1 ,bit) ws-full))))
+
+  (defun %classify-leads (width m-80-9f m-c2 m-e1 m-e2 m-e3 m-f0 guar-lead
+                          t-a0)
+    "The bindings for the lead byte masks and the bytes that follow them."
+    (declare (optimize (speed 1)))
+    `((mc2 ,m-c2) (me1 ,m-e1) (me2 ,m-e2) (me3 ,m-e3)
+      (mf0 ,m-f0)
+      (gl ,guar-lead)
+      (sh-c2 ,(%shift-in width 'mc2 10))
+      (c1-ctrl (logand sh-c2 ,m-80-9f))
+      (ws2 (logand sh-c2 ,t-a0))
+      (sh-e1 ,(%shift-in width 'me1 11))
+      (sh-e2 ,(%shift-in width 'me2 12))
+      (sh-e3 ,(%shift-in width 'me3 13))))
+
+  (defun %classify-second-bytes (t-9a t-80 t-81 t-82 t-83)
+    "The bindings for the second bytes of the characters after E1, E2, E3."
+    (declare (optimize (speed 1)))
+    `((s-e1-9a (logand sh-e1 ,t-9a))
+      (s-e2-80 (logand sh-e2 ,t-80))
+      (s-e2-81 (logand sh-e2 ,t-81))
+      (s-e3-80 (logand sh-e3 ,t-80))
+      (s-e3-81 (logand sh-e3 ,t-81))
+      (s-e3-82 (logand sh-e3 ,t-82))
+      (s-e3-83 (logand sh-e3 ,t-83))
+      (s-want80 (logior s-e1-9a s-e3-80))))
+
+  (defun %classify-ws3 (width t-80 t-e280-b3 t-e281-b3)
+    "The mask of the ends of the 3 byte white space characters."
+    (declare (optimize (speed 1)))
+    `(logand end3
+             (logior
+              (logand ,(%shift-in width 's-want80 14) ,t-80)
+              (logand ,(%shift-in width 's-e2-80 15) ,t-e280-b3)
+              (logand ,(%shift-in width 's-e2-81 16) ,t-e281-b3))))
+
+  (defun %classify-guards (width m-lead2 m-lead3 m-e2-safe t-80 t-97-98)
+    "The bindings for the guard masks of the 2 and 3 byte characters."
+    (declare (optimize (speed 1)))
+    `((g2 (logand gl ,m-lead2))
+      (guar2 (logand ,(%shift-in width 'g2 18) end2))
+      (g3-1 (logand gl ,m-lead3))
+      (g3-2 (logior (logand ,(%shift-in width 'g3-1 19) ok3-2nd)
+                    s-e2-80 s-e3-80 s-e3-83
+                    (logand sh-e2 ,m-e2-safe)))
+      (guar3 (logior (logand ,(%shift-in width 'g3-2 20) end3)
+                     (logandc2 (logand ,(%shift-in width 's-e3-81 17) end3)
+                               ,t-80)
+                     (logandc2 (logand ,(%shift-in width 's-e3-82 21) end3)
+                               ,t-97-98)))))
+
+  (defun %classify-emoji (width t-9f m-emoji-b2)
+    "The bindings for the guard masks of the 4 byte characters."
+    (declare (optimize (speed 1)))
+    `((sh-f0 ,(%shift-in width 'mf0 6))
+      (s-f0-9f (logand sh-f0 ,t-9f))
+      (g4-3 (logand ,(%shift-in width 's-f0-9f 22) ,m-emoji-b2))
+      (guar4 (logand ,(%shift-in width 'g4-3 23) end4))
+      (guar-end (logior guar2 guar3 guar4))))
+
+  (defun %classify-next-state (width)
+    "The state to carry into the next word, made from the top lanes."
+    (declare (optimize (speed 1)))
+    `(the (unsigned-byte 24)
+          (logior utf8-next
+                  ,@(loop for name in '(mc2 me1 me2 me3 s-want80 s-e2-80
+                                        s-e2-81 s-e3-81 g2 g3-1 g3-2 s-e3-82
+                                        s-f0-9f g4-3)
+                          for bit from 10
+                          collect `(ash (ldb (byte 1 ,(1- width)) ,name)
+                                        ,bit))))))
+
 (defmacro utf8-word-classify-bits
     (width m-ascii m-cont m-lead2 m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4
      m-80-9f m-80-8f m-c2 m-e1 m-e2 m-e3
@@ -914,97 +997,29 @@ wc."
      t-82 t-83 t-97-98 m-e2-safe m-emoji-b2
      guar-lead word-state)
   (declare (optimize (speed 1)))
-  (let ((wmask (1- (ash 1 width)))
-        (top-bit (1- width))
-        (wtype `(unsigned-byte ,width)))
-    (labels ((sh1 (expr cexpr)
-               `(the ,wtype (logior (logand (ash ,expr 1) ,wmask) ,cexpr)))
-             (msb (expr)
-               `(ldb (byte 1 ,top-bit) ,expr)))
-      `(let ((ws-full (the (unsigned-byte 24) ,word-state)))
-         (multiple-value-bind (end1 end2 end3 end4 valid-end utf8-next
-                                    ok3-2nd ok4-2nd ok4-3rd)
-             (swar:utf8-validate-bits ,width ,m-ascii ,m-cont ,m-lead2 ,m-lead3
-                                      ,m-lead4 ,m-e0 ,m-ed ,m-f0 ,m-f4
-                                      ,m-80-9f ,m-80-8f (logand ws-full #x3FF))
-           (declare (ignore ok4-2nd ok4-3rd))
-           (let* ((mc2 ,m-c2) (me1 ,m-e1) (me2 ,m-e2) (me3 ,m-e3)
-                  (mf0 ,m-f0)
-                  (gl ,guar-lead)
-                  (sh-c2 ,(sh1 'mc2 '(ldb (byte 1 10) ws-full)))
-                  (c1-ctrl (logand sh-c2 ,m-80-9f))
-                  (ws2 (logand sh-c2 ,t-a0))
-                  (sh-e1 ,(sh1 'me1 '(ldb (byte 1 11) ws-full)))
-                  (sh-e2 ,(sh1 'me2 '(ldb (byte 1 12) ws-full)))
-                  (sh-e3 ,(sh1 'me3 '(ldb (byte 1 13) ws-full)))
-                  (s-e1-9a (logand sh-e1 ,t-9a))
-                  (s-e2-80 (logand sh-e2 ,t-80))
-                  (s-e2-81 (logand sh-e2 ,t-81))
-                  (s-e3-80 (logand sh-e3 ,t-80))
-                  (s-e3-81 (logand sh-e3 ,t-81))
-                  (s-e3-82 (logand sh-e3 ,t-82))
-                  (s-e3-83 (logand sh-e3 ,t-83))
-                  (s-want80 (logior s-e1-9a s-e3-80))
-                  (ws3 (logand end3
-                               (logior
-                                (logand ,(sh1 's-want80
-                                              '(ldb (byte 1 14) ws-full))
-                                        ,t-80)
-                                (logand ,(sh1 's-e2-80
-                                              '(ldb (byte 1 15) ws-full))
-                                        ,t-e280-b3)
-                                (logand ,(sh1 's-e2-81
-                                              '(ldb (byte 1 16) ws-full))
-                                        ,t-e281-b3))))
-                  (g2 (logand gl ,m-lead2))
-                  (guar2 (logand ,(sh1 'g2 '(ldb (byte 1 18) ws-full)) end2))
-                  (g3-1 (logand gl ,m-lead3))
-                  (g3-2 (logior (logand ,(sh1 'g3-1 '(ldb (byte 1 19) ws-full))
-                                        ok3-2nd)
-                                s-e2-80 s-e3-80 s-e3-83
-                                (logand sh-e2 ,m-e2-safe)))
-                  (guar3 (logior (logand ,(sh1 'g3-2 '(ldb (byte 1 20)
-                                                           ws-full)) end3)
-                                 (logandc2 (logand ,(sh1 's-e3-81
-                                                         '(ldb (byte 1 17)
-                                                               ws-full))
-                                                   end3)
-                                           ,t-80)
-                                 (logandc2 (logand ,(sh1 's-e3-82
-                                                         '(ldb (byte 1 21)
-                                                               ws-full))
-                                                   end3)
-                                           ,t-97-98)))
-                  (sh-f0 ,(sh1 'mf0 '(ldb (byte 1 6) ws-full)))
-                  (s-f0-9f (logand sh-f0 ,t-9f))
-                  (g4-3 (logand ,(sh1 's-f0-9f '(ldb (byte 1 22) ws-full))
-                                ,m-emoji-b2))
-                  (guar4 (logand ,(sh1 'g4-3 '(ldb (byte 1 23) ws-full)) end4))
-                  (guar-end (logior guar2 guar3 guar4))
-                  (next-word-state
-                    (the (unsigned-byte 24)
-                         (logior utf8-next
-                                 (ash ,(msb 'mc2) 10)
-                                 (ash ,(msb 'me1) 11)
-                                 (ash ,(msb 'me2) 12)
-                                 (ash ,(msb 'me3) 13)
-                                 (ash ,(msb 's-want80) 14)
-                                 (ash ,(msb 's-e2-80) 15)
-                                 (ash ,(msb 's-e2-81) 16)
-                                 (ash ,(msb 's-e3-81) 17)
-                                 (ash ,(msb 'g2) 18)
-                                 (ash ,(msb 'g3-1) 19)
-                                 (ash ,(msb 'g3-2) 20)
-                                 (ash ,(msb 's-e3-82) 21)
-                                 (ash ,(msb 's-f0-9f) 22)
-                                 (ash ,(msb 'g4-3) 23)))))
-             (declare (type ,wtype mc2 me1 me2 me3 mf0 gl sh-c2 c1-ctrl ws2
-                            sh-e1 sh-e2 sh-e3 s-e1-9a s-e2-80 s-e2-81
-                            s-e3-80 s-e3-81 s-e3-82 s-e3-83 s-want80 ws3
-                            g2 guar2 g3-1 g3-2 guar3 sh-f0 s-f0-9f g4-3
-                            guar4 guar-end))
-             (values end1 end2 end3 end4 valid-end ws2 ws3 c1-ctrl guar-end
-                     next-word-state)))))))
+  `(let ((ws-full (the (unsigned-byte 24) ,word-state)))
+     (multiple-value-bind (end1 end2 end3 end4 valid-end utf8-next
+                                ok3-2nd ok4-2nd ok4-3rd)
+         (swar:utf8-validate-bits ,width ,m-ascii ,m-cont ,m-lead2 ,m-lead3
+                                  ,m-lead4 ,m-e0 ,m-ed ,m-f0 ,m-f4
+                                  ,m-80-9f ,m-80-8f (logand ws-full #x3FF))
+       (declare (ignore ok4-2nd ok4-3rd))
+       (let* (,@(%classify-leads width m-80-9f m-c2 m-e1 m-e2 m-e3 m-f0
+                                 guar-lead t-a0)
+              ,@(%classify-second-bytes t-9a t-80 t-81 t-82 t-83)
+              (ws3 ,(%classify-ws3 width t-80 t-e280-b3 t-e281-b3))
+              ,@(%classify-guards width m-lead2 m-lead3 m-e2-safe t-80
+                                  t-97-98)
+              ,@(%classify-emoji width t-9f m-emoji-b2)
+              (next-word-state ,(%classify-next-state width)))
+         (declare (type (unsigned-byte ,width)
+                        mc2 me1 me2 me3 mf0 gl sh-c2 c1-ctrl ws2
+                        sh-e1 sh-e2 sh-e3 s-e1-9a s-e2-80 s-e2-81
+                        s-e3-80 s-e3-81 s-e3-82 s-e3-83 s-want80 ws3
+                        g2 guar2 g3-1 g3-2 guar3 sh-f0 s-f0-9f g4-3
+                        guar4 guar-end))
+         (values end1 end2 end3 end4 valid-end ws2 ws3 c1-ctrl guar-end
+                 next-word-state)))))
 
 (declaim (notinline tier2-filter-32)
          (ftype (function ((unsigned-byte 60) fixnum
