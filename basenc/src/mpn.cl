@@ -1145,6 +1145,27 @@ remainder in NP[NOFF..+DN), and returns top quotient limb QH (0 or 1)."
 
 (declaim (notinline mpn-addmul-1 mpn-submul-1))
 
+(declaim (inline %dcpi1-take-product))
+(defun %dcpi1-take-product (np at high dp doff n high-n carry qp qat qn
+                            scratch soff)
+  "Subtract the product in SCRATCH from the N limbs at AT of NP.  With a CARRY
+of the quotient also subtract HIGH-N limbs of DP at HIGH.  Then add DP back
+until the remainder is not negative, taking one from the QN quotient limbs at
+QAT of QP each time."
+  (declare (type limb-array np dp qp scratch)
+           (type limb-index at high doff n high-n qat qn soff)
+           (type bit carry))
+  (let ((borrow (mpn-sub-n np at np at scratch soff n)))
+    (declare (type (integer 0 3) borrow))
+    (when (plusp carry)
+      (let ((b2 (mpn-sub-n np high np high dp doff high-n)))
+        (declare (type bit b2))
+        (setf borrow (+ borrow b2))))
+    ;; At most once or twice.
+    (loop while (plusp borrow)
+          do (decf borrow (mpn-add-n np at np at dp doff n))
+             (mpn-sub-1 qp qat qp qat qn 1))))
+
 (defun mpn-dcpi1-div-qr-n (qp qoff np noff dp doff n dinv scratch soff)
   "Divide NP[NOFF..+2*N) by DP[DOFF..+N), requiring N >= 2, DP normalized,
 and NP[NOFF+N..+2*N) < DP[DOFF..+N).  Writes N-limb quotient to QP[QOFF..+N),
@@ -1171,18 +1192,9 @@ leaves remainder in NP[NOFF..+N), and returns carry bit (0)."
                             scratch next-soff)
           (mpn-mul-balanced scratch soff dp doff lo qp (+ qoff lo) hi
                             scratch next-soff))
-      ;; Add dp[0..lo)*B^hi if qh = 1 (np[noff+lo..noff+lo+n) holds the mid+top limbs)
-      (let ((b (mpn-sub-n np (+ noff lo) np (+ noff lo) scratch soff n)))
-        (declare (type (integer 0 3) b))
-        (when (plusp qh)
-          (let ((b2 (mpn-sub-n np (+ noff n) np (+ noff n) dp doff lo)))
-            (declare (type bit b2))
-            (setf b (+ b b2))))
-        ;; Adjust up while borrowed (at most 1-2 times):
-        (loop while (plusp b)
-              do (decf b (mpn-add-n np (+ noff lo) np (+ noff lo) dp doff n))
-                 (when (plusp (mpn-sub-1 qp (+ qoff lo) qp (+ qoff lo) hi 1))
-                   (decf qh)))))
+      ;; Take the product off the middle and top limbs.
+      (%dcpi1-take-product np (+ noff lo) (+ noff n) dp doff n lo qh
+                           qp (+ qoff lo) hi scratch soff))
     ;; 2. Compute low LO quotient limbs using top 2*LO of remaining NP[0..lo+n)
     ;;    (which is np[noff+hi..noff+hi+2*lo)) and top LO of DP (dp[doff+hi..)).
     (let ((q0h (if (>= lo +dc-div-qr-threshold+)
@@ -1204,16 +1216,8 @@ leaves remainder in NP[NOFF..+N), and returns carry bit (0)."
                             scratch next-soff)
           (mpn-mul-balanced scratch soff qp qoff lo dp doff hi
                             scratch next-soff))
-      (let ((b (mpn-sub-n np noff np noff scratch soff n)))
-        (declare (type (integer 0 3) b))
-        (when (plusp q0h)
-          (let ((b2 (mpn-sub-n np (+ noff lo) np (+ noff lo) dp doff hi)))
-            (declare (type bit b2))
-            (setf b (+ b b2))))
-        (loop while (plusp b)
-              do (decf b (mpn-add-n np noff np noff dp doff n))
-                 (when (plusp (mpn-sub-1 qp qoff qp qoff lo 1))
-                   (decf q0h))))))
+      (%dcpi1-take-product np noff (+ noff lo) dp doff n hi q0h
+                           qp qoff lo scratch soff)))
   0)
 
 (defun mpn-dcpi1-div-qr (qp qoff np noff nn dp doff dn dinv scratch soff)

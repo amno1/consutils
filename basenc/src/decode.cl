@@ -197,6 +197,28 @@ code.")
   ;; With vector code only a few, until it can take over again.
   (if simd (min n (+ i 64)) n))
 
+(defmacro %decode-quads ((vals simd) in i n out o)
+  "Decode groups of four Base64 characters from IN at I to OUT at O, up to the
+first group with another byte in it.  N bytes are in IN.  With SIMD true only a
+few groups are decoded."
+  `(loop with limit of-type (and fixnum unsigned-byte)
+           = (%group-limit ,simd ,i ,n)
+         while (<= (+ ,i 4) limit)
+         do (let ((v0 (aref ,vals (u8 ,in ,i)))
+                  (v1 (aref ,vals (u8 ,in (+ ,i 1))))
+                  (v2 (aref ,vals (u8 ,in (+ ,i 2))))
+                  (v3 (aref ,vals (u8 ,in (+ ,i 3)))))
+              (if (>= (logior v0 v1 v2 v3) 0)
+                  (setf (u8 ,out ,o)
+                        (logand #xff (logior (ash v0 2) (ash v1 -4)))
+                        (u8 ,out (+ ,o 1))
+                        (logand #xff (logior (ash v1 4) (ash v2 -2)))
+                        (u8 ,out (+ ,o 2))
+                        (logand #xff (logior (ash v2 6) v3))
+                        ,i (+ ,i 4)
+                        ,o (+ ,o 3))
+                  (return)))))
+
 (defun decode-slice-64 (dec in n out)
   (declare (type decoder dec)
            (type sb-sys:system-area-pointer in out)
@@ -221,23 +243,7 @@ code.")
                                       (eq (decoder-kind dec) :base64url))))
         ;; Whole groups of alphabet characters: the common case.  A few at a
         ;; time when the vector code is there to take over again.
-        (loop with limit of-type (and fixnum unsigned-byte)
-          = (%group-limit simd i n)
-              while (<= (+ i 4) limit)
-              do (let ((v0 (aref vals (u8 in i)))
-                       (v1 (aref vals (u8 in (+ i 1))))
-                       (v2 (aref vals (u8 in (+ i 2))))
-                       (v3 (aref vals (u8 in (+ i 3)))))
-                   (if (>= (logior v0 v1 v2 v3) 0)
-                       (setf (u8 out o)
-                             (logand #xff (logior (ash v0 2) (ash v1 -4)))
-                             (u8 out (+ o 1))
-                             (logand #xff (logior (ash v1 4) (ash v2 -2)))
-                             (u8 out (+ o 2))
-                             (logand #xff (logior (ash v2 6) v3))
-                             i (+ i 4)
-                             o (+ o 3))
-                       (return)))))
+        (%decode-quads (vals simd) in i n out o))
       (when (>= i n) (return))
       (let ((c (u8 in i)))
         (incf i)
@@ -271,6 +277,34 @@ code.")
 
 
 ;;; base32: decode_8 of gnulib
+
+(defmacro %group-32-from-fifth ()
+  "Decode the fifth to eighth characters of a group, in DECODE-GROUP-32.  It
+uses the local macros C, V, FAIL, PUT and PADP which are defined there."
+  `(progn
+     (when (< (v 4) 0)
+       (fail))
+     (put (logior (ash (v 3) 4)
+                  (ash (v 4) -1)))
+     (cond
+       ((padp 5)
+        (when (or (not (padp 6))
+                  (not (padp 7))
+                  (logtest (v 4) #x01))
+          (fail)))
+       (t
+        (when (or (< (v 5) 0)
+                  (< (v 6) 0))
+          (fail))
+        (put (logior (ash (v 4) 7)
+                     (ash (v 5) 2)
+                     (ash (v 6) -3)))
+        (cond
+          ((not (padp 7))
+           (when (< (v 7) 0)
+             (fail))
+           (put (logior (ash (v 6) 5) (v 7))))
+          ((logtest (v 6) #x07) (fail)))))))
 
 (declaim (inline decode-group-32))
 (defun decode-group-32 (vals buf inlen out o)
@@ -314,31 +348,38 @@ code.")
                     (not (padp 7))
                     (logtest (v 3) #x0f))
             (fail)))
-         (t
-          (when (< (v 4) 0)
-            (fail))
-          (put (logior (ash (v 3) 4)
-                       (ash (v 4) -1)))
-          (cond
-            ((padp 5)
-             (when (or (not (padp 6))
-                       (not (padp 7))
-                       (logtest (v 4) #x01))
-               (fail)))
-            (t
-             (when (or (< (v 5) 0)
-                       (< (v 6) 0))
-               (fail))
-             (put (logior (ash (v 4) 7)
-                          (ash (v 5) 2)
-                          (ash (v 6) -3)))
-             (cond
-               ((not (padp 7))
-                (when (< (v 7) 0)
-                  (fail))
-                (put (logior (ash (v 6) 5) (v 7))))
-               ((logtest (v 6) #x07) (fail)))))))))
+         (t (%group-32-from-fifth)))))
     (values o t)))
+
+(defmacro %decode-octets ((vals simd) in i n out o)
+  "Decode groups of eight Base32 characters from IN at I to OUT at O, up to the
+first group with another byte in it.  N bytes are in IN.  With SIMD true only a
+few groups are decoded."
+  `(loop with limit of-type (and fixnum unsigned-byte)
+           = (%group-limit ,simd ,i ,n)
+         while (<= (+ ,i 8) limit)
+         do (let ((v0 (aref ,vals (u8 ,in ,i)))
+                  (v1 (aref ,vals (u8 ,in (+ ,i 1))))
+                  (v2 (aref ,vals (u8 ,in (+ ,i 2))))
+                  (v3 (aref ,vals (u8 ,in (+ ,i 3))))
+                  (v4 (aref ,vals (u8 ,in (+ ,i 4))))
+                  (v5 (aref ,vals (u8 ,in (+ ,i 5))))
+                  (v6 (aref ,vals (u8 ,in (+ ,i 6))))
+                  (v7 (aref ,vals (u8 ,in (+ ,i 7)))))
+              (if (>= (logior v0 v1 v2 v3 v4 v5 v6 v7) 0)
+                  (setf (u8 ,out ,o)
+                        (logand #xff (logior (ash v0 3) (ash v1 -2)))
+                        (u8 ,out (+ ,o 1))
+                        (logand #xff (logior (ash v1 6) (ash v2 1) (ash v3 -4)))
+                        (u8 ,out (+ ,o 2))
+                        (logand #xff (logior (ash v3 4) (ash v4 -1)))
+                        (u8 ,out (+ ,o 3))
+                        (logand #xff (logior (ash v4 7) (ash v5 2) (ash v6 -3)))
+                        (u8 ,out (+ ,o 4))
+                        (logand #xff (logior (ash v6 5) v7))
+                        ,i (+ ,i 8)
+                        ,o (+ ,o 5))
+                  (return)))))
 
 (defun decode-slice-32 (dec in n out)
   (declare (type decoder dec)
@@ -360,33 +401,7 @@ code.")
           (multiple-value-setq (i o)
             (decode-base32-avx512-sap in i n out o
                                       (eq (decoder-kind dec) :base32hex))))
-        (loop with limit of-type (and fixnum unsigned-byte)
-          = (%group-limit simd i n)
-              while (<= (+ i 8) limit)
-              do (let ((v0 (aref vals (u8 in i)))
-                       (v1 (aref vals (u8 in (+ i 1))))
-                       (v2 (aref vals (u8 in (+ i 2))))
-                       (v3 (aref vals (u8 in (+ i 3))))
-                       (v4 (aref vals (u8 in (+ i 4))))
-                       (v5 (aref vals (u8 in (+ i 5))))
-                       (v6 (aref vals (u8 in (+ i 6))))
-                       (v7 (aref vals (u8 in (+ i 7)))))
-                   (if (>= (logior v0 v1 v2 v3 v4 v5 v6 v7) 0)
-                       (setf (u8 out o)
-                             (logand #xff (logior (ash v0 3) (ash v1 -2)))
-                             (u8 out (+ o 1))
-                             (logand #xff
-                                     (logior (ash v1 6) (ash v2 1) (ash v3 -4)))
-                             (u8 out (+ o 2))
-                             (logand #xff (logior (ash v3 4) (ash v4 -1)))
-                             (u8 out (+ o 3))
-                             (logand #xff
-                                     (logior (ash v4 7) (ash v5 2) (ash v6 -3)))
-                             (u8 out (+ o 4))
-                             (logand #xff (logior (ash v6 5) v7))
-                             i (+ i 8)
-                             o (+ o 5))
-                       (return)))))
+        (%decode-octets (vals simd) in i n out o))
       (when (>= i n) (return))
       (let ((c (u8 in i)))
         (incf i)
@@ -630,6 +645,81 @@ they hold nothing but 0 and 1.  Returns the new I and O."
 
 ;;; base58: GNU collects all digits and converts them at the end of the input.
 
+(declaim (inline %b58-reserve))
+(defun %b58-reserve (dec n)
+  "Return the digit vector of DEC, grown first if N more digits would not fit."
+  (declare (type decoder dec)
+           (type (and fixnum unsigned-byte) n))
+  (let ((digits (decoder-digits dec))
+        (nd (decoder-ndigits dec)))
+    (declare (type (and fixnum unsigned-byte) nd))
+    (when (< (length digits) (+ nd n))
+      (let ((new (make-array (max (* 2 (length digits)) (+ nd n))
+                             :element-type '(unsigned-byte 8))))
+        (replace new digits :end2 nd)
+        (setf digits new (decoder-digits dec) new)))
+    digits))
+
+;; The macros below are parts of the loop of DECODE-SLICE-58.  They are macros
+;; so that the vector constants stay in registers across the whole loop.
+
+#+avx512vbmi
+(defmacro %b58-bad-block ((in digits-sap i nd drop mask63) dv bad fail)
+  "Take what can be taken from a block of 64 bytes where not all are digits.
+DV holds the values of the block and BAD has a bit for each byte which is not a
+digit.  FAIL is evaluated if the byte at I is neither a digit nor a newline."
+  `(let ((k (sb-kernel:count-trailing-zeros ,bad)))
+     (declare (type (integer 0 63) k))
+     (cond
+       ;; The only one is a newline, which is squeezed out.
+       ((and (= (u8 ,in (+ ,i k)) 10)
+             (zerop (logand ,bad (1- ,bad))))
+        (setf (avx512bw:u8.64-sap-ref-masked ,mask63 ,digits-sap ,nd)
+              (avx512vbmi:u8.64-permute
+               (avx512bw:u8.64-aref ,drop (* 64 k))
+               ,dv))
+        (incf ,i 64)
+        (incf ,nd 63))
+       ;; Take the digits before it, and skip it if it is a newline.
+       (t
+        (when (plusp k)
+          (setf (avx512bw:u8.64-sap-ref-masked (low-bits-mask k)
+                                               ,digits-sap ,nd)
+                ,dv)
+          (incf ,i k)
+          (incf ,nd k))
+        (if (= (u8 ,in ,i) 10)
+            (incf ,i)
+            ,fail)))))
+
+#+avx512vbmi
+(defmacro %b58-vector-digits ((digits in n i nd) fail)
+  "Store in DIGITS from ND on the values of the Base58 digits of IN from I on,
+64 bytes at a time, while that many of the N bytes are left.  Newlines are
+dropped.  FAIL is evaluated at a byte which is neither."
+  `(let ((lo +b58-decode-lo+)
+         (hi +b58-decode-hi+)
+         (drop +drop-byte-table+)
+         (mask63 (low-bits-mask 63)))
+     (declare (type avx512bw:u8.64 lo hi)
+              (type (simple-array (unsigned-byte 8) (4096)) drop))
+     (sb-sys:with-pinned-objects (,digits)
+       (loop with digits-sap = (sb-sys:vector-sap ,digits)
+             while (<= (+ ,i 64) ,n)
+             do (let* ((v (avx512bw:u8.64-sap-ref ,in ,i))
+                       (dv (avx512vbmi:u8.64-permi2 v lo hi))
+                       (bad (avx512bw:m8.64-value
+                             (avx512bw:m8.64-from-u8.64
+                              (avx512bw:u8.64-or v dv)))))
+                  (declare (type (unsigned-byte 64) bad))
+                  (cond
+                    ((zerop bad)
+                     (setf (avx512bw:u8.64-sap-ref digits-sap ,nd) dv)
+                     (incf ,i 64)
+                     (incf ,nd 64))
+                    (t (%b58-bad-block (,in digits-sap ,i ,nd drop mask63)
+                                       dv bad ,fail))))))))
+
 (defun decode-slice-58 (dec in n out)
   (declare (type decoder dec)
            (type sb-sys:system-area-pointer in)
@@ -638,63 +728,16 @@ they hold nothing but 0 and 1.  Returns the new I and O."
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((vals (decoder-values dec))
-        (digits (decoder-digits dec))
+        (digits (%b58-reserve dec n))
         (nd (decoder-ndigits dec))
         (i 0))
     (declare (type (and fixnum unsigned-byte) nd i))
-    (when (< (length digits) (+ nd n))
-      (let ((new (make-array (max (* 2 (length digits)) (+ nd n))
-                             :element-type '(unsigned-byte 8))))
-        (replace new digits :end2 nd)
-        (setf digits new (decoder-digits dec) new)))
     #+avx512vbmi
     (when (and *simd-decode* (eq +best-implementation+ :avx512) (>= n 64))
-      (let ((lo +b58-decode-lo+)
-            (hi +b58-decode-hi+)
-            (drop +drop-byte-table+)
-            (mask63 (low-bits-mask 63)))
-        (declare (type avx512bw:u8.64 lo hi)
-                 (type (simple-array (unsigned-byte 8) (4096)) drop))
-        (sb-sys:with-pinned-objects (digits)
-          (loop with digits-sap = (sb-sys:vector-sap digits)
-                while (<= (+ i 64) n)
-                do (let* ((v (avx512bw:u8.64-sap-ref in i))
-                          (dv (avx512vbmi:u8.64-permi2 v lo hi))
-                          (bad (avx512bw:m8.64-value
-                                (avx512bw:m8.64-from-u8.64
-                                 (avx512bw:u8.64-or v dv)))))
-                     (declare (type (unsigned-byte 64) bad))
-                     (cond
-                       ((zerop bad)
-                        (setf (avx512bw:u8.64-sap-ref digits-sap nd) dv)
-                        (incf i 64)
-                        (incf nd 64))
-                       (t
-                        (let ((k (sb-kernel:count-trailing-zeros bad)))
-                          (declare (type (integer 0 63) k))
-                          (cond
-                            ((and (= (u8 in (+ i k)) 10)
-                                  (zerop (logand bad (1- bad))))
-                             (setf (avx512bw:u8.64-sap-ref-masked
-                                    mask63 digits-sap nd)
-                                   (avx512vbmi:u8.64-permute
-                                    (avx512bw:u8.64-aref drop (* 64 k))
-                                    dv))
-                             (incf i 64)
-                             (incf nd 63))
-                            (t
-                             (when (plusp k)
-                               (setf (avx512bw:u8.64-sap-ref-masked
-                                      (low-bits-mask k) digits-sap nd)
-                                     dv)
-                               (incf i k)
-                               (incf nd k))
-                             (if (= (u8 in i) 10)
-                                 (incf i)
-                                 (progn
-                                   (setf (decoder-ndigits dec) nd)
-                                   (return-from decode-slice-58
-                                     (values 0 nil))))))))))))))
+      (%b58-vector-digits (digits in n i nd)
+                          (progn
+                            (setf (decoder-ndigits dec) nd)
+                            (return-from decode-slice-58 (values 0 nil)))))
     (loop while (< i n)
           do (let ((c (u8 in i)))
                (incf i)

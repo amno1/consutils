@@ -172,83 +172,106 @@ round emits whole groups and keeps L2 cache footprint small."
     (:z85
      (let ((c (* 32 4096))) (values c (* 5 (floor c 4)))))))
 
+(defun %encode-raw (encoding impl in n dst)
+  "Encode the N bytes at IN to DST in ENCODING with the IMPL kernels, without
+breaking lines.  Return how many bytes were written."
+  (declare (type fixnum n)
+           (type sb-sys:system-area-pointer in dst)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (ecase encoding
+    ((:base64 :base64url)
+     (kernel-call encode-base64 impl in n dst (eq encoding :base64url)))
+    ((:base32 :base32hex)
+     (kernel-call encode-base32 impl in n dst (eq encoding :base32hex)))
+    (:base16
+     (kernel-call encode-base16 impl in n dst))
+    ((:base2msbf :base2lsbf)
+     (kernel-call encode-base2 impl in n dst (eq encoding :base2msbf)))
+    (:z85
+     (encode-z85-sap in n dst :implementation impl))))
+
+(defun %encode-lines (encoding impl in n wrapped enc wrap-column col)
+  "Encode the N bytes at IN to WRAPPED in lines of WRAP-COLUMN characters, the
+first of which already has COL.  ENC is room for the lines before they are
+broken.  Return how many bytes were written and the new column."
+  (declare (type fixnum n wrap-column col)
+           (type sb-sys:system-area-pointer in wrapped enc)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (ecase encoding
+    ((:base64 :base64url)
+     (encode-base64-lines-sap in n wrapped enc (eq encoding :base64url)
+                              wrap-column col :implementation impl))
+    ((:base32 :base32hex)
+     (encode-base32-lines-sap in n wrapped enc (eq encoding :base32hex)
+                              wrap-column col :implementation impl))
+    ((:base16 :base2msbf :base2lsbf :z85)
+     (let ((m (%encode-raw encoding impl in n enc)))
+       (wrap-lines-sap enc m wrapped wrap-column col
+                       :implementation impl)))))
+
+(defun %encode-chunks (encoding impl in-fd out-fd wrap-column
+                       in enc wrapped chunk-size)
+  "Encode what is read from IN-FD to OUT-FD, CHUNK-SIZE bytes at a time.  IN,
+ENC and WRAPPED are the buffers.  Return the column the output ends in."
+  (declare (type fixnum in-fd out-fd wrap-column chunk-size)
+           (type sb-sys:system-area-pointer in enc wrapped)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with col of-type fixnum = 0
+        for n of-type fixnum = (read-fully in-fd in chunk-size)
+        until (zerop n)
+        do (when (and (eq encoding :z85) (not (zerop (mod n 4))))
+             (error 'invalid-input
+                    :message (concatenate
+                              'string "invalid input (length must be "
+                              "multiple of 4 characters)")))
+           (if (plusp wrap-column)
+               (multiple-value-bind (o new-col)
+                   (%encode-lines encoding impl in n wrapped enc
+                                  wrap-column col)
+                 (declare (type fixnum o new-col))
+                 (setf col new-col)
+                 (write-fully out-fd wrapped o))
+               (write-fully out-fd enc
+                            (the fixnum
+                                 (%encode-raw encoding impl in n enc))))
+        while (= n chunk-size)
+        finally (return col)))
+
 (defun encode-fd (encoding in-fd out-fd wrap-column &key (implementation :auto))
-  "Stream ENCODING (all fixed-group encodings except :base58) straight from IN-FD
-to OUT-FD, breaking lines every WRAP-COLUMN characters (no breaks if 0)."
+  "Stream ENCODING (all fixed-group encodings except :base58) straight from
+IN-FD to OUT-FD, breaking lines every WRAP-COLUMN characters (no breaks if 0)."
   (declare (type fixnum in-fd out-fd wrap-column))
   ;; Raw buffers and boxed words handed to the kernel and syscall wrappers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (chunk-size encoded-size)
       (encode-fd-chunk-geometry encoding)
     (declare (type fixnum chunk-size encoded-size))
-    (let* ((impl (resolve-implementation implementation))
-           (in (sb-sys:int-sap 0))
-           (enc (sb-sys:int-sap 0))
-           (wrapped (sb-sys:int-sap 0))
-           (col 0))
-      (declare (type sb-sys:system-area-pointer in enc wrapped)
-               (type fixnum col))
-      (flet ((encode-raw (n dst)
-               (ecase encoding
-                 ((:base64 :base64url)
-                  (kernel-call encode-base64 impl in n dst
-                               (eq encoding :base64url)))
-                 ((:base32 :base32hex)
-                  (kernel-call encode-base32 impl in n dst
-                               (eq encoding :base32hex)))
-                 (:base16
-                  (kernel-call encode-base16 impl in n dst))
-                 ((:base2msbf :base2lsbf)
-                  (kernel-call encode-base2 impl in n dst
-                               (eq encoding :base2msbf)))
-                 (:z85
-                  (encode-z85-sap in n dst :implementation impl)))))
-        (unwind-protect
-             (progn
-               (setf in (%alloc-aligned (+ chunk-size 64))
-                     enc (%alloc-aligned (+ encoded-size 64))
-                     wrapped (if (plusp wrap-column)
-                                 (%alloc-aligned
-                                  (+ encoded-size
-                                     (ceiling encoded-size wrap-column)
-                                     128))
-                                 enc))
-               (loop
-                 (let ((n (read-fully in-fd in chunk-size)))
-                   (declare (type fixnum n))
-                   (when (zerop n) (return))
-                   (when (and (eq encoding :z85) (not (zerop (mod n 4))))
-                     (error 'invalid-input
-                            :message "invalid input (length must be multiple of 4 characters)"))
-                   (if (plusp wrap-column)
-                       (multiple-value-bind (o new-col)
-                           (ecase encoding
-                             ((:base64 :base64url)
-                              (encode-base64-lines-sap
-                               in n wrapped enc (eq encoding :base64url)
-                               wrap-column col :implementation impl))
-                             ((:base32 :base32hex)
-                              (encode-base32-lines-sap
-                               in n wrapped enc (eq encoding :base32hex)
-                               wrap-column col :implementation impl))
-                             ((:base16 :base2msbf :base2lsbf :z85)
-                              (let ((m (encode-raw n enc)))
-                                (wrap-lines-sap enc m wrapped wrap-column col
-                                                :implementation impl))))
-                         (declare (type fixnum o new-col))
-                         (setf col new-col)
-                         (write-fully out-fd wrapped o))
-                       (write-fully out-fd enc (the fixnum (encode-raw n enc))))
-                   (when (< n chunk-size) (return))))
+    (let ((impl (resolve-implementation implementation))
+          (in (sb-sys:int-sap 0))
+          (enc (sb-sys:int-sap 0))
+          (wrapped (sb-sys:int-sap 0)))
+      (declare (type sb-sys:system-area-pointer in enc wrapped))
+      (unwind-protect
+           (progn
+             (setf in (%alloc-aligned (+ chunk-size 64))
+                   enc (%alloc-aligned (+ encoded-size 64))
+                   wrapped (if (plusp wrap-column)
+                               (%alloc-aligned
+                                (+ encoded-size
+                                   (ceiling encoded-size wrap-column)
+                                   128))
+                               enc))
+             (let ((col (%encode-chunks encoding impl in-fd out-fd wrap-column
+                                        in enc wrapped chunk-size)))
                ;; A final newline unless the output is empty or ended in one.
-               (when (and (plusp wrap-column) (plusp col))
+               (when (and (plusp wrap-column) (plusp (the fixnum col)))
                  (setf (sb-sys:sap-ref-8 enc 0) 10)
-                 (write-fully out-fd enc 1)))
-          (when (and (plusp wrap-column)
-                     (not (zerop (sb-sys:sap-int wrapped))))
-            (%free wrapped))
-          (unless (zerop (sb-sys:sap-int enc)) (%free enc))
-          (unless (zerop (sb-sys:sap-int in)) (%free in)))))))
+                 (write-fully out-fd enc 1))))
+        (when (and (plusp wrap-column)
+                   (not (zerop (sb-sys:sap-int wrapped))))
+          (%free wrapped))
+        (unless (zerop (sb-sys:sap-int enc)) (%free enc))
+        (unless (zerop (sb-sys:sap-int in)) (%free in))))))
 
 (defun encode-base64-fd (in-fd out-fd wrap-column
                          &key url (implementation :auto)

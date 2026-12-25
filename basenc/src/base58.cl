@@ -340,6 +340,26 @@ at END in OUT.  Returns first written index."
        pos))))
 
 #+(and avx512vbmi avx512dq avx512ifma)
+;; A macro, since an out of line copy of a function would box its value.
+(defmacro %b58-digits5 (x vm1 v58)
+  "Return the five Base58 digits of each of the eight numbers in X, a byte for
+each digit.  VM1 and V58 hold the inverse of 58 and 58 itself in every lane."
+  `(let* ((q0 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo ,x ,vm1) 37))
+          (d0 (avx512bw:u64.8- ,x (avx512dq:u64.8-mullo q0 ,v58)))
+          (q1 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q0 ,vm1) 37))
+          (d1 (avx512bw:u64.8- q0 (avx512dq:u64.8-mullo q1 ,v58)))
+          (q2 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q1 ,vm1) 37))
+          (d2 (avx512bw:u64.8- q1 (avx512dq:u64.8-mullo q2 ,v58)))
+          (q3 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q2 ,vm1) 37))
+          (d3 (avx512bw:u64.8- q2 (avx512dq:u64.8-mullo q3 ,v58))))
+     (avx512bw:u64.8-or
+      (avx512bw:u64.8-or d0 (avx512bw:u64.8-shiftl d1 8))
+      (avx512bw:u64.8-or
+       (avx512bw:u64.8-shiftl d2 16)
+       (avx512bw:u64.8-or (avx512bw:u64.8-shiftl d3 24)
+                          (avx512bw:u64.8-shiftl q3 32))))))
+
+#+(and avx512vbmi avx512dq avx512ifma)
 (declaim (inline %emit-8-groups-simd))
 
 #+(and avx512vbmi avx512dq avx512ifma)
@@ -371,32 +391,15 @@ at END in OUT.  Returns first written index."
          (look +b58-lookup+)
          (pack0 +b58-enc-pack0+)
          (pack1 +b58-enc-pack1+))
-    (flet ((digits5 (x)
-             (declare (type avx512bw:u64.8 x))
-             (let* ((q0 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo x vm1) 37))
-                    (d0 (avx512bw:u64.8- x (avx512dq:u64.8-mullo q0 v58)))
-                    (q1 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q0 vm1) 37))
-                    (d1 (avx512bw:u64.8- q0 (avx512dq:u64.8-mullo q1 v58)))
-                    (q2 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q1 vm1) 37))
-                    (d2 (avx512bw:u64.8- q1 (avx512dq:u64.8-mullo q2 v58)))
-                    (q3 (avx512bw:u64.8-shiftr (avx512dq:u64.8-mullo q2 vm1) 37))
-                    (d3 (avx512bw:u64.8- q2 (avx512dq:u64.8-mullo q3 v58))))
-               (avx512bw:u64.8-or
-                (avx512bw:u64.8-or d0 (avx512bw:u64.8-shiftl d1 8))
-                (avx512bw:u64.8-or
-                 (avx512bw:u64.8-shiftl d2 16)
-                 (avx512bw:u64.8-or (avx512bw:u64.8-shiftl d3 24)
-                                    (avx512bw:u64.8-shiftl q3 32)))))))
-      (declare (inline digits5))
-      (let ((wh (avx512bw:u8.64! (digits5 hi)))
-            (wl (avx512bw:u8.64! (digits5 lo))))
-        (setf (avx512bw:u8.64-aref out out-pos)
-              (avx512vbmi:u8.64-permute (avx512vbmi:u8.64-permi2 pack0 wh wl)
-                                        look)
-              (avx512bw:u8.64-aref-masked (low-bits-mask 16) out (+ out-pos 64))
-              (avx512vbmi:u8.64-permute (avx512vbmi:u8.64-permi2 pack1 wh wl)
-                                        look))
-        nil))))
+    (let ((wh (avx512bw:u8.64! (%b58-digits5 hi vm1 v58)))
+          (wl (avx512bw:u8.64! (%b58-digits5 lo vm1 v58))))
+      (setf (avx512bw:u8.64-aref out out-pos)
+            (avx512vbmi:u8.64-permute (avx512vbmi:u8.64-permi2 pack0 wh wl)
+                                      look)
+            (avx512bw:u8.64-aref-masked (low-bits-mask 16) out (+ out-pos 64))
+            (avx512vbmi:u8.64-permute (avx512vbmi:u8.64-permi2 pack1 wh wl)
+                                      look))
+      nil)))
 
 (declaim (inline %divrem-1-base58))
 (defun %divrem-1-base58 (xp xoff xn)
@@ -464,6 +467,80 @@ DIGITS-WIDTH)."
             (fill out (char-code #\1) :start target :end pos))
           target))))
 
+(declaim (inline %pad-ones))
+(defun %pad-ones (out start target)
+  "Fill OUT from TARGET to START with `1' digits, and return TARGET."
+  (declare (type u8-array out)
+           (type fixnum start target))
+  (when (> start target)
+    (fill out (char-code #\1) :start target :end start))
+  target)
+
+(declaim (inline %below-power-p))
+(defun %below-power-p (xp xoff xn entry)
+  "Return true if XP[XOFF..+XN) is less than the power of 58 in ENTRY, which
+is found without dividing."
+  (declare (type limb-array xp)
+           (type limb-index xoff xn)
+           (type pow58-entry entry))
+  (let ((shift (pow58-entry-shift entry))
+        (bn (pow58-entry-nlimbs entry)))
+    (declare (type limb-index shift bn))
+    (or (<= xn shift)
+        (< (- xn shift) bn)
+        (and (= (- xn shift) bn)
+             (< (mpn-cmp xp (+ xoff shift) (pow58-entry-limbs entry) 0 bn)
+                0)))))
+
+(defun %dc-get-str-split (xp xoff xn powtab level out end top-p work woff
+                          scratch soff rems)
+  "Divide XP by the power of 58 at LEVEL and convert the two halves.  The
+parameters are those of %DC-GET-STR."
+  (declare (type limb-array xp work scratch rems)
+           (type simple-vector powtab)
+           (type u8-array out)
+           (type fixnum level)
+           (type limb-index xoff xn end woff soff)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; Divide XP[XOFF+SHIFT..+UN) by powtab[level] using WORK[WOFF..)
+  (let* ((entry (svref powtab level))
+         (digits (pow58-entry-digits entry))
+         (shift (pow58-entry-shift entry))
+         (bn (pow58-entry-nlimbs entry))
+         (un (- xn shift))
+         (q-off (+ woff un 2))
+         (next-woff (+ q-off (- un bn) 2)))
+    (declare (type pow58-entry entry)
+             (type limb-index digits shift bn un q-off next-woff))
+    (mpn-copy work woff xp (+ xoff shift) un)
+    (multiple-value-bind (qn rn)
+        (mpn-div-qr-unnorm-preinv work q-off work woff un
+                                  (pow58-entry-norm entry)
+                                  (pow58-entry-cnt entry)
+                                  (pow58-entry-dinv entry)
+                                  bn
+                                  (%pow58-ensure-mu-inv entry scratch soff)
+                                  scratch soff
+                                  (pow58-entry-dp-ntt entry)
+                                  (pow58-entry-ip-ntt entry))
+      (declare (type limb-index qn rn))
+      ;; Low half = concat(xp[xoff..+shift), work[woff..+rn))
+      (mpn-copy xp (+ xoff shift) work woff rn)
+      (let* ((low-ln (if (plusp rn)
+                         (+ shift rn)
+                         (mpn-normalize xp xoff shift)))
+             (high-end (- end digits))
+             (low-start (%dc-get-str xp xoff low-ln powtab (1- level)
+                                     out end nil work next-woff
+                                     scratch soff rems)))
+        (declare (type limb-index low-ln high-end))
+        (%pad-ones out low-start high-end)
+        (cond ((plusp qn)
+               (%dc-get-str work q-off qn powtab (1- level) out high-end
+                            top-p work next-woff scratch soff rems))
+              (top-p high-end)
+              (t (%pad-ones out high-end (- end (* 2 digits)))))))))
+
 (defun %dc-get-str (xp xoff xn powtab level out end top-p work woff
                     scratch soff rems)
   "Divide-and-conquer Base58 ASCII conversion of XP[XOFF..+XN) ending at END
@@ -479,74 +556,72 @@ written character index."
     (return-from %dc-get-str
       (%bc-get-str xp xoff xn out end top-p +base58-leaf-digits+ rems)))
   (let* ((entry (svref powtab level))
-         (digits (pow58-entry-digits entry))
-         (shift (pow58-entry-shift entry))
-         (bn (pow58-entry-nlimbs entry)))
-    (declare (type pow58-entry entry)
-             (type limb-index digits shift bn))
-    (when (zerop xn)
-      (unless top-p
-        (let ((start (- end (* 2 digits))))
-          (fill out (char-code #\1) :start start :end end)
-          (return-from %dc-get-str start)))
-      (return-from %dc-get-str end))
-    ;; Check if XP < 58^digits (avoiding division)
-    (when (or (<= xn shift)
-              (< (- xn shift) bn)
-              (and (= (- xn shift) bn)
-                   (< (mpn-cmp xp (+ xoff shift)
-                               (pow58-entry-limbs entry) 0 bn)
-                      0)))
-      (let ((low-start (%dc-get-str xp xoff xn powtab (1- level) out end
-                                    top-p work woff scratch soff rems)))
-        (unless top-p
-          (let ((target (- end (* 2 digits))))
-            (when (> low-start target)
-              (fill out (char-code #\1) :start target :end low-start))
-            (setf low-start target)))
-        (return-from %dc-get-str low-start)))
-    ;; Divide XP[XOFF+SHIFT..+UN) by powtab[level] using WORK[WOFF..)
-    (let* ((un (- xn shift))
-           (n-off woff)
-           (q-off (+ n-off un 2))
-           (next-woff (+ q-off (- un bn) 2)))
-      (declare (type limb-index un n-off q-off next-woff))
-      (mpn-copy work n-off xp (+ xoff shift) un)
-      (multiple-value-bind (qn rn)
-          (mpn-div-qr-unnorm-preinv work q-off work n-off un
-                                    (pow58-entry-norm entry)
-                                    (pow58-entry-cnt entry)
-                                    (pow58-entry-dinv entry)
-                                    bn
-                                    (%pow58-ensure-mu-inv entry scratch soff)
-                                    scratch soff
-                                    (pow58-entry-dp-ntt entry)
-                                    (pow58-entry-ip-ntt entry))
-        (declare (type limb-index qn rn))
-        ;; Low half = concat(xp[xoff..+shift), work[n-off..+rn))
-        (mpn-copy xp (+ xoff shift) work n-off rn)
-        (let ((low-ln (if (plusp rn)
-                          (+ shift rn)
-                          (mpn-normalize xp xoff shift)))
-              (high-end (- end digits)))
-          (declare (type limb-index low-ln high-end))
-          (let ((low-start (%dc-get-str xp xoff low-ln powtab (1- level)
-                                        out end nil work next-woff
-                                        scratch soff rems)))
-            (when (> low-start high-end)
-              (fill out (char-code #\1) :start high-end :end low-start))
-            (cond ((plusp qn)
-                   (%dc-get-str work q-off qn powtab (1- level) out high-end
-                                top-p work next-woff scratch soff rems))
-                  (top-p high-end)
-                  (t
-                   (let ((target (- end (* 2 digits))))
-                     (fill out (char-code #\1) :start target :end high-end)
-                     target)))))))))
+         (width (* 2 (pow58-entry-digits entry))))
+    (cond
+      ((zerop xn)
+       (if top-p end (%pad-ones out end (- end width))))
+      ((%below-power-p xp xoff xn entry)
+       (let ((low-start (%dc-get-str xp xoff xn powtab (1- level) out end
+                                     top-p work woff scratch soff rems)))
+         (if top-p
+             low-start
+             (%pad-ones out low-start (- end width)))))
+      (t (%dc-get-str-split xp xoff xn powtab level out end top-p work woff
+                            scratch soff rems)))))
+
+(defun %powtab-level (powtab ndigits)
+  "Return the index of the largest power in POWTAB with fewer than NDIGITS
+digits, or -1 if there is none."
+  (declare (type simple-vector powtab)
+           (type fixnum ndigits)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop for k of-type fixnum from (1- (length powtab)) downto -1
+        when (or (< k 0)
+                 (< (pow58-entry-digits (svref powtab k)) ndigits))
+          return k))
+
+(defun %dc-get-str-from-top (xp xn powtab level out size rems)
+  "Allocate the work areas and convert XP[0..XN) to digits ending at SIZE in
+OUT, starting at LEVEL of POWTAB.  Return the index of the first digit."
+  (declare (type limb-array xp rems)
+           (type simple-vector powtab)
+           (type u8-array out)
+           (type fixnum level)
+           (type limb-index xn size)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((work (make-array (+ (* 6 xn) 128) :element-type 'limb))
+        (scratch (make-array (%base58-div-scratch-limbs xn)
+                             :element-type 'limb)))
+    #+(and avx512ifma avx512vbmi avx512dq)
+    (let ((max-prod (* 2 (pow58-entry-nlimbs (svref powtab level)))))
+      (declare (type limb-index max-prod))
+      (multiple-value-bind (*ntt-buf1* *ntt-buf2* *ntt-buf3*)
+          (%ntt-prealloc-bufs max-prod)
+        (declare (ignorable *ntt-buf1* *ntt-buf2* *ntt-buf3*))
+        (%dc-get-str xp 0 xn powtab level out size t work 0 scratch 0 rems)))
+    #-(and avx512ifma avx512vbmi avx512dq)
+    (%dc-get-str xp 0 xn powtab level out size t work 0 scratch 0 rems)))
+
+(defun %mpn-get-str (xp xn ndigits out size)
+  "Convert XP[0..XN), of at most NDIGITS digits, to digits ending at SIZE in
+OUT.  Return the index of the first one."
+  (declare (type limb-array xp)
+           (type u8-array out)
+           (type limb-index xn ndigits size)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((rems (make-array +base58-leaf-rems+ :element-type 'limb))
+         (powtab (and (> ndigits +base58-leaf-digits+)
+                      (%ensure-powtab ndigits)))
+         (level (if powtab (%powtab-level powtab ndigits) -1)))
+    (declare (type fixnum level))
+    (if (< level 0)
+        (%bc-get-str xp 0 xn out size t +base58-leaf-digits+ rems)
+        (%dc-get-str-from-top xp xn powtab level out size rems))))
 
 (defun %encode-base58-mpn (input zeros)
   "Encode non-all-zero INPUT starting with ZEROS zero bytes as Base58."
-  (declare (type u8-array input) (type limb-index zeros)
+  (declare (type u8-array input)
+           (type limb-index zeros)
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((n (length input))
          (nz (- n zeros))
@@ -557,41 +632,9 @@ written character index."
          (ndigits (+ 2 (ceiling (* bits 10000) 58579)))
          (size (+ zeros ndigits))
          (out (make-array size :element-type '(unsigned-byte 8)))
-         (rems (make-array +base58-leaf-rems+ :element-type 'limb))
-         (start
-           (if (<= ndigits +base58-leaf-digits+)
-               (%bc-get-str xp 0 xn out size t +base58-leaf-digits+ rems)
-               (let* ((powtab (%ensure-powtab ndigits))
-                      (level (loop for k of-type fixnum
-                                     from (1- (length powtab)) downto -1
-                                   when (or (< k 0)
-                                            (< (pow58-entry-digits
-                                                (svref powtab k))
-                                               ndigits))
-                                     return k)))
-                 (declare (type fixnum level))
-                 (if (< level 0)
-                     (%bc-get-str xp 0 xn out size t +base58-leaf-digits+ rems)
-                     (let ((work (make-array (+ (* 6 xn) 128)
-                                             :element-type 'limb))
-                           (scratch (make-array (%base58-div-scratch-limbs xn)
-                                                :element-type 'limb)))
-                       #+(and avx512ifma avx512vbmi avx512dq)
-                       (let ((max-prod
-                               (* 2 (pow58-entry-nlimbs (svref powtab level)))))
-                         (declare (type limb-index max-prod))
-                         (multiple-value-bind (*ntt-buf1* *ntt-buf2* *ntt-buf3*)
-                             (%ntt-prealloc-bufs max-prod)
-                           (declare (ignorable *ntt-buf1* *ntt-buf2* *ntt-buf3*))
-                           (%dc-get-str xp 0 xn powtab level out size t
-                                        work 0 scratch 0 rems)))
-                       #-(and avx512ifma avx512vbmi avx512dq)
-                       (%dc-get-str xp 0 xn powtab level out size t
-                                    work 0 scratch 0 rems))))))
-         (digit-len (- size start))
-         (total (+ zeros digit-len)))
-    (declare (type limb-index n nz xp-cap xn bits ndigits size start
-                   digit-len total))
+         (start (%mpn-get-str xp xn ndigits out size))
+         (total (+ zeros (- size start))))
+    (declare (type limb-index n nz xp-cap xn bits ndigits size start total))
     (fill out (char-code #\1) :end zeros)
     (unless (= start zeros)
       (replace out out :start1 zeros :start2 start :end2 size))
@@ -686,6 +729,61 @@ Returns normalized limb length RN >= 0."
                (incf pos take)))
     rn))
 
+(defun %mul-by-power (rp at work woff hn entry scratch soff)
+  "Write to RP from AT on the product of WORK[WOFF..+HN) and the power of 58
+in ENTRY."
+  (declare (type limb-array rp work scratch)
+           (type limb-index at woff hn soff)
+           (type pow58-entry entry)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((bn (pow58-entry-nlimbs entry)))
+    (declare (type limb-index bn))
+    (flet ((multiply ()
+             (if (>= hn bn)
+                 (mpn-mul rp at work woff hn (pow58-entry-limbs entry) 0 bn
+                          scratch soff)
+                 (mpn-mul rp at (pow58-entry-limbs entry) 0 bn work woff hn
+                          scratch soff))))
+      #+(and avx512ifma avx512vbmi avx512dq)
+      (let* ((rn (+ hn bn))
+             (lntt (when (and (>= hn +ntt-mul-threshold+)
+                              (>= bn +ntt-mul-threshold+))
+                     (%pow58-ensure-limbs-ntt entry))))
+        (if (and lntt
+                 (<= (* 2 rn) (ntt-precomp-k lntt))
+                 (> (* 4 rn) (ntt-precomp-k lntt)))
+            (mpn-mul-ntt-precomp rp at work woff hn lntt rn)
+            (multiply)))
+      #-(and avx512ifma avx512vbmi avx512dq)
+      (multiply))))
+
+(defun %add-low-half (rp roff pn work woff ln shift)
+  "Add the low half, WORK[WOFF..+LN), to the number of PN limbs at ROFF of RP,
+whose lowest SHIFT limbs are not set yet.  Return the length of the sum."
+  (declare (type limb-array rp work)
+           (type limb-index roff pn woff ln shift)
+           (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((copy-low (min ln shift)))
+    (declare (type limb-index copy-low))
+    (mpn-copy rp roff work woff copy-low)
+    (when (< copy-low shift)
+      (mpn-zero rp (+ roff copy-low) (- shift copy-low))))
+  (when (> ln shift)
+    (let* ((at (+ roff shift))
+           (rest-ln (- ln shift))
+           (hi-pn (- pn shift))
+           (c (if (>= hi-pn rest-ln)
+                  (mpn-add rp at rp at hi-pn work (+ woff shift) rest-ln)
+                  (progn
+                    (when (> rest-ln hi-pn)
+                      (mpn-zero rp (+ roff pn) (- rest-ln hi-pn)))
+                    (mpn-add-n rp at rp at work (+ woff shift) rest-ln)))))
+      (when (plusp c)
+        (let ((out-len (max pn ln)))
+          (setf (aref rp (+ roff out-len)) c)
+          (return-from %add-low-half (1+ out-len))))))
+  (mpn-normalize rp roff (max pn ln)))
+
 (defun %dc-set-str (digits start len powtab level rp roff work woff
                     scratch soff chunks)
   "Divide-and-conquer Base58 digit conversion DIGITS[START..+LEN) -> RP[ROFF..).
@@ -718,51 +816,13 @@ same slice) and returns normalized limb length RN."
         (%dc-set-str digits (+ start high-len) low-len powtab (1- level)
                      rp roff work woff scratch soff chunks)))
     ;; Compute RP[ROFF+SHIFT..) <- HP * entry, then reuse WORK[WOFF..) for LP.
-    #+(and avx512ifma avx512vbmi avx512dq)
-    (let* ((rn (+ hn bn))
-           (lntt (when (and (>= hn +ntt-mul-threshold+)
-                            (>= bn +ntt-mul-threshold+))
-                   (%pow58-ensure-limbs-ntt entry))))
-      (if (and lntt
-               (<= (* 2 rn) (ntt-precomp-k lntt))
-               (> (* 4 rn) (ntt-precomp-k lntt)))
-          (mpn-mul-ntt-precomp rp (+ roff shift) work woff hn lntt rn)
-          (if (>= hn bn)
-              (mpn-mul rp (+ roff shift) work woff hn
-                       (pow58-entry-limbs entry) 0 bn scratch soff)
-              (mpn-mul rp (+ roff shift) (pow58-entry-limbs entry) 0 bn
-                       work woff hn scratch soff))))
-    #-(and avx512ifma avx512vbmi avx512dq)
-    (if (>= hn bn)
-        (mpn-mul rp (+ roff shift) work woff hn (pow58-entry-limbs entry) 0 bn
-                 scratch soff)
-        (mpn-mul rp (+ roff shift) (pow58-entry-limbs entry) 0 bn work woff hn
-                 scratch soff))
-    (let* ((pn (+ shift (mpn-normalize rp (+ roff shift) (+ hn bn))))
-           (ln (%dc-set-str digits (+ start high-len) low-len powtab (1- level)
-                            work woff work (+ woff low-cap)
-                            scratch soff chunks))
-           (copy-low (min ln shift)))
-      (declare (type limb-index pn ln copy-low))
-      (mpn-copy rp roff work woff copy-low)
-      (when (< copy-low shift)
-        (mpn-zero rp (+ roff copy-low) (- shift copy-low)))
-      (when (> ln shift)
-        (let* ((rest-ln (- ln shift))
-               (hi-pn (- pn shift))
-               (c (if (>= hi-pn rest-ln)
-                      (mpn-add rp (+ roff shift) rp (+ roff shift) hi-pn
-                               work (+ woff shift) rest-ln)
-                      (progn
-                        (when (> rest-ln hi-pn)
-                          (mpn-zero rp (+ roff pn) (- rest-ln hi-pn)))
-                        (mpn-add-n rp (+ roff shift) rp (+ roff shift)
-                                   work (+ woff shift) rest-ln)))))
-          (when (plusp c)
-            (let ((out-len (max pn ln)))
-              (setf (aref rp (+ roff out-len)) c)
-              (return-from %dc-set-str (1+ out-len))))))
-      (mpn-normalize rp roff (max pn ln)))))
+    (%mul-by-power rp (+ roff shift) work woff hn entry scratch soff)
+    (let ((pn (+ shift (mpn-normalize rp (+ roff shift) (+ hn bn))))
+          (ln (%dc-set-str digits (+ start high-len) low-len powtab (1- level)
+                           work woff work (+ woff low-cap)
+                           scratch soff chunks)))
+      (declare (type limb-index pn ln))
+      (%add-low-half rp roff pn work woff ln shift))))
 
 (defun %mpn-decode-base58 (digits ones end)
   "Decode validated Base58 digit values DIGITS[ONES..END) (preceded by ONES
