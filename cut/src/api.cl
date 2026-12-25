@@ -137,7 +137,7 @@ READER and advance START to the remaining tail."
 
 (defun %move-reader-tail (reader from new-start)
   "Move what READER holds from offset FROM on to the front of its buffer, which
-grows if that leaves no room. NEW-START is where cutting goes on."
+grows if that leaves no room. NEW-START is where cutting continues."
   (declare (type reader reader)
            (type fixnum from new-start))
   (let ((kept (- (reader-fill reader) from)))

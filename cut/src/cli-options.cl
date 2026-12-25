@@ -145,7 +145,7 @@ locale, or NUL when empty)."
               bytes))))
 
 (defun %whitespace-mode (value)
-  "The mode that the argument VALUE of -w stands for: :TRIMMED for 'trimmed' or
+  "Return the mode that the -w argument VALUE means: :TRIMMED for 'trimmed' or
 an abbreviation of it, and :UNTRIMMED if there is no argument. Any other VALUE
 is a usage error."
   (if (null value)
