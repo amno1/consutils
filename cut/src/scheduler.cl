@@ -103,8 +103,8 @@
 (declaim (inline %cut-lines-from %cut-region-scanned))
 
 (defun %cut-lines-from (plan out sap start from len)
-  "Cut the lines of SAP[START..LEN) one at a time, ending with a line that has no
-delimiter.  FROM is where to look for the first delimiter."
+  "Cut the lines of SAP[START..LEN) one at a time, ending with a line that has
+no delimiter.  FROM is where to look for the first delimiter."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
@@ -201,7 +201,7 @@ Returns the number of retained bytes in DST."
        kept))))
 
 (defun %compact-long-ws-walk (plan walk src start tail-end len dst)
-  "Compact whitespace WALK after scanning SRC[0..TAIL-END) (with LEN >= TAIL-END),
+  "Compact whitespace WALK after scanning SRC[0..TAIL-END) (LEN >= TAIL-END),
 retaining [KEEP-FROM..LEN) in DST and shifting active offsets."
   (declare (type cut-plan plan)
            (type walk walk)

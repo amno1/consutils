@@ -91,7 +91,8 @@ CUT_SIMD (avx512 | avx2 | swar | scalar | none)."
   (ash (ldb (byte 64 0) (* (ash m -7) #x0102040810204080)) -56))
 
 (defmacro %swar-eq-splat (word splat)
-  "Set bit 7 of each byte lane in 64-bit WORD equal to the broadcast byte in SPLAT."
+  "Set bit 7 of each byte lane in 64-bit WORD equal to the broadcast byte in
+  SPLAT."
   (let ((x (gensym "X"))
         (sub (gensym "SUB")))
     `(let* ((,x (logxor ,word ,splat))
@@ -416,7 +417,8 @@ SAP[BASE..BASE+64) (with LIMIT >= BASE+66) into WS. Returns (VALUES WS CARRY)."
     (values nl ws carry)))
 
 (defmacro %loaded-ge-mask/tier (tier v0 v1 threshold)
-  "64-bit mask of bytes >= THRESHOLD (compile-time constant in 128..255) in V0/V1."
+  "64-bit mask of bytes >= THRESHOLD (compile-time constant in 128..255) in
+V0/V1."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((thr (the (integer 128 255) threshold)))
     (case tier

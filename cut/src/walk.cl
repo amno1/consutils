@@ -162,7 +162,8 @@ never split across a buffer refill."
 
 (defun %walk-ws-keep-from (plan walk tail-end)
   "Earliest offset in SAP[0..TAIL-END) that must be retained across reads for a
-whitespace plan. Drops leading blanks, interior blank runs, and unselected fields."
+whitespace plan. Drops leading blanks, interior blank runs, and unselected
+fields."
   (declare (type cut-plan plan)
            (type walk walk)
            (type fixnum tail-end))
@@ -276,7 +277,8 @@ whitespace plan. Drops leading blanks, interior blank runs, and unselected field
     (the fixnum (+ pre 64 (if (= out-delim-len 1) 33 (the fixnum (* 33 out-delim-len)))))))
 
 (defun %resolve-simd-tier (scanner)
-  "Resolve CUT-PLAN-SCANNER (:AVX512, :AVX2, :SWAR, T, or NIL) to a runtime tier."
+  "Resolve CUT-PLAN-SCANNER (:AVX512, :AVX2, :SWAR, T, or NIL) to a runtime
+tier."
   (case scanner
     (:avx512 :avx512)
     (:avx2 :avx2)
