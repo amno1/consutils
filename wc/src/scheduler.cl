@@ -74,6 +74,14 @@ END."
                   do (incf advance)
                   finally (return (the fixnum (+ pos advance))))))))
 
+(declaim (inline %clear-prepad))
+(defun %clear-prepad (sap)
+  "Set the 3 bytes in front of SAP to zero."
+  (declare (type sb-sys:system-area-pointer sap))
+  (setf (sb-sys:sap-ref-8 sap -3) 0
+        (sb-sys:sap-ref-8 sap -2) 0
+        (sb-sys:sap-ref-8 sap -1) 0))
+
 (defun %worker-do-range (fd start stop actual-buf-size dispatch-mask
                          char-mode implementation buf-sap
                          utf8-words-p posixly-correct)
@@ -86,9 +94,7 @@ END."
            (optimize (speed 3) (safety 1))
            ;; The SAP is boxed at the full call to DISPATCH-KERNEL.
            (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (setf (sb-sys:sap-ref-8 buf-sap -3) 0
-        (sb-sys:sap-ref-8 buf-sap -2) 0
-        (sb-sys:sap-ref-8 buf-sap -1) 0)
+  (%clear-prepad buf-sap)
   (let ((t-lines 0)
         (t-words 0)
         (t-chars 0)
