@@ -443,6 +443,25 @@ Specify exactly one of :BYTES, :CHARS, or :FIELDS (e.g. \"2,4\", \"1-3\").
     (resolution "%s.%N")
     (t (date.api:default-date-format))))
 
+(defun %date-of-lines (file tz emit)
+  "Call EMIT with the seconds and nanoseconds of each date line of FILE, where
+\"-\" is standard input, read in the time zone TZ.  Return the list of what EMIT
+returns."
+  (declare (type function emit))
+  (let* ((stdin-p (equal file "-"))
+         (in (if stdin-p
+                 *standard-input*
+                 (open file :direction :input :external-format :utf-8))))
+    (unwind-protect
+         (loop for line = (read-line in nil nil)
+               while line
+               collect (multiple-value-bind (s ns valid)
+                           (date.api:parse-datetime line tz)
+                         (unless valid
+                           (error "date: invalid date ~s" line))
+                         (funcall emit s ns)))
+      (unless stdin-p (close in)))))
+
 (defun date (&key date file format iso-8601 rfc-email rfc-3339 reference
                   resolution set utc debug tz (stream *standard-output*))
   "Display or set the system date and time.
@@ -465,22 +484,7 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
                  (%emit-text txt stream t))))
       (cond
         (file
-         (let ((in-stdin (string= file "-"))
-               (out nil))
-           (let ((in (if in-stdin
-                         *standard-input*
-                         (open file :direction :input :external-format
-                               :utf-8))))
-             (unwind-protect
-                  (loop for line = (read-line in nil nil)
-                        while line
-                        do (multiple-value-bind (s ns valid)
-                               (date.api:parse-datetime line eff-tz)
-                             (unless valid
-                               (error "date: invalid date ~s" line))
-                             (push (emit-ts s ns) out)))
-               (unless in-stdin (close in))))
-           (nreverse out)))
+         (%date-of-lines file eff-tz #'emit-ts))
         (reference
          (multiple-value-bind (s ns err) (date.api:file-mtime reference)
            (when err
