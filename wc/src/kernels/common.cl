@@ -2417,6 +2417,108 @@ characters are counted."
        ,starts-with-vis ,posixly-correct ,chars ,chars-p)))
 
 #+avx512
+(defmacro %word-avx512-non-ascii
+    (sap i c m-ascii word-state prev-in-word words any-event starts-with-vis
+      posixly-correct ws-lut v33 v93 ws-hi-lut ws-lo-lut chars chars-p)
+  "Count the block C, which has bytes over 127 or follows such a block.
+M-ASCII marks the other bytes.  CHARS-P says if characters are counted."
+  `(let* ((lo-nib (avx512bw:u8.64-and ,c +utf8-v0f+))
+          (hi-nib (avx512bw:u8.64-and
+                   (avx512bw:u8.64!
+                    (avx512bw:u16.32-shiftr
+                     (avx512bw:u16.32! ,c) 4))
+                   +utf8-v0f+))
+          (vis-tag (avx512bw:u8.64-and
+                    (avx512bw:u8.64-shuffle +utf8-vis-hi-lut+
+                                            hi-nib)
+                    (avx512bw:u8.64-shuffle +utf8-vis-lo-lut+
+                                            lo-nib)))
+          (guar-lead (mask64-bits
+                      (avx512bw:u8.64-mask/= vis-tag
+                                             +utf8-v00+)))
+          (m-00-9f
+           (%le-mask-64 ,c +utf8-v9f+))
+          (m-00-bf
+           (%le-mask-64 ,c +utf8-vbf+))
+          (m-00-c1
+           (%le-mask-64 ,c +utf8-vc1+))
+          (m-00-df
+           (%le-mask-64 ,c +utf8-vdf+))
+          (m-80-9f (logxor m-00-9f ,m-ascii))
+          (m-cont  (logxor m-00-bf ,m-ascii))
+          (m-c2
+           (%eq-mask-64 ,c +utf8-vc2+))
+          (ws-ascii (if (zerop ,m-ascii) 0
+                        (ws-bits-512 ,c ,ws-lut)))
+          (vis-ascii (if (zerop ,m-ascii) 0
+                         (vis-bits-512 ,c ,v33 ,v93))))
+     (declare (type avx512bw:u8.64 lo-nib hi-nib vis-tag)
+              (type (unsigned-byte 64)
+                    guar-lead m-00-9f m-00-bf m-00-c1 m-00-df
+                    m-80-9f m-cont m-c2 ws-ascii vis-ascii))
+     (if (and (= m-00-df #xFFFFFFFFFFFFFFFF)
+              (zerop (logand ,word-state #xFBFBFE)))
+         ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
+         ;; Arabic, ...)
+         (%word-avx512-two-byte ,sap ,i ,c ,m-ascii m-00-c1
+           m-cont m-c2 m-80-9f guar-lead ws-ascii vis-ascii
+           ,word-state ,prev-in-word ,words ,any-event
+           ,starts-with-vis ,posixly-correct ,chars ,chars-p)
+         ;; General 3/4-byte path
+         (%word-avx512-general ,sap ,i ,c vis-tag ,m-ascii m-cont
+           m-80-9f m-c2 m-00-c1 m-00-df lo-nib hi-nib
+           guar-lead ws-ascii vis-ascii ,ws-hi-lut ,ws-lo-lut
+           ,word-state ,prev-in-word ,words ,any-event
+           ,starts-with-vis ,posixly-correct ,chars ,chars-p))))
+
+#+avx512
+(defmacro %word-avx512-step
+    (sap i loop-end word-state prev-in-word words any-event starts-with-vis
+      lines chars posixly-correct ws-lut lf-vec v33 v93 v7f ws-hi-lut
+      ws-lo-lut lines-p chars-p)
+  "Count the block of 64 bytes at I, if there is one.  LINES-P and CHARS-P
+say what else is counted."
+  `(when (< ,i ,loop-end)
+     (let* ((c (avx512bw:u8.64-sap-ref ,sap ,i))
+            (m-ascii (%le-mask-64 c ,v7f)))
+       (declare (type avx512bw:u8.64 c)
+                (type (unsigned-byte 64) m-ascii))
+       ,@(when lines-p
+           `((incf ,lines (popcount64 (line-bits-512 c ,lf-vec)))))
+       (if (and (zerop ,word-state)
+                (= m-ascii #xFFFFFFFFFFFFFFFF))
+           (progn
+             (step-3state-64! (ws-bits-512 c ,ws-lut)
+                              (vis-bits-512 c ,v33 ,v93)
+                              ,prev-in-word ,words
+                              ,any-event ,starts-with-vis)
+             ,@(when chars-p `((incf ,chars 64))))
+           (%word-avx512-non-ascii ,sap ,i c m-ascii ,word-state
+             ,prev-in-word ,words ,any-event ,starts-with-vis
+             ,posixly-correct ,ws-lut ,v33 ,v93 ,ws-hi-lut ,ws-lo-lut ,chars
+             ,chars-p))
+     (incf ,i 64))))
+
+#+avx512
+(defmacro %word-avx512-finish
+    (sap loop-end size words chars lines prev-in-word any-event
+      starts-with-vis word-state posixly-correct lines-p chars-p)
+  "Count the bytes from LOOP-END to SIZE and return the kernel's values.
+LINES-P and CHARS-P say if lines and characters are counted."
+  `(progn
+     (utf8-word-tail! ,sap ,loop-end ,size ,words ,chars ,lines
+                      ,prev-in-word ,any-event ,starts-with-vis ,word-state
+                      ,posixly-correct :count-lines ,lines-p
+                      :count-chars ,chars-p)
+     (values ,(if lines-p `(the fixnum ,lines) nil)
+             (the fixnum ,words)
+             ,(if chars-p `(the fixnum ,chars) nil)
+             ,prev-in-word
+             ,any-event
+             ,starts-with-vis
+             ,word-state)))
+
+#+avx512
 (defmacro def-utf8-word-avx512-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2459,80 +2561,10 @@ characters are counted."
            (%word-avx512-burst sap i loop-end word-state prev-in-word words
              any-event starts-with-vis lines chars ws-lut lf-vec v33 v93 v7f
              ,lines ,chars)
-           (when (< i loop-end)
-             (let* ((c (avx512bw:u8.64-sap-ref sap i))
-                    (m-ascii (%le-mask-64 c v7f)))
-               (declare (type avx512bw:u8.64 c)
-                        (type (unsigned-byte 64) m-ascii))
-               ,@(when lines
-                   `((incf lines (popcount64 (line-bits-512 c lf-vec)))))
-               (if (and (zerop word-state)
-                        (= m-ascii #xFFFFFFFFFFFFFFFF))
-                   (progn
-                     (step-3state-64! (ws-bits-512 c ws-lut)
-                                      (vis-bits-512 c v33 v93)
-                                      prev-in-word words
-                                      any-event starts-with-vis)
-                     ,@(when chars `((incf chars 64))))
-                   (let* ((lo-nib (avx512bw:u8.64-and c +utf8-v0f+))
-                          (hi-nib (avx512bw:u8.64-and
-                                   (avx512bw:u8.64!
-                                    (avx512bw:u16.32-shiftr
-                                     (avx512bw:u16.32! c) 4))
-                                   +utf8-v0f+))
-                          (vis-tag (avx512bw:u8.64-and
-                                    (avx512bw:u8.64-shuffle +utf8-vis-hi-lut+
-                                                            hi-nib)
-                                    (avx512bw:u8.64-shuffle +utf8-vis-lo-lut+
-                                                            lo-nib)))
-                          (guar-lead (mask64-bits
-                                      (avx512bw:u8.64-mask/= vis-tag
-                                                             +utf8-v00+)))
-                          (m-00-9f
-                           (%le-mask-64 c +utf8-v9f+))
-                          (m-00-bf
-                           (%le-mask-64 c +utf8-vbf+))
-                          (m-00-c1
-                           (%le-mask-64 c +utf8-vc1+))
-                          (m-00-df
-                           (%le-mask-64 c +utf8-vdf+))
-                          (m-80-9f (logxor m-00-9f m-ascii))
-                          (m-cont  (logxor m-00-bf m-ascii))
-                          (m-c2
-                           (%eq-mask-64 c +utf8-vc2+))
-                          (ws-ascii (if (zerop m-ascii) 0
-                                        (ws-bits-512 c ws-lut)))
-                          (vis-ascii (if (zerop m-ascii) 0
-                                         (vis-bits-512 c v33 v93))))
-                     (declare (type avx512bw:u8.64 lo-nib hi-nib vis-tag)
-                              (type (unsigned-byte 64)
-                                    guar-lead m-00-9f m-00-bf m-00-c1 m-00-df
-                                    m-80-9f m-cont m-c2 ws-ascii vis-ascii))
-                     (if (and (= m-00-df #xFFFFFFFFFFFFFFFF)
-                              (zerop (logand word-state #xFBFBFE)))
-                         ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
-                         ;; Arabic, ...)
-                         (%word-avx512-two-byte sap i c m-ascii m-00-c1
-                           m-cont m-c2 m-80-9f guar-lead ws-ascii vis-ascii
-                           word-state prev-in-word words any-event
-                           starts-with-vis posixly-correct chars ,chars)
-                         ;; General 3/4-byte path
-                         (%word-avx512-general sap i c vis-tag m-ascii m-cont
-                           m-80-9f m-c2 m-00-c1 m-00-df lo-nib hi-nib
-                           guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut
-                           word-state prev-in-word words any-event
-                           starts-with-vis posixly-correct chars ,chars))))
-             (incf i 64)))))
-       (utf8-word-tail! sap loop-end size words chars lines
-                        prev-in-word any-event starts-with-vis word-state
-                        posixly-correct :count-lines ,lines
-                        :count-chars ,chars)
-       (values ,(if lines '(the fixnum lines) 'nil)
-               (the fixnum words)
-               ,(if chars '(the fixnum chars) 'nil)
-               prev-in-word
-               any-event
-               starts-with-vis
-               word-state))))
+           (%word-avx512-step sap i loop-end word-state prev-in-word words
+             any-event starts-with-vis lines chars posixly-correct ws-lut
+             lf-vec v33 v93 v7f ws-hi-lut ws-lo-lut ,lines ,chars)))
+       (%word-avx512-finish sap loop-end size words chars lines prev-in-word
+         any-event starts-with-vis word-state posixly-correct ,lines ,chars))))
 
 ;;; kernels/common.cl ends here
