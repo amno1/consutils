@@ -327,6 +327,7 @@ Uses cut's streaming SIMD/SWAR/parallel engine."
                             0
                             (handler-case (sb-posix:open name sb-posix:o-rdonly)
                               (sb-posix:syscall-error (e)
+                                (cut.api:outbuf-flush out)
                                 (format *error-output* "cut: ~a: ~a~%"
                                         name (strerror (sb-posix:syscall-errno e)))
                                 (setf ok nil)
@@ -335,6 +336,7 @@ Uses cut's streaming SIMD/SWAR/parallel engine."
                  (unwind-protect
                       (let ((errno (cut.api:cut-fd plan fd out :threads threads)))
                         (when errno
+                          (cut.api:outbuf-flush out)
                           (format *error-output* "cut: ~a: ~a~%"
                                   name (strerror errno))
                           (setf ok nil)))
