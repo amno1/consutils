@@ -81,7 +81,8 @@ decimal number (leading white space and + allowed); too large is clamped."
                                 :diag-long-arg-p t
                                 :value value :key key)
              (:all (setf (nproc-config-mode config) :all))
-             (:ignore (setf (nproc-config-ignore config) (%parse-ignore value)))
+             (:ignore (setf (nproc-config-ignore config)
+                            (%parse-ignore value)))
              ((:help :version)
               (setf (nproc-config-action config) key)
               (return-from parse-cli-args config)))))

@@ -141,7 +141,8 @@ Returns the number of CPUs in it, or NIL and the errno."
                         (when (equal type "cgroup2")
                           (return (cstr directory))))))))))
 
-(declaim (ftype (function () (values (or null cstring) &optional)) %own-cgroup))
+(declaim (ftype (function () (values (or null cstring) &optional))
+                %own-cgroup))
 (defun %own-cgroup ()
   "The cgroup v2 path of this process (from /proc/self/cgroup), or NIL."
   (values
@@ -150,7 +151,8 @@ Returns the number of CPUs in it, or NIL and the errno."
        (loop for line = (read-line in nil nil)
              while line
              do (let ((line (cstr line)))
-                  (when (and (>= (length line) 4) (string= "0::/" line :end2 4))
+                  (when (and (>= (length line) 4)
+                             (string= "0::/" line :end2 4))
                     (return (subseq line 3)))))))))
 
 (defun %parse-quota (line)
