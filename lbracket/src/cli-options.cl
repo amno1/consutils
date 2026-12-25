@@ -75,7 +75,8 @@ EXPRESSION is true or false and sets exit status.  It is one of:
 
 (defun %print-help-files (stream)
   "Write the file tests and the closing notes to STREAM."
-  (format stream "  FILE1 -ef FILE2   FILE1 and FILE2 have the same device and inode numbers
+  (format stream
+          "  FILE1 -ef FILE2   FILE1 and FILE2 have the same device and inode numbers
   FILE1 -nt FILE2   FILE1 is newer (modification date) than FILE2
   FILE1 -ot FILE2   FILE1 is older than FILE2
 
