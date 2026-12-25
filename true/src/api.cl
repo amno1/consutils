@@ -31,7 +31,8 @@
 ;; further values, so callers could not rely on there being just one.
 (declaim
  (ftype (function (keyword) (values (integer 0 1) &optional)) mode-exit-status)
- (ftype (function (keyword) (values simple-string &optional)) mode-program-name)
+ (ftype (function (keyword) (values simple-string &optional))
+        mode-program-name)
  (ftype (function (list) (values keyword &optional)) classify-args))
 
 ;;; GNU true.c: #define EXIT_STATUS (true_mode != TRUE_TRUE) #define
@@ -60,7 +61,8 @@
    yields :EXIT.
 
    Returns one of :HELP, :VERSION, :EXIT."
-  ;; String comparisons against "--help"/"--version" may dispatch on general STRING.
+  ;; String comparisons against "--help"/"--version" may dispatch on general
+  ;; STRING.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (and args (null (cdr args)))
       (let ((arg (first args)))
