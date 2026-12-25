@@ -16,7 +16,8 @@
 
 ;;; Commentary:
 
-;;; Pure whoami logic: effective-uid lookup and getpwuid wrapper. No stream I/O; library users call CURRENT-USER-NAME.
+;;; Pure whoami logic: effective-uid lookup and getpwuid wrapper.
+;;; There is no stream I/O.  Library users call CURRENT-USER-NAME.
 
 ;;; Code:
 
