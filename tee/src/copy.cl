@@ -186,12 +186,14 @@ alone never needs it."
             (error () -1))))
   (loop while (> n 0)
         do (let ((m (if (>= (job-devnull job) 0)
-                        (%splice rd (null-sap) (job-devnull job) (null-sap) n 0)
+                        (%splice rd (null-sap) (job-devnull job) (null-sap) n
+                                 0)
                         -1)))
              (cond ((> m 0) (decf n m))
                    ((and (< m 0) (= (errno) sb-posix:eintr)))
                    (t
-                    (let ((r (%read rd (%job-buffer job) (min n +buffer-size+))))
+                    (let ((r (%read rd (%job-buffer job)
+                                    (min n +buffer-size+))))
                       (cond ((> r 0) (decf n r))
                             ((and (< r 0) (= (errno) sb-posix:eintr)))
                             (t (return)))))))))
