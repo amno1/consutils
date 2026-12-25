@@ -81,9 +81,21 @@ for f in *; do
 done
 
 echo "== kernels and threads, tiny chunks (state across chunk boundaries)"
+# A build or a CPU may lack a kernel, and cat then refuses to use it.  Only
+# that refusal skips a kernel, so any other error still fails below.
+impls=generic
+skipped=
+for impl in avx2 avx512; do
+    if "$OURS" --implementation=$impl /dev/null 2>&1 |
+            grep -q 'kernel is not available here'; then
+        skipped="$skipped $impl"
+    else
+        impls="$impls $impl"
+    fi
+done
 for f in rand0* rand1* mixed blank-runs crlf2 crcrlf dos exact128 ctrl-nl nl3x; do
     for opts in "-n" "-b" "-s" "-ns" "-bs" "-E" "-sE" "-A" "-nA" "-bsA" "-nsET" "-vT" "-e" "-t"; do
-        for impl in generic avx2 avx512; do
+        for impl in $impls; do
             EXT="--implementation=$impl" check "impl" $f $opts
         done
         for chunk in 1 2 3 7 64 100; do
@@ -204,5 +216,6 @@ CAT_NO_SIMD="" "$OURS" -n a-nl > "$WORK/out/ns" 2>/dev/null \
     && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: CAT_NO_SIMD=\"\""; }
 
 echo
+[ -n "$skipped" ] && echo "skipped kernels that are not available:$skipped"
 echo "$pass passed, $fail failed"
 [ $fail = 0 ]
