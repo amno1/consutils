@@ -101,7 +101,8 @@ not a regular file."
           (error (e) (give-up e))))))
 
 (defun %files0-name (octets from-file)
-  "Return the file name OCTETS write, or NIL, diagnosed, if it cannot be one."
+  "Return the file name that OCTETS spell.  If they cannot be a file name,
+print a message and return NIL."
   ;; Names are strings of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((name (system-string (coerce octets

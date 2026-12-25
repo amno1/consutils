@@ -44,7 +44,7 @@
   nil)
 
 (defun %wc-counted (label lines words chars bytes err)
-  "Return the counts, and whether ERR kept them from being whole.
+  "Return the counts, and whether ERR stopped them from being complete.
 
 A count that stops short is reported under LABEL and kept, as wc does."
   ;; The counts are boxed in a list.

@@ -43,8 +43,8 @@
     (terpri)))
 
 (defun %input-status (file)
-  "Return the status of the input FILE, NIL or \"-\" standing for standard
-input, or NIL if there is none."
+  "Return the status of the input FILE, or NIL if there is none.  A FILE of NIL
+or \"-\" means standard input."
   (if (or (null file) (equal file "-"))
       (fd-status 0)
       (path-status file)))
