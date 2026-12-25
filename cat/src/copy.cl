@@ -218,7 +218,7 @@ and write to OUT. Returns NIL on success, or (VALUES :READ/:WRITE ERRNO)."
       (ignore-errors (sb-posix:close wr)))))
 
 (defun %release-shared (p)
-  "Give back what P holds."
+  "Release what P holds."
   (declare (type shared p))
   ;; The buffer address is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))

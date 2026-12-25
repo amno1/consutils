@@ -85,7 +85,8 @@
     (fmt-flush (output-fmt output) (output-fd output))))
 
 (defun %open-input (output name)
-  "Return a descriptor for the input NAME, or NIL, diagnosed."
+  "Return a descriptor for the input NAME.  If it cannot be opened, print a
+message and return NIL."
   (declare (type output output)
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if (string= name "-")
@@ -97,7 +98,7 @@
           nil))))
 
 (defun %close-input (name fd)
-  "Close the input NAME; return false, diagnosed, if that fails."
+  "Close the input NAME.  If that fails, print a message and return false."
   ;; Names are strings of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (string= name "-")
@@ -147,8 +148,8 @@
     result))
 
 (defun %close-stdin (files)
-  "Close standard input if FILES name it; return false, diagnosed, if that
-fails, as GNU cat does at the end."
+  "Close standard input if FILES name it, as GNU cat does at the end.  If that
+fails, print a message and return false."
   (declare (type list files))
   ;; Names are strings of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
