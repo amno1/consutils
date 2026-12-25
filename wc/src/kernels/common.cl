@@ -1314,6 +1314,114 @@ WS3 and adds to GUAR3."
                         (logand ,e3 sh-e382)
                         t9798)))))))
 
+(defmacro %swar-e-prefixes
+    (c hi lo word-state posixly-correct m-e1 m-e2 m-e3 e3 s-want80 s-e2-80
+      s-e2-81 s-e3-81 s-e3-82 g3-2 ws3 guar3)
+  "Handle the characters that start with E1, E2 or E3, which can be white
+space.  Sets the S masks, WS3 and GUAR3, and adds to G3-2."
+  `(unless (and (zerop ,m-e1) (zerop ,m-e2) (zerop ,m-e3)
+                (zerop (logand ,word-state #x23F800)))
+     (let* ((t-80 (logandc2
+                   ,hi (swar:gen-ge-hi-mask ,lo ,hi #x81)))
+            (sh-e1 (sh1-80 ,m-e1
+                           (ldb (byte 1 11) ,word-state)))
+            (sh-e2 (sh1-80 ,m-e2
+                           (ldb (byte 1 12) ,word-state)))
+            (sh-e3 (sh1-80 ,m-e3
+                           (ldb (byte 1 13) ,word-state)))
+            (s-e3-83 0))
+       (declare (type (unsigned-byte 64) t-80 sh-e1 sh-e2
+                      sh-e3 s-e3-83))
+       (unless (zerop sh-e1)
+         (setf ,s-want80 (logior ,s-want80
+                                (logand sh-e1
+                                        (swar:gen-eq-mask
+                                         ,c #x9A)))))
+       (%swar-e2-second ,hi ,lo sh-e2 t-80 ,s-e2-80
+         ,s-e2-81 ,g3-2)
+       (%swar-e3-second ,c ,hi ,lo sh-e3 ,s-want80 ,s-e3-81
+         ,s-e3-82 s-e3-83 ,g3-2)
+       (%swar-third-bytes ,c ,hi ,lo ,word-state
+         ,posixly-correct ,e3 t-80 ,s-want80 ,s-e2-80
+         ,s-e2-81 ,s-e3-81 ,s-e3-82 ,ws3 ,guar3))))
+
+(defmacro %swar-save-three-byte
+    (word-state end3 guar3 next-ws e3 m-lead3 m-e0 m-ed ok3-2nd m-e1 m-e2
+      m-e3 s-want80 s-e2-80 s-e2-81 s-e3-81 s-e3-82 g3-1 g3-2)
+  "Set END3, add to GUAR3, and add to NEXT-WS what the next word has to
+know about the 3 byte characters."
+  `(setf ,end3 ,e3
+         ,guar3 (logior
+                ,guar3
+                (logand ,e3 (sh1-80
+                            ,g3-2 (ldb (byte 1 20)
+                                      ,word-state))))
+         ,next-ws (logior ,next-ws
+                         (ash (ash ,m-lead3 -63) 1)
+                         (ash (ash ,m-e0 -63) 2)
+                         (ash (ash ,m-ed -63) 3)
+                         (ash (ash ,ok3-2nd -63) 4)
+                         (ash (ash ,m-e1 -63) 11)
+                         (ash (ash ,m-e2 -63) 12)
+                         (ash (ash ,m-e3 -63) 13)
+                         (ash (ash ,s-want80 -63) 14)
+                         (ash (ash ,s-e2-80 -63) 15)
+                         (ash (ash ,s-e2-81 -63) 16)
+                         (ash (ash ,s-e3-81 -63) 17)
+                         (ash (ash ,g3-1 -63) 19)
+                         (ash (ash ,g3-2 -63) 20)
+                         (ash (ash ,s-e3-82 -63) 21))))
+
+(defmacro %swar-three-byte-stage
+    (c hi lo m-lead3 m-cont word-state posixly-correct end3 guar3 ws3 next-ws)
+  "Classify the 3 byte characters of the word C.  Sets END3, GUAR3 and WS3,
+and adds to NEXT-WS."
+  `(unless (and (zerop ,m-lead3)
+                (zerop (logand ,word-state #x3BF81E)))
+     (let* ((m-ge-e4 (swar:gen-ge-hi-mask ,lo ,hi #xE4))
+            (m-e0-e3 (logandc2 ,m-lead3 m-ge-e4))
+            (m-e0 0) (m-e1 0) (m-e2 0) (m-e3 0)
+            (m-ed (if (zerop ,m-lead3) 0
+                      (swar:gen-eq-mask ,c #xED))))
+       (declare (type (unsigned-byte 64)
+                      m-ge-e4 m-e0-e3 m-e0 m-e1 m-e2 m-e3
+                      m-ed))
+       (%swar-split-e0-e3 ,c m-e0-e3 m-e0 m-e1 m-e2 m-e3)
+       (let* ((sh-l3 (sh1-80 ,m-lead3
+                             (ldb (byte 1 1) ,word-state)))
+              (sh-e0 (sh1-80 m-e0 (ldb (byte 1 2) ,word-state)))
+              (sh-ed (sh1-80 m-ed (ldb (byte 1 3) ,word-state)))
+              (ok3-2nd
+                (%swar-second-of-three ,hi ,lo sh-l3 sh-e0
+                  sh-ed ,m-cont))
+              (e3 (logand ,m-cont
+                          (sh1-80 ok3-2nd (ldb (byte 1 4)
+                                               ,word-state))))
+              (g3-1 (if (zerop ,m-lead3)
+                        0
+                        (logandc2
+                         (logandc2 (logand ,m-lead3 m-ge-e4)
+                                   (swar:gen-ge-hi-mask ,lo ,hi
+                                                        #xEF))
+                         (logior m-ed
+                                 (swar:gen-eq-mask ,c #xEA)))))
+              (g3-2 (logand ok3-2nd
+                            (sh1-80 g3-1 (ldb (byte 1 19)
+                                              ,word-state))))
+              (s-want80 0) (s-e2-80 0) (s-e2-81 0)
+              (s-e3-81 0) (s-e3-82 0))
+         (declare (type (unsigned-byte 64)
+                        sh-l3 sh-e0 sh-ed ok3-2nd e3 g3-1 g3-2
+                        s-want80 s-e2-80 s-e2-81 s-e3-81
+                        s-e3-82))
+         ;; E1/E2/E3 prefix + Kana/Symbol/WS3 (gated)
+         (%swar-e-prefixes ,c ,hi ,lo ,word-state ,posixly-correct
+           m-e1 m-e2 m-e3 e3 s-want80 s-e2-80 s-e2-81 s-e3-81
+           s-e3-82 g3-2 ,ws3 ,guar3)
+         (%swar-save-three-byte ,word-state ,end3 ,guar3 ,next-ws
+           e3 ,m-lead3 m-e0 m-ed ok3-2nd m-e1 m-e2 m-e3
+           s-want80 s-e2-80 s-e2-81 s-e3-81 s-e3-82 g3-1 g3-2)))))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
      (declaim (notinline ,name)
@@ -1384,91 +1492,8 @@ WS3 and adds to GUAR3."
                    (%swar-two-byte-stage c hi lo m-lead2 m-cont word-state
                      posixly-correct end2 guar2 c1-ctrl ws2 next-ws)
                    ;; Stage 2: 3-byte + Kana/Symbol Tier-1 + WS3 (gated)
-                   (unless (and (zerop m-lead3)
-                                (zerop (logand word-state #x3BF81E)))
-                     (let* ((m-ge-e4 (swar:gen-ge-hi-mask lo hi #xE4))
-                            (m-e0-e3 (logandc2 m-lead3 m-ge-e4))
-                            (m-e0 0) (m-e1 0) (m-e2 0) (m-e3 0)
-                            (m-ed (if (zerop m-lead3) 0
-                                      (swar:gen-eq-mask c #xED))))
-                       (declare (type (unsigned-byte 64)
-                                      m-ge-e4 m-e0-e3 m-e0 m-e1 m-e2 m-e3
-                                      m-ed))
-                       (%swar-split-e0-e3 c m-e0-e3 m-e0 m-e1 m-e2 m-e3)
-                       (let* ((sh-l3 (sh1-80 m-lead3
-                                             (ldb (byte 1 1) word-state)))
-                              (sh-e0 (sh1-80 m-e0 (ldb (byte 1 2) word-state)))
-                              (sh-ed (sh1-80 m-ed (ldb (byte 1 3) word-state)))
-                              (ok3-2nd
-                                (%swar-second-of-three hi lo sh-l3 sh-e0
-                                  sh-ed m-cont))
-                              (e3 (logand m-cont
-                                          (sh1-80 ok3-2nd (ldb (byte 1 4)
-                                                               word-state))))
-                              (g3-1 (if (zerop m-lead3)
-                                        0
-                                        (logandc2
-                                         (logandc2 (logand m-lead3 m-ge-e4)
-                                                   (swar:gen-ge-hi-mask lo hi
-                                                                        #xEF))
-                                         (logior m-ed
-                                                 (swar:gen-eq-mask c #xEA)))))
-                              (g3-2 (logand ok3-2nd
-                                            (sh1-80 g3-1 (ldb (byte 1 19)
-                                                              word-state))))
-                              (s-want80 0) (s-e2-80 0) (s-e2-81 0)
-                              (s-e3-81 0) (s-e3-82 0))
-                         (declare (type (unsigned-byte 64)
-                                        sh-l3 sh-e0 sh-ed ok3-2nd e3 g3-1 g3-2
-                                        s-want80 s-e2-80 s-e2-81 s-e3-81
-                                        s-e3-82))
-                         ;; E1/E2/E3 prefix + Kana/Symbol/WS3 (gated)
-                         (unless (and (zerop m-e1) (zerop m-e2) (zerop m-e3)
-                                      (zerop (logand word-state #x23F800)))
-                           (let* ((t-80 (logandc2
-                                         hi (swar:gen-ge-hi-mask lo hi #x81)))
-                                  (sh-e1 (sh1-80 m-e1
-                                                 (ldb (byte 1 11) word-state)))
-                                  (sh-e2 (sh1-80 m-e2
-                                                 (ldb (byte 1 12) word-state)))
-                                  (sh-e3 (sh1-80 m-e3
-                                                 (ldb (byte 1 13) word-state)))
-                                  (s-e3-83 0))
-                             (declare (type (unsigned-byte 64) t-80 sh-e1 sh-e2
-                                            sh-e3 s-e3-83))
-                             (unless (zerop sh-e1)
-                               (setf s-want80 (logior s-want80
-                                                      (logand sh-e1
-                                                              (swar:gen-eq-mask
-                                                               c #x9A)))))
-                             (%swar-e2-second hi lo sh-e2 t-80 s-e2-80
-                               s-e2-81 g3-2)
-                             (%swar-e3-second c hi lo sh-e3 s-want80 s-e3-81
-                               s-e3-82 s-e3-83 g3-2)
-                             (%swar-third-bytes c hi lo word-state
-                               posixly-correct e3 t-80 s-want80 s-e2-80
-                               s-e2-81 s-e3-81 s-e3-82 ws3 guar3)))
-                         (setf end3 e3
-                               guar3 (logior
-                                      guar3
-                                      (logand e3 (sh1-80
-                                                  g3-2 (ldb (byte 1 20)
-                                                            word-state))))
-                               next-ws (logior next-ws
-                                               (ash (ash m-lead3 -63) 1)
-                                               (ash (ash m-e0 -63) 2)
-                                               (ash (ash m-ed -63) 3)
-                                               (ash (ash ok3-2nd -63) 4)
-                                               (ash (ash m-e1 -63) 11)
-                                               (ash (ash m-e2 -63) 12)
-                                               (ash (ash m-e3 -63) 13)
-                                               (ash (ash s-want80 -63) 14)
-                                               (ash (ash s-e2-80 -63) 15)
-                                               (ash (ash s-e2-81 -63) 16)
-                                               (ash (ash s-e3-81 -63) 17)
-                                               (ash (ash g3-1 -63) 19)
-                                               (ash (ash g3-2 -63) 20)
-                                               (ash (ash s-e3-82 -63) 21))))))
+                   (%swar-three-byte-stage c hi lo m-lead3 m-cont word-state
+                     posixly-correct end3 guar3 ws3 next-ws)
                    ;; Stage 3: 4-byte + Emoji Tier-1 (gated)
                    (unless (and (zerop m-ge-f0)
                                 (zerop (logand word-state #xC003E0)))
