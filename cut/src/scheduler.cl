@@ -303,8 +303,6 @@ needed at DST.  Return the number of bytes kept and where to go on scanning."
            (type walk walk)
            (type sb-sys:system-area-pointer line dst)
            (type buffer-index len))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
   (%scan-long-part plan out walk line 0 len dst))
 
@@ -327,8 +325,6 @@ and otherwise NIL, the number of bytes kept, and where to go on scanning."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index resume fill))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((nl (find-byte sap resume fill (cut-plan-line-delim plan))))
     (declare (type fixnum nl))
     (cond
@@ -581,8 +577,6 @@ success, or 0 if JOB is aborted."
            (type pturn turn)
            (type sb-sys:system-area-pointer src)
            (type fixnum n))
-  ;; The pointer is boxed when this is called through the write function.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((pjob-aborted job) 0)
     ((not (%pjob-acquire-turn job turn)) 0)
@@ -601,7 +595,6 @@ stop."
            (type walk walk)
            (type sb-sys:system-area-pointer buf-sap)
            (type fixnum k))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (setf (pturn-k turn) k
         (pturn-held turn) nil
         (outbuf-fill out) 0
