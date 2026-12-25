@@ -99,7 +99,8 @@
     (format t "~%# users=~d~%" count)))
 
 (defun apply-who-option (config key)
-  "Record option KEY in CONFIG; :ASSUMPTIONS-OFF when it picks what to list."
+  "Record option KEY in CONFIG.  Return :ASSUMPTIONS-OFF if it picks what to
+list."
   (case key
     (#\a
      (setf (who-config-need-boottime config) t
@@ -139,7 +140,7 @@
     ((:help :version) key)))
 
 (defun finish-who-config (config assumptions)
-  "Fill in what follows from the options as a whole."
+  "Set the settings of CONFIG that depend on all the options together."
   ;; -a clears SHORT-OUTPUT; default from `assumptions' is users+short.
   (when assumptions
     (setf (who-config-need-users config) t
