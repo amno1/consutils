@@ -214,7 +214,8 @@ simple octet vector."
     ((or (eq whitespace t) (eq whitespace :untrimmed)) :untrimmed)
     ((eq whitespace :trimmed) :trimmed)
     ((and (stringp whitespace) (string-equal whitespace "trimmed")) :trimmed)
-    (t (error "cut: invalid whitespace mode ~s (expected NIL, T, :UNTRIMMED, or :TRIMMED)"
+    (t (error "cut: invalid whitespace mode ~s (expected NIL, T, ~
+               :UNTRIMMED, or :TRIMMED)"
               whitespace))))
 
 (defun %cut-mode (bytes chars fields)
@@ -361,19 +362,24 @@ Uses cut's streaming SIMD/SWAR/parallel engine."
        (cut.api:with-outbuf (out out-fd)
          (let ((ok t))
            (dolist (item file-list)
-             (let* ((name (if (pathnamep item) (namestring item) (string item)))
+             (let* ((name (if (pathnamep item)
+                              (namestring item)
+                              (string item)))
                     (fd (if (string= name "-")
                             0
-                            (handler-case (sb-posix:open name sb-posix:o-rdonly)
+                            (handler-case
+                                (sb-posix:open name sb-posix:o-rdonly)
                               (sb-posix:syscall-error (e)
                                 (cut.api:outbuf-flush out)
                                 (format *error-output* "cut: ~a: ~a~%"
-                                        name (strerror (sb-posix:syscall-errno e)))
+                                        name
+                                        (strerror (sb-posix:syscall-errno e)))
                                 (setf ok nil)
                                 nil)))))
                (when fd
                  (unwind-protect
-                      (let ((errno (cut.api:cut-fd plan fd out :threads threads)))
+                      (let ((errno (cut.api:cut-fd plan fd out
+                                                   :threads threads)))
                         (when errno
                           (cut.api:outbuf-flush out)
                           (format *error-output* "cut: ~a: ~a~%"
@@ -453,8 +459,9 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
          (use-c (not (null rfc-email)))
          (eff-tz (or tz (when utc "UTC0") (sb-ext:posix-getenv "TZ"))))
     (labels ((emit-ts (sec nsec)
-               (let ((txt
-                      (or (date.api:format-date fmt sec nsec eff-tz use-c) "")))
+               (let ((txt (or (date.api:format-date fmt sec nsec
+                                                    eff-tz use-c)
+                              "")))
                  (%emit-text txt stream t))))
       (cond
         (file
@@ -484,7 +491,8 @@ Supports -d DATE, -f FILE, +FORMAT, -I ISO-8601, -R RFC-EMAIL, --rfc-3339,
            (emit-ts s ns)))
         ((or date set)
          (let ((ds (or set date)))
-           (multiple-value-bind (s ns valid) (date.api:parse-datetime ds eff-tz)
+           (multiple-value-bind (s ns valid)
+               (date.api:parse-datetime ds eff-tz)
              (unless valid
                (error "date: invalid date ~s" ds))
              (when set
@@ -506,7 +514,8 @@ NAMES is a list. If STREAM is non-nil, writes formatted output to STREAM."
             (dirname.api:output-dirname name :zero zero :quote quote
                                         :stream stream)
             (dirname.api:dirname name)))
-      (let* ((list (mapcar (lambda (n) (if (pathnamep n) (namestring n) n)) names))
+      (let* ((list (mapcar (lambda (n) (if (pathnamep n) (namestring n) n))
+                           names))
              (results (mapcar #'dirname.api:dirname list)))
         (when stream
           (dirname.api:dirname-batch list :zero zero :quote quote
@@ -826,8 +835,8 @@ specified USERS (string or list of strings)."
 ;; Public Lisp API: ids, names and streams are whatever callers and the system
 ;; give, so the notes about generic arguments are muffled.
 (defun %id-numbers (username)
-  "Return the real and effective user and group IDs of USERNAME or of us, and
-the name to look up the groups of."
+  "Return the real and effective user and group IDs of USERNAME or of us.  Also
+return the name whose groups should be looked up."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (if username
       (multiple-value-bind (uid gid name) (id.api:lookup-user-spec username)
@@ -838,8 +847,8 @@ the name to look up the groups of."
               (sb-posix:getgid) (sb-posix:getegid) nil)))
 
 (defun %id-gids (name egid rgid)
-  "Return the group IDs of the user NAME, or of us when NAME is NIL, the real
-and effective first."
+  "Return the group IDs of the user NAME, or of us when NAME is NIL.  The real
+and effective group IDs come first."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((extra (if name
                    (id.api:user-groups name rgid)
@@ -1089,7 +1098,8 @@ string (or NIL if unset). With a list of variables, returns an alist of
                collect (cons name (first vals))))))))
 
 (defun %printf-stream (arguments)
-  "Return the stream ARGUMENTS end by naming, and the arguments before it."
+  "ARGUMENTS may end with :STREAM and a stream.  Return that stream and the
+arguments before it."
   (declare (type list arguments))
   ;; The arguments are of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -1283,7 +1293,8 @@ like \"0.5s\", \"2m\", \"1h\"). Returns T."
 FORMATS is a cons of the format for most files and the one for devices."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((info (stat.api:query-statx file dereference (or cached :default) mask)))
+  (let ((info (stat.api:query-statx file dereference (or cached :default)
+                                    mask)))
     (and info
          (let ((type (stat.api:mode-type (stat.api:statx-info-mode info))))
            (not (stat.api:print-formatted
@@ -1325,7 +1336,8 @@ STREAM. Supports -L DEREFERENCE, -f FILE-SYSTEM, -c FORMAT, --printf PRINTF,
     ok))
 
 (defun %stdbuf-mode (stream value)
-  "Return the mode VALUE asks of STREAM, or NIL when VALUE is NIL."
+  "Return the buffering mode that VALUE asks for on STREAM, or NIL when VALUE
+is NIL."
   ;; Public Lisp API: the value is of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when value
@@ -1429,7 +1441,7 @@ Returns T."
     t))
 
 (defun %tee-once (octets)
-  "Return a source giving the bytes OCTETS."
+  "Return a source that gives the bytes of OCTETS."
   ;; The vector and its end are returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((rest octets))
@@ -1438,8 +1450,9 @@ Returns T."
         (values (shiftf rest nil) (length octets))))))
 
 (defun %tee-source (input)
-  "Return a function giving the bytes of INPUT a piece at a time, as a vector
-and the end of what to use of it, and NIL when there are no more."
+  "Return a function that gives the bytes of INPUT a piece at a time.  Each
+call returns a vector and how much of it to use, or NIL when there are no
+more."
   ;; Public Lisp API: the input is of any kind.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (etypecase input
@@ -1591,12 +1604,13 @@ Returns the child or timeout exit status."
                       (error "timeout: invalid time interval ~s" duration))))
          (ka (cond ((null kill-after) 0.0d0)
                    ((numberp kill-after) (coerce kill-after 'double-float))
-                   (t (or
-                       (timeout.api:parse-duration (princ-to-string kill-after))
-                       (error "timeout: invalid kill-after ~s" kill-after)))))
+                   (t (or (timeout.api:parse-duration
+                           (princ-to-string kill-after))
+                           (error "timeout: invalid kill-after ~s" kill-after)))))
          (sig (cond ((null signal) 15)
                     ((integerp signal) signal)
-                    (t (or (timeout.api:operand-to-sig (princ-to-string signal))
+                    (t (or (timeout.api:operand-to-sig
+                            (princ-to-string signal))
                            (error "timeout: invalid signal ~s" signal)))))
          (cmd-list (%ensure-list command)))
     (unless (>= dur 0)
@@ -1738,7 +1752,8 @@ formatted lines to STREAM when non-nil."
                  runlevel short time users writable count am-i
                  (stream *standard-output*))
   "Report information about currently logged-in users to STREAM, supporting GNU
-who options (-a -b -d -H -u -l --lookup -T -p -r -q -s -t -w -m). USERS and IDLE
+who options (-a -b -d -H -u -l --lookup -T -p -r -q -s -t -w -m).  USERS and
+IDLE
 both stand for -u, COUNT for -q. Returns 0."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
