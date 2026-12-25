@@ -165,7 +165,8 @@
   (when (/= egid rgid)
     (multiple-value-bind (egn egerr) (group-name egid)
       (%emit-id-tag " egid" egid egn egerr)))
-  (multiple-value-bind (groups err) (%fetch-full-groups username ruid euid egid)
+  (multiple-value-bind (groups err)
+      (%fetch-full-groups username ruid euid egid)
     (if (eq groups :error)
         (%groups-error username err)
         (progn
