@@ -436,6 +436,54 @@ trailing line that extends past IN[0..HAVE). Returns T if JOB aborted."
 
 ;;; Chunk execution & turn-ordered flushing
 
+(declaim (inline %first-owned-line %cut-owned-lines))
+
+(defun %first-owned-line (job in k in-chunk)
+  "Return the offset in IN of the first line that chunk K owns, or NIL if it
+owns none.  IN-CHUNK is the number of bytes of the chunk in IN."
+  (declare (type pjob job)
+           (type sb-sys:system-area-pointer in)
+           (type fixnum k in-chunk))
+  (let ((line-delim (cut-plan-line-delim (pjob-plan job))))
+    (cond
+      ((zerop in-chunk) nil)
+      ((or (zerop k) (= (sb-sys:sap-ref-8 in -1) line-delim)) 0)
+      (t
+       (let ((nl (find-byte in 0 in-chunk line-delim)))
+         (declare (type fixnum nl))
+         (unless (or (< nl 0) (= (1+ nl) in-chunk))
+           (1+ nl)))))))
+
+(defun %cut-owned-lines (job out walk in off rel-start in-chunk have eof-p)
+  "Cut the lines of the chunk in IN that start at REL-START or later, the last
+one up to its end even past IN-CHUNK.  EOF-P is true when IN holds the end of
+the region.  Return true if JOB aborted."
+  (declare (type pjob job)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer in)
+           (type fixnum off rel-start in-chunk have))
+  ;; The pointer is boxed when it is passed to a function that is not inline.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((plan (pjob-plan job))
+         (line-delim (cut-plan-line-delim plan))
+         (end (cond
+                ((or (= (sb-sys:sap-ref-8 in (1- in-chunk)) line-delim)
+                     (= (+ off in-chunk) (pjob-end job)))
+                 in-chunk)
+                (t
+                 (let ((tail-nl (find-byte in in-chunk have line-delim)))
+                   (declare (type fixnum tail-nl))
+                   (cond ((>= tail-nl 0) (1+ tail-nl))
+                         (eof-p have)))))))
+    (if end
+        (progn
+          (%cut-region plan out walk (sb-sys:sap+ in rel-start)
+                       (the buffer-index (- (the fixnum end) rel-start)))
+          nil)
+        (%cut-long-trailing-line job plan out walk in off rel-start in-chunk
+                                 have))))
+
 (defun %pjob-cut-chunk (job out walk in k)
   "Cut chunk K from JOB into OUT, reusing WALK. Direct overflow writes go
 through OUT's WRITE-FN (which acquires TURN and writes straight from SRC with
@@ -446,9 +494,7 @@ no heap spill). Returns T on abort."
            (type sb-sys:system-area-pointer in)
            (type fixnum k))
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((plan (pjob-plan job))
-         (line-delim (cut-plan-line-delim plan))
-         (file-start (pjob-start job))
+  (let* ((file-start (pjob-start job))
          (file-end (pjob-end job))
          (chunk (pjob-chunk job))
          (off (+ file-start (* k chunk)))
@@ -466,41 +512,14 @@ no heap spill). Returns T on abort."
         (return-from %pjob-cut-chunk t))
       (let* ((have (max 0 (- got nback)))
              (in-chunk (min nominal have))
-             (eof-in-buf (or (= (+ off have) file-end) (< got want))))
+             (eof-p (or (= (+ off have) file-end) (< got want)))
+             (rel-start (%first-owned-line job in k in-chunk)))
         (declare (type fixnum have in-chunk))
-        (when (zerop in-chunk)
-          (return-from %pjob-cut-chunk nil))
-        ;; Determine start of first owned line in IN[0..IN-CHUNK).
-        (let ((rel-start 0))
-          (declare (type fixnum rel-start))
-          (when (and (> k 0) (/= (sb-sys:sap-ref-8 in -1) line-delim))
-            (let ((nl (find-byte in 0 in-chunk line-delim)))
-              (declare (type fixnum nl))
-              (when (or (< nl 0) (= (1+ nl) in-chunk))
-                (return-from %pjob-cut-chunk nil))
-              (setf rel-start (1+ nl))))
-          ;; Cut owned lines.
-          (let ((aborted nil))
-            (cond
-              ((or (= (sb-sys:sap-ref-8 in (1- in-chunk)) line-delim)
-                   (= (+ off in-chunk) file-end))
-               (%cut-region plan out walk (sb-sys:sap+ in rel-start)
-                            (the buffer-index (- in-chunk rel-start))))
-              (t
-               (let ((tail-nl (find-byte in in-chunk have line-delim)))
-                 (declare (type fixnum tail-nl))
-                 (cond
-                   ((>= tail-nl 0)
-                    (%cut-region plan out walk (sb-sys:sap+ in rel-start)
-                                 (the buffer-index (- (1+ tail-nl) rel-start))))
-                   (eof-in-buf
-                    (%cut-region plan out walk (sb-sys:sap+ in rel-start)
-                                 (the buffer-index (- have rel-start))))
-                   (t
-                    (setf aborted
-                          (%cut-long-trailing-line job plan out walk in off
-                                                   rel-start in-chunk have)))))))
-            (or aborted (not (null (outbuf-error out))) (pjob-aborted job))))))))
+        (when rel-start
+          (or (%cut-owned-lines job out walk in off rel-start in-chunk have
+                                eof-p)
+              (not (null (outbuf-error out)))
+              (pjob-aborted job)))))))
 
 (defun %pjob-worker (job buf-sap)
   (declare (type pjob job)
