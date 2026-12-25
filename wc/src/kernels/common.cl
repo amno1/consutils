@@ -1235,6 +1235,85 @@ adds to S-WANT80 and G3-2."
              ,s-e3-83  se383
              ,g3-2     (logior ,g3-2 se380 ,s-e3-83)))))
 
+(defmacro %swar-after-e280 (c hi lo sh-e280 posixly-correct w3)
+  "Add to W3 the third bytes after E2 80, in SH-E280, that make white
+space."
+  `(unless (zerop ,sh-e280)
+     (let* ((t808a (logandc2 ,hi
+                             (swar:gen-ge-hi-mask
+                              ,lo ,hi #x8B)))
+            (ta8a9 (logandc2 (swar:gen-ge-hi-mask
+                              ,lo ,hi #xA8)
+                             (swar:gen-ge-hi-mask
+                              ,lo ,hi #xAA)))
+            (b3 (if ,posixly-correct
+                    (logior (logandc2
+                             t808a
+                             (swar:gen-eq-mask
+                              ,c #x87))
+                            ta8a9)
+                    (logior t808a ta8a9
+                            (swar:gen-eq-mask
+                             ,c #xAF)))))
+       (setf ,w3 (logior ,w3 (logand ,sh-e280 b3))))))
+
+(defmacro %swar-after-e281 (c hi lo sh-e281 posixly-correct w3)
+  "Add to W3 the third bytes after E2 81, in SH-E281, that make white
+space."
+  `(unless (zerop ,sh-e281)
+     (let ((t-9f (logandc2
+                  (swar:gen-ge-hi-mask ,lo ,hi #x9F)
+                  (swar:gen-ge-hi-mask ,lo ,hi
+                                       #xA0)))
+           (t-a0 (if ,posixly-correct 0
+                     (swar:gen-eq-mask ,c #xA0))))
+       (setf ,w3
+             (logior ,w3
+                     (logand ,sh-e281
+                             (logior t-9f
+                                     t-a0)))))))
+
+(defmacro %swar-third-bytes
+    (c hi lo word-state posixly-correct e3 t-80 s-want80 s-e2-80 s-e2-81
+      s-e3-81 s-e3-82 ws3 guar3)
+  "Look at the third bytes of the 3 byte characters that end in E3.  Sets
+WS3 and adds to GUAR3."
+  `(let ((sh-e280 (sh1-80 ,s-e2-80  (ldb (byte 1 15)
+                                        ,word-state)))
+         (sh-e281 (sh1-80 ,s-e2-81  (ldb (byte 1 16)
+                                        ,word-state)))
+         (sh-e381 (sh1-80 ,s-e3-81  (ldb (byte 1 17)
+                                        ,word-state)))
+         (sh-e382 (sh1-80 ,s-e3-82  (ldb (byte 1 21)
+                                        ,word-state)))
+         (w3 (logand (sh1-80 ,s-want80
+                             (ldb (byte 1 14)
+                                  ,word-state))
+                     ,t-80)))
+     (declare (type (unsigned-byte 64)
+                    sh-e280 sh-e281 sh-e381 sh-e382
+                    w3))
+     (%swar-after-e280 ,c ,hi ,lo sh-e280
+       ,posixly-correct w3)
+     (%swar-after-e281 ,c ,hi ,lo sh-e281
+       ,posixly-correct w3)
+     (setf ,ws3 (logand ,e3 w3))
+     (unless (zerop sh-e381)
+       (setf ,guar3
+             (logior ,guar3
+                     (logandc2 (logand ,e3 sh-e381)
+                               ,t-80))))
+     (unless (zerop sh-e382)
+       (let ((t9798 (logandc2
+                     (swar:gen-ge-hi-mask ,lo ,hi #x97)
+                     (swar:gen-ge-hi-mask ,lo ,hi
+                                          #x99))))
+         (setf ,guar3
+               (logior ,guar3
+                       (logandc2
+                        (logand ,e3 sh-e382)
+                        t9798)))))))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
      (declaim (notinline ,name)
@@ -1366,67 +1445,9 @@ adds to S-WANT80 and G3-2."
                                s-e2-81 g3-2)
                              (%swar-e3-second c hi lo sh-e3 s-want80 s-e3-81
                                s-e3-82 s-e3-83 g3-2)
-                             (let ((sh-e280 (sh1-80 s-e2-80  (ldb (byte 1 15)
-                                                                  word-state)))
-                                   (sh-e281 (sh1-80 s-e2-81  (ldb (byte 1 16)
-                                                                  word-state)))
-                                   (sh-e381 (sh1-80 s-e3-81  (ldb (byte 1 17)
-                                                                  word-state)))
-                                   (sh-e382 (sh1-80 s-e3-82  (ldb (byte 1 21)
-                                                                  word-state)))
-                                   (w3 (logand (sh1-80 s-want80
-                                                       (ldb (byte 1 14)
-                                                            word-state))
-                                               t-80)))
-                               (declare (type (unsigned-byte 64)
-                                              sh-e280 sh-e281 sh-e381 sh-e382
-                                              w3))
-                               (unless (zerop sh-e280)
-                                 (let* ((t808a (logandc2 hi
-                                                         (swar:gen-ge-hi-mask
-                                                          lo hi #x8B)))
-                                        (ta8a9 (logandc2 (swar:gen-ge-hi-mask
-                                                          lo hi #xA8)
-                                                         (swar:gen-ge-hi-mask
-                                                          lo hi #xAA)))
-                                        (b3 (if posixly-correct
-                                                (logior (logandc2
-                                                         t808a
-                                                         (swar:gen-eq-mask
-                                                          c #x87))
-                                                        ta8a9)
-                                                (logior t808a ta8a9
-                                                        (swar:gen-eq-mask
-                                                         c #xAF)))))
-                                   (setf w3 (logior w3 (logand sh-e280 b3)))))
-                               (unless (zerop sh-e281)
-                                 (let ((t-9f (logandc2
-                                              (swar:gen-ge-hi-mask lo hi #x9F)
-                                              (swar:gen-ge-hi-mask lo hi
-                                                                   #xA0)))
-                                       (t-a0 (if posixly-correct 0
-                                                 (swar:gen-eq-mask c #xA0))))
-                                   (setf w3
-                                         (logior w3
-                                                 (logand sh-e281
-                                                         (logior t-9f
-                                                                 t-a0))))))
-                               (setf ws3 (logand e3 w3))
-                               (unless (zerop sh-e381)
-                                 (setf guar3
-                                       (logior guar3
-                                               (logandc2 (logand e3 sh-e381)
-                                                         t-80))))
-                               (unless (zerop sh-e382)
-                                 (let ((t9798 (logandc2
-                                               (swar:gen-ge-hi-mask lo hi #x97)
-                                               (swar:gen-ge-hi-mask lo hi
-                                                                    #x99))))
-                                   (setf guar3
-                                         (logior guar3
-                                                 (logandc2
-                                                  (logand e3 sh-e382)
-                                                  t9798))))))))
+                             (%swar-third-bytes c hi lo word-state
+                               posixly-correct e3 t-80 s-want80 s-e2-80
+                               s-e2-81 s-e3-81 s-e3-82 ws3 guar3)))
                          (setf end3 e3
                                guar3 (logior
                                       guar3
