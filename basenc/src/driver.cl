@@ -62,8 +62,8 @@
 ;;; Encoding of the encodings that have no kernel
 
 (defun read-block (fd buffer)
-  "Fill BUFFER, a byte vector, from the file descriptor FD, short only at the
-end of the input; returns the number of bytes."
+  "Fill the byte vector BUFFER from the file descriptor FD.  It is only left
+partly filled at the end of the input.  Returns the number of bytes."
   (declare (type (simple-array (unsigned-byte 8) (*)) buffer))
   (let ((have 0)
         (size (length buffer)))
@@ -132,7 +132,8 @@ encodes whole 3-byte groups and whole AVX-512 blocks.")
   (error "~a: ~a" what (sb-int:strerror (sb-alien:get-errno))))
 
 (defun read-fully (fd buf size)
-  "Read up to SIZE bytes from FD into BUF; fewer only at end of file."
+  "Read up to SIZE bytes from FD into BUF.  Fewer are only read at end of
+file."
   (declare (type fixnum fd size)
            (type sb-sys:system-area-pointer buf))
   (let ((have 0))

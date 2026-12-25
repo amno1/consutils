@@ -1206,8 +1206,8 @@ leaves remainder in NP[NOFF..+N), and returns carry bit (0)."
                        (mpn-sbpi1-div-qr qp qoff
                                          np (+ noff hi) (* 2 lo)
                                          dp (+ doff hi) lo dinv)
-                       ;; lo = 1 fallback using preinv single-limb? Wait if lo=1,
-                       ;; n >= dc-div-qr-threshold >= 16 => lo >= 8 always!
+                       ;; N is at least 16 here, so LO is at least 8 and we
+                       ;; never get to this branch.
                        0))))
       (declare (type bit q0h))
       ;; Multiply Q_lo (lo) * dp[0..hi) -> scratch[soff..+n)
@@ -1237,8 +1237,7 @@ Returns top quotient limb QH (0 or 1)."
     (when (>= (mpn-cmp np (+ noff qn) dp doff dn) 0)
       (mpn-sub-n np (+ noff qn) np (+ noff qn) dp doff dn)
       (setf qh 1))
-    ;; First handle leading odd chunk of length (qn mod dn) with sbpi1/recursive
-    ;; or step down by DN chunks! Stepping top-down by DN when qn >= dn:
+    ;; Step down from the top in chunks of DN limbs while QN is at least DN.
     (loop while (>= qn dn)
           do (decf qn dn)
              (mpn-dcpi1-div-qr-n qp (+ qoff qn)

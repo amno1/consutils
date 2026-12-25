@@ -478,8 +478,8 @@ DIGITS-WIDTH)."
 
 (declaim (inline %below-power-p))
 (defun %below-power-p (xp xoff xn entry)
-  "Return true if XP[XOFF..+XN) is less than the power of 58 in ENTRY, which
-is found without dividing."
+  "Return true if XP[XOFF..+XN) is less than the power of 58 in ENTRY.  This is
+checked without dividing."
   (declare (type limb-array xp)
            (type limb-index xoff xn)
            (type pow58-entry entry))

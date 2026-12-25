@@ -117,7 +117,7 @@
 ;;; Parser: what getopt_long does, including abbreviated long options
 
 (defun %reject-wrap-size (arg)
-  "Exit, saying that ARG is no wrap size."
+  "Print that ARG is not a valid wrap size, and exit."
   (declare (type string arg))
   ;; The argument is quoted into a new string.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -133,9 +133,9 @@
              always (decimal-digit-char-p (char string i) :ascii))))
 
 (defun parse-wrap-column (arg)
-  "The value of -w ARG as GNU computes it: blanks, a sign and digits, nothing
-else.  A negative or malformed number is an error, one too large for a signed
-64-bit integer means no wrapping."
+  "Return the value of the -w argument ARG as GNU computes it.  It may have
+blanks, a sign and digits, and nothing else.  A negative or malformed number is
+an error.  A number too large for a signed 64-bit integer means no wrapping."
   ;; The wrap size is parsed as an arbitrary-precision integer.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (with-cstrings (arg)
@@ -225,7 +225,7 @@ or --version parsing stops, and its action says which."
               (setf (basenc-config-action config) key)
               (return-from parse-cli-args config))
              (t (setf (basenc-config-encoding-type config) key)))))
-    ;; basenc needs an encoding, before anything is said about the operands
+    ;; We check that basenc has an encoding before we look at the operands.
     (when (and (eq mode :basenc) (null (basenc-config-encoding-type config)))
       (program-usage-failure "missing encoding type"))
     (when (> (length operands) 1)

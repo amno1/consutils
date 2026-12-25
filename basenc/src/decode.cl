@@ -186,15 +186,15 @@ decodable before the fault are written."
       (values o t))))
 
 (defvar *simd-decode* t
-  "False to decode with the portable code only, to test it against the vector
-code.")
+  "Set to NIL to decode with the portable code only, so that it can be tested
+against the vector code.")
 
 (declaim (inline %group-limit))
 (defun %group-limit (simd i n)
   "Return how far to decode group by group from I in N bytes."
   (declare (type (and fixnum unsigned-byte) i)
            (type (and fixnum unsigned-byte) n))
-  ;; With vector code only a few, until it can take over again.
+  ;; With vector code we only decode a few, until it can take over again.
   (if simd (min n (+ i 64)) n))
 
 (defmacro %decode-quads ((vals simd) in i n out o)
@@ -241,8 +241,8 @@ few groups are decoded."
           (multiple-value-setq (i o)
             (decode-base64-avx512-sap in i n out o
                                       (eq (decoder-kind dec) :base64url))))
-        ;; Whole groups of alphabet characters: the common case.  A few at a
-        ;; time when the vector code is there to take over again.
+        ;; Whole groups of alphabet characters are the common case.  We only
+        ;; do a few at a time when the vector code can take over again.
         (%decode-quads (vals simd) in i n out o))
       (when (>= i n) (return))
       (let ((c (u8 in i)))
@@ -489,10 +489,10 @@ few groups are decoded."
 
 (declaim (inline %put-z85-group))
 (defun %put-z85-group (d0 d1 d2 d3 d4 out o)
-  "Write the 4 bytes of the digits D0 to D4 to OUT at O; false if they stand
-for more than 32 bits, which GNU rejects."
-  ;; Callers pass digits of 0 to 84 only. Declaring that would have them
-  ;; checked again here.
+  "Write the 4 bytes of the digits D0 to D4 to OUT at O.  Return false if they
+stand for more than 32 bits, which GNU rejects."
+  ;; Callers only pass digits from 0 to 84.  If we declared that, they would
+  ;; be checked again here.
   (declare (type (signed-byte 8) d0 d1 d2 d3 d4)
            (type sb-sys:system-area-pointer out)
            (type (and fixnum unsigned-byte) o)
@@ -508,8 +508,8 @@ for more than 32 bits, which GNU rejects."
 
 (declaim (inline %z85-whole-groups))
 (defun %z85-whole-groups (vals in i n out o)
-  "Decode the groups of 5 digits at IN from I on, as far as they are whole and
-valid.  Returns the new I and O."
+  "Decode the groups of 5 digits at IN from I on, for as long as they are
+complete and valid.  Returns the new I and O."
   (declare (type s8-table vals)
            (type sb-sys:system-area-pointer in out)
            (type (and fixnum unsigned-byte) i n o)
@@ -580,8 +580,8 @@ valid.  Returns the new I and O."
 
 (declaim (inline %whole-octets))
 (defun %whole-octets (in i n out o msb-first)
-  "Decode the groups of 8 digits at IN from I on, a word at a time, as far as
-they hold nothing but 0 and 1.  Returns the new I and O."
+  "Decode the groups of 8 digits at IN from I on, a word at a time, for as long
+as they contain only 0 and 1.  Returns the new I and O."
   (declare (type sb-sys:system-area-pointer in out)
            (type (and fixnum unsigned-byte) i n o)
            (optimize (speed 3) (safety 1)))
@@ -665,13 +665,13 @@ they hold nothing but 0 and 1.  Returns the new I and O."
 
 #+avx512vbmi
 (defmacro %b58-bad-block ((in digits-sap i nd drop mask63) dv bad fail)
-  "Take what can be taken from a block of 64 bytes where not all are digits.
+  "Handle a block of 64 bytes in which not all bytes are digits.
 DV holds the values of the block and BAD has a bit for each byte which is not a
 digit.  FAIL is evaluated if the byte at I is neither a digit nor a newline."
   `(let ((k (sb-kernel:count-trailing-zeros ,bad)))
      (declare (type (integer 0 63) k))
      (cond
-       ;; The only one is a newline, which is squeezed out.
+       ;; The only such byte is a newline, so we remove it.
        ((and (= (u8 ,in (+ ,i k)) 10)
              (zerop (logand ,bad (1- ,bad))))
         (setf (avx512bw:u8.64-sap-ref-masked ,mask63 ,digits-sap ,nd)

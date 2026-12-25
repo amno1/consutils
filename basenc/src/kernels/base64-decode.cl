@@ -247,7 +247,8 @@ Returns the new I and O, where the portable decoder takes over."
                            (%decode-vector digits mul-bytes mul-words pack))
                      (incf i 64)
                      (incf o 48)
-                     ;; Unwrapped text: worth taking two blocks at a time.
+                     ;; The text is unwrapped, so it is worth taking two
+                     ;; blocks at a time.
                      (if (= clean 0)
                          (setf clean 1)
                          ;; Count again after it, or one clean block would
