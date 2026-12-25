@@ -26,8 +26,8 @@
 
 (defconstant +factor-pipe-buf+ 4096)
 
-;;; Output in whole lines, as factor.c's lbuf_*, so that the lines of factors
-;;; run side by side into one pipe are not cut.
+;;; Output is written in whole lines, as factor.c's lbuf_* does, so that lines
+;;; are not cut when several factor processes write to one pipe.
 (declaim (type (simple-array (unsigned-byte 8) (*)) *lbuf*)
          (type fixnum *lbuf-len*))
 (defvar *lbuf* (make-array (* 2 +factor-pipe-buf+)

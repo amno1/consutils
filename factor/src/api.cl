@@ -351,8 +351,8 @@ found."
                until (> g 1))
          (setf r (* 2 r))
          (when (= g ,n)
-           ;; Q had no factor of N in common before this batch, so one of the
-           ;; batch's differences has one and this ends.
+           ;; Q shared no factor with N before this batch, so one of the
+           ;; differences in the batch does, and the loop ends.
            (loop (setf ys (,step ys)
                        g (gcd (abs (- x ys)) ,n))
                  (when (> g 1)
@@ -384,7 +384,7 @@ found."
   ;; Arbitrary-precision integer arithmetic: generic arithmetic is intended.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (flet ((next (y) (mod (+ (* y y) c) n))
-         ;; The sign of the difference makes none to the gcd.
+         ;; The sign of the difference does not change the gcd.
          (times-difference (q x y) (mod (* q (- x y)) n)))
     (%brent-attempt n integer next times-difference)))
 
