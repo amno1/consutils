@@ -822,8 +822,8 @@ a valid ISO date and followed by a digit, else NIL."
       (t nil))))
 
 (defun %bare-hour-p (tokens)
-  "Return true if the first of TOKENS, the last read first, can only be an hour
-or HHMM."
+  "TOKENS lists the tokens read so far, the latest first.  Return true if the
+latest one can only be an hour or HHMM."
   (declare (type list tokens))
   ;; Tokens are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -837,21 +837,21 @@ or HHMM."
                           :test #'string=))))))
 
 (defun %zone-after-p (out sign rest)
-  "Return true if SIGN and what follows it in REST are the zone of the time
-that the last read token, first of OUT, tells."
+  "OUT lists the tokens read so far, the latest first.  Return true if SIGN and
+what follows it in REST give the zone of the time in the latest token."
   (declare (type list out rest)
            (type string sign))
   ;; Tokens are strings of any length.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (%bare-time-p (first out))
-      ;; A number before a signed count of units stays by itself.
+      ;; A number before a signed count of units is left as it is.
       (and (%bare-hour-p out)
            (let ((unit (if (= (length sign) 1) (second rest) (first rest))))
              (not (and unit (%unit-info (cstr unit))))))))
 
 (defun %join-zones (tokens)
-  "Return TOKENS with a signed number after a time joined to it, as its zone,
-which is what GNU takes it to be."
+  "GNU reads a signed number after a time as its zone.  Return TOKENS with each
+such number joined to its time."
   ;; Tokens are strings of any length.
   (declare (type list tokens)
            (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -1033,7 +1033,8 @@ return remaining TOKS."
   (cdr (assoc low *weekday-names* :test #'string=)))
 
 (defun %dt-set-weekday (st weekday ord)
-  "Record in ST the ORDth day WEEKDAY, 0 being the coming one."
+  "Record in ST the day of the week WEEKDAY.  ORD says which one, and 0 means
+the coming one."
   (declare (type dt-state st)
            (type (integer 0 6) weekday)
            (type fixnum ord))
@@ -1044,7 +1045,7 @@ return remaining TOKS."
   t)
 
 (defun %dt-parse-ordinal-rel (st ord next-tok rest-toks)
-  "Parse the unit or weekday NEXT-TOK that the ordinal ORD counts."
+  "NEXT-TOK follows the ordinal ORD.  Parse it as a unit or a weekday."
   ;; Offsets of any size.
   (declare (type dt-state st)
            (type small ord)
@@ -1186,7 +1187,7 @@ NEXT-TOKS)."
           (t (values nil toks)))))
 
 (defun %dt-new-date (st y m d year-given)
-  "Give ST the date Y M D; return false if it has one."
+  "Set the date of ST to Y, M and D.  Return false if it already has a date."
   (declare (type dt-state st)
            (type fixnum y m d))
   (unless (dt-state-has-date st)
@@ -1195,8 +1196,8 @@ NEXT-TOKS)."
     t))
 
 (defun %dt-new-time (st h mi sec nsec zone)
-  "Give ST the time of day and any ZONE with it; return false if it has a time,
-or a zone and ZONE is one."
+  "Set the time of day of ST, and its zone if ZONE is given.  Return false if
+ST already has a time, or if it has a zone and ZONE is given."
   (declare (type dt-state st)
            (type fixnum h mi sec)
            (type nsec nsec)
@@ -1230,8 +1231,9 @@ already, or NIL."
       (if (%dt-new-time st h mi sec ns zone) :ok :error))))
 
 (defun %dt-parse-number (st tok)
-  "Take the number TOK as GNU does: the year of a date without one, else
-YYYYMMDD, else HH or HHMM.  Returns false if it cannot be that."
+  "Read the number TOK as GNU does.  It is the year if there is a date without
+one, and otherwise YYYYMMDD, or HH or HHMM.  Returns false if it is none of
+these."
   (declare (type dt-state st)
            (type cstring tok))
   ;; Numbers are saturated by PARSE-INT.
@@ -1271,8 +1273,9 @@ and 0 if not, or NIL if localtime_r fails."
 (defvar *local-zones-cache* nil)
 
 (defun %local-zones (tz)
-  "Return the names local time goes by in the zone TZ over the next three
-quarters, each with its summer time hint, -1 where both share a name."
+  "Return the names that local time has in the zone TZ over the next three
+quarters of a year.  Each comes with its summer time hint, which is -1 if both
+use the same name."
   ;; The clock is read and added to.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((now (now-seconds))
@@ -1297,7 +1300,7 @@ quarters, each with its summer time hint, -1 where both share a name."
       zones)))
 
 (defun %dt-parse-local-zone (st tok)
-  "Take TOK if it is a name of the local time zone; return true if so."
+  "If TOK is a name of the local time zone, record it in ST and return true."
   (declare (type dt-state st)
            (type cstring tok))
   ;; The names are strings of any length.
@@ -1348,8 +1351,9 @@ quarters, each with its summer time hint, -1 where both share a name."
              (t (%dt-parse-zone st tok))))))
 
 (defun %dt-after (st toks next had-day)
-  "Return where to go on from NEXT after a step from TOKS, past what GNU only
-allows in that place, or :ERROR.  HAD-DAY says ST had a day of the week."
+  "After a step from TOKS to NEXT, return where parsing should continue, past
+what GNU only allows in that place, or :ERROR.  HAD-DAY says that ST already
+had a day of the week."
   (declare (type dt-state st)
            (type list toks next))
   ;; Words are strings of any length.
@@ -1369,7 +1373,7 @@ allows in that place, or :ERROR.  HAD-DAY says ST had a day of the week."
     (t next)))
 
 (defun %dt-step-in-place (st toks)
-  "Do %DT-STEP, and what follows from where it was."
+  "Call %DT-STEP, and then skip what may follow at that place."
   (declare (type dt-state st)
            (type list toks))
   (let ((had-day (dt-state-weekday st)))
@@ -1442,7 +1446,8 @@ Returns (VALUES OK NEXT-TOKS)."
          (and (= y year) (= m month) (= d day)))))
 
 (defun %dt-weekday-days (st)
-  "Return how many days forward ST's day of the week lies, 0 if it has none."
+  "Return how many days ahead the day of the week of ST is, or 0 if ST has
+none."
   ;; Ordinals are small.
   (declare (type dt-state st)
            (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -1456,7 +1461,7 @@ Returns (VALUES OK NEXT-TOKS)."
                            0)))))))
 
 (defun %dt-default-time (st)
-  "Give ST the current time of day if it only says where to move from now."
+  "If ST only says how far to move from now, give it the current time of day."
   (declare (type dt-state st))
   (when (and (dt-state-has-rel st)
              (not (or (dt-state-has-time st) (dt-state-has-date st)
@@ -1510,7 +1515,7 @@ Returns (VALUES OK NEXT-TOKS)."
 (defun %dt-isdst-hint (st)
   "Return mktime's daylight saving hint for ST.
 
-It is that of now if ST only moves from now."
+If ST only moves from now, it is the hint for now."
   (declare (type dt-state st))
   (cond ((dt-state-local-dst st))
         ((or (dt-state-has-date st) (dt-state-has-time st)
@@ -1543,7 +1548,8 @@ It is that of now if ST only moves from now."
         (the fixnum (sb-sys:signed-sap-ref-64 tm-sap 40))))))
 
 (defun %dt-moved-epoch (st y m d)
-  "Return the epoch of the date Y M D, which ST's months and days led to."
+  "Y, M and D are the date reached by applying the months and days of ST.
+Return its epoch."
   (declare (type dt-state st))
   ;; Epochs of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -1570,8 +1576,8 @@ It is that of now if ST only moves from now."
           (%dt-moved-epoch st ny nm nd)))))
 
 (defun %dt-zone-name-fits-p (st y m d)
-  "Return false if a local zone name says summer time, or not, of a time of
-which that is not so."
+  "Return false if a local zone name says that summer time is in effect, or
+not, and that is wrong for the time."
   (declare (type dt-state st)
            (type fixnum y m d))
   ;; The epoch and struct tm are raw words.
@@ -1580,7 +1586,7 @@ which that is not so."
     (or (null dst)
         (let ((epoch (%local-epoch y m d (dt-state-hour st)
                                    (dt-state-min st) (dt-state-sec st) dst)))
-          ;; mktime moves a time that the hint is wrong about.
+          ;; If the hint is wrong, mktime shifts the time.
           (and epoch
                (with-sap-buffer (time-sap 8)
                  (with-sap-buffer (tm-sap #.+sizeof-tm+)
