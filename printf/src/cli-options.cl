@@ -24,7 +24,8 @@
 
 (in-package :printf)
 
-(defun print-help (&optional (stream *standard-output*))
+(defun %print-help-usage (stream)
+  "Write the usage lines and the escapes to STREAM."
   (format stream "Usage: ~a FORMAT [ARGUMENT]...
   or:  ~a OPTION
 Print ARGUMENT(s) according to FORMAT, or execute according to OPTION:
@@ -52,7 +53,11 @@ FORMAT controls the output as in C printf.  Interpreted sequences are:
   \\uHHHH  Unicode (ISO/IEC 10646) character with hex value HHHH (4 digits)
   \\UHHHHHHHH  Unicode character with hex value HHHHHHHH (8 digits)
 
-  %%      a single %
+" *invocation-name* *invocation-name*))
+
+(defun %print-help-directives (stream)
+  "Write the directives and the closing notes to STREAM."
+  (format stream "  %%      a single %
   %b      ARGUMENT as a string with '\\' escapes interpreted,
           except that octal escapes should have a leading 0 like \\0NNN
   %q      ARGUMENT is printed in a format that can be reused as shell input,
@@ -84,7 +89,12 @@ with examples including usage of width, precision, and flags.
 Your shell may have its own version of printf, which usually supersedes
 the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
-~%~?" *invocation-name* *invocation-name* *help-header* '("printf")))
+~%~?" *help-header* '("printf")))
+
+(defun print-help (&optional (stream *standard-output*))
+  "Write the help text to STREAM."
+  (%print-help-usage stream)
+  (%print-help-directives stream))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "printf" "David MacKenzie" stream))
