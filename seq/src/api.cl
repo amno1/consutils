@@ -199,10 +199,90 @@ HEX-P says they are hexadecimal, the 0x already passed."
                                   5000 -5000 neg-p))
             (values val kind minus dot-pos fraction epos exponent))))))
 
+(defun %exponent-layout (width prec exponent dot-pos frac-len epos)
+  "Return WIDTH and PREC adjusted for the exponent of an operand.  EXPONENT is
+its value, DOT-POS and EPOS are where its point and its e are, and FRAC-LEN is
+the number of digits after the point."
+  (declare (type integer exponent))
+  (let ((exp (max exponent (- +long-max+))))
+    (when prec
+      (incf prec (if (< exp 0) (- exp) (- (min prec exp)))))
+    (cond
+      ((< exp 0)
+       (when (or (null dot-pos) (= epos (1+ dot-pos)))
+         (incf width))
+       (setf exp (- exp)))
+      (t
+       (when (and dot-pos (eql prec 0) (plusp frac-len))
+         (decf width))
+       (decf exp (min frac-len exp))))
+    (values (+ width exp) prec)))
+
+(defun %point-width (arg start dot-pos frac-len)
+  "Return how much the width of ARG changes because of its decimal point at
+DOT-POS.  START is where the number begins, and FRAC-LEN is the number of
+digits after the point."
+  (declare (inline decimal-digit-char-p))
+  (cond
+    ((zerop frac-len) -1)
+    ((or (= dot-pos start)
+         (not (decimal-digit-char-p (char arg (1- dot-pos)) :ascii)))
+     1)
+    (t 0)))
+
+(defun %decimal-layout (arg start dot-pos frac-len epos exponent)
+  "Return the width and the precision of the finite decimal number in ARG.
+START is where it begins.  The other arguments are what %PARSE-FLOAT-DIGITS
+found."
+  (let ((width (- (length arg) start))
+        (prec (when (null dot-pos) 0)))
+    (when dot-pos
+      (setf prec frac-len)
+      (incf width (%point-width arg start dot-pos frac-len)))
+    (if epos
+        (%exponent-layout (- width (- (length arg) epos)) prec exponent
+                          dot-pos frac-len epos)
+        (values width prec))))
+
+(defun %hex-layout (val kind minus-zero-p dot-pos epos)
+  "Return the width and the precision of the hexadecimal number VAL.  Only a
+plain integer has them; DOT-POS and EPOS say if it has a point or exponent."
+  (cond
+    ((or dot-pos epos) (values 0 nil))
+    ((not (eq kind :finite)) (values 0 0))
+    ((and minus-zero-p (zerop val)) (values 2 0))
+    (t (values (length (write-to-string val :base 10)) 0))))
+
+(defun %number-operand (value minus-zero-p width prec)
+  "Return the operand for VALUE.  Too large a PREC counts as unknown, as in
+seq.c."
+  (values (make-seq-operand :value value
+                            :minus-zero-p minus-zero-p
+                            :width (min width +int-max+)
+                            :precision (and prec (< prec +int-max+) prec))
+          nil))
+
+(defun %scan-number (arg start i neg-p)
+  "Read the number whose digits begin at I in ARG, and return the values of
+SCAN-ARG.  START is where the operand begins and NEG-P is its sign."
+  (let ((hex-p (and (<= (+ i 2) (length arg))
+                    (char= (char arg i) #\0)
+                    (char-equal (char arg (1+ i)) #\x))))
+    (multiple-value-bind (val kind minus-zero-p dot-pos frac-len epos exponent)
+        (%parse-float-digits arg (if hex-p (+ i 2) i) hex-p neg-p)
+      (if (eq kind :invalid)
+          (values nil :invalid)
+          (multiple-value-bind (width prec)
+              (cond
+                (hex-p (%hex-layout val kind minus-zero-p dot-pos epos))
+                ((eq kind :finite)
+                 (%decimal-layout arg start dot-pos frac-len epos exponent))
+                (t (values 0 (when (null dot-pos) 0))))
+            (%number-operand val minus-zero-p width prec))))))
+
 (defun scan-arg (arg)
   "Parse command-line operand ARG into a SEQ-OPERAND; returns (values op
 error-kind)."
-  (declare (inline decimal-digit-char-p))
   (with-cstrings (arg)
     (let* ((len (length arg))
            (ws-end (%skip-ws arg))
@@ -212,71 +292,12 @@ error-kind)."
       (multiple-value-bind (neg-p i) (%scan-sign arg ws-end len)
         (when (>= i len)
           (return-from scan-arg (values nil :invalid)))
-        (multiple-value-bind (sval skind sminus)
+        (multiple-value-bind (value kind minus-zero-p)
             (%special-number arg i len neg-p)
-          (when skind
-            (return-from scan-arg
-              (if (eq skind :nan)
-                  (values nil :nan)
-                  (values (make-seq-operand :value sval
-                                            :minus-zero-p sminus
-                                            :width 0
-                                            :precision 0)
-                          nil)))))
-        (let ((hex-p (and (<= (+ i 2) len)
-                          (char= (char arg i) #\0)
-                          (char-equal (char arg (1+ i)) #\x))))
-          (multiple-value-bind (val kind minus-zero-p dot-pos frac-len epos
-                                exponent)
-              (%parse-float-digits arg (if hex-p (+ i 2) i) hex-p neg-p)
-            (when (eq kind :invalid)
-              (return-from scan-arg (values nil :invalid)))
-            (let ((width 0)
-                  (prec (when (and (null dot-pos) (not (and hex-p epos))) 0)))
-              (cond
-                ((and hex-p (null dot-pos) (null epos) (eq kind :finite))
-                 (setf width (if (and minus-zero-p (zerop val))
-                                 2
-                                 (length (write-to-string val :base 10)))))
-                ((and (not hex-p) (eq kind :finite))
-                 (let ((slen (- len start)))
-                   (setf width slen)
-                   (when dot-pos
-                     (setf prec frac-len)
-                     (incf width
-                           (if (zerop frac-len)
-                               -1
-                               (if (or (= dot-pos start)
-                                       (not (decimal-digit-char-p
-                                             (char arg (1- dot-pos)) :ascii)))
-                                   1
-                                   0))))
-                   (when epos
-                     (let ((exp (max exponent (- +long-max+))))
-                       (when prec
-                         (incf prec (if (< exp 0)
-                                        (- exp)
-                                        (- (min prec exp)))))
-                       (decf width (- len epos))
-                       (cond
-                         ((< exp 0)
-                          (when (or (null dot-pos) (= epos (1+ dot-pos)))
-                            (incf width))
-                          (setf exp (- exp)))
-                         (t
-                          (when (and dot-pos (eql prec 0) (plusp frac-len))
-                            (decf width))
-                          (decf exp (min frac-len exp))))
-                       (incf width exp))))))
-              ;; Too large a precision counts as unknown, as in seq.c.
-              (when (and prec (>= prec +int-max+))
-                (setf prec nil))
-              (setf width (min width +int-max+))
-              (values (make-seq-operand :value val
-                                        :minus-zero-p minus-zero-p
-                                        :width width
-                                        :precision prec)
-                      nil))))))))
+          (case kind
+            ((nil) (%scan-number arg start i neg-p))
+            (:nan (values nil :nan))
+            (t (%number-operand value minus-zero-p 0 0))))))))
 
 (defun validate-format (fmt)
   "Validate printf format FMT for seq; returns a double-compatible C format
