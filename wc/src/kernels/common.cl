@@ -2318,6 +2318,105 @@ says if characters are counted."
                         ,starts-with-vis))))
 
 #+avx512
+(defmacro %word-avx512-two-byte
+    (sap i c m-ascii m-00-c1 m-cont m-c2 m-80-9f guar-lead ws-ascii vis-ascii
+      word-state prev-in-word words any-event starts-with-vis posixly-correct
+      chars chars-p)
+  "Count the block C, which holds only 1 and 2 byte characters.  CHARS-P
+says if characters are counted."
+  `(let* ((m-lead2 (logxor #xFFFFFFFFFFFFFFFF ,m-00-c1))
+          (sh-c2 (sh1-64 ,m-c2 (ldb (byte 1 10) ,word-state)))
+          (c1-ctrl (logand sh-c2 ,m-80-9f))
+          (ws2 (if ,posixly-correct
+                   0
+                   (logand sh-c2
+                           (%eq-mask-64 ,c +utf8-va0+))))
+          (sh-l2 (sh1-64 m-lead2 (ldb (byte 1 0) ,word-state)))
+          (end2 (logand ,m-cont sh-l2))
+          (g2 (logand ,guar-lead m-lead2))
+          (sh-g2 (sh1-64 g2 (ldb (byte 1 18) ,word-state)))
+          (guar2 (logand sh-g2 end2))
+          (ws-all (logior ,ws-ascii ws2))
+          (non-ascii-vis (logandc2 end2
+                                   (logior ws2 c1-ctrl)))
+          (needs-check (logandc2 non-ascii-vis guar2))
+          (vis (logior ,vis-ascii non-ascii-vis)))
+     (declare (type (unsigned-byte 64)
+                    m-lead2 sh-c2 c1-ctrl ws2 sh-l2 end2
+                    g2 sh-g2 guar2 ws-all non-ascii-vis
+                    needs-check vis))
+     (setf ,word-state
+           (logior (ldb (byte 1 63) m-lead2)
+                   (ash (ldb (byte 1 63) ,m-c2) 10)
+                   (ash (ldb (byte 1 63) g2) 18)))
+     ,@(when chars-p
+         `((incf ,chars
+                 (popcount64 (logior ,m-ascii end2)))))
+     (unless (zerop needs-check)
+       (tier2-filter-vis-64! ,sap ,i needs-check vis end2 0
+                             ,posixly-correct))
+     (step-3state-64! ws-all vis ,prev-in-word ,words
+                      ,any-event ,starts-with-vis)))
+
+#+avx512
+(defmacro %word-avx512-general
+    (sap i c vis-tag m-ascii m-cont m-80-9f m-c2 m-00-c1 m-00-df lo-nib
+      hi-nib guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut word-state
+      prev-in-word words any-event starts-with-vis posixly-correct chars
+      chars-p)
+  "Count the block C, which has 3 or 4 byte characters.  CHARS-P says if
+characters are counted."
+  `(let* ((ws-tag (avx512bw:u8.64-and
+                   (avx512bw:u8.64-shuffle ,ws-hi-lut
+                                           ,hi-nib)
+                   (avx512bw:u8.64-shuffle ,ws-lo-lut
+                                           ,lo-nib)))
+          (t-80 (%tag-mask-64 ws-tag +utf8-v01+))
+          (t-81 (%tag-mask-64 ws-tag +utf8-v02+))
+          (t-e280-b3 (%tag-mask-64 ws-tag +utf8-v0c+))
+          (t-e281-b3 (%tag-mask-64 ws-tag +utf8-v30+))
+          (t-9a (%tag-mask-64 ws-tag +utf8-v40+))
+          (t-a0 (%tag-mask-64 ws-tag +utf8-v20+))
+          (t-9f (%tag-mask-64 ws-tag +utf8-v10+))
+          (t-82 (%tag-mask-64 ,vis-tag +utf8-v10+))
+          (t-97-98 (%tag-mask-64 ,vis-tag +utf8-v20+))
+          (t-83 (%tag-mask-64 ,vis-tag +utf8-v40+))
+          (m-e2-safe (mask64-bits
+                      (avx512bw:u8.64-mask<=
+                       (avx512bw:u8.64- ,c +utf8-v94+)
+                       +utf8-v17+)))
+          (m-00-ef (%le-mask-64 ,c +utf8-vef+))
+          (has-4b (or (/= m-00-ef #xFFFFFFFFFFFFFFFF)
+                      (not (zerop (logand ,word-state
+                                          #xC003E0)))))
+          (m-lead2 (logxor ,m-00-df ,m-00-c1))
+          (m-lead3 (logxor m-00-ef ,m-00-df))
+          (m-e0    (%eq-mask-64 ,c +utf8-ve0+))
+          (m-ed    (%eq-mask-64 ,c +utf8-ved+))
+          (m-e1    (%eq-mask-64 ,c +utf8-ve1+))
+          (m-e2    (%eq-mask-64 ,c +utf8-ve2+))
+          (m-e3    (%eq-mask-64 ,c +utf8-ve3+))
+          (m-80-8f 0) (m-lead4 0) (m-f0 0) (m-f4 0)
+          (m-emoji-b2 0))
+     (declare (type (unsigned-byte 64)
+                    t-80 t-81 t-e280-b3 t-e281-b3 t-9a
+                    t-a0
+                    t-9f t-82 t-97-98 t-83 m-e2-safe
+                    m-00-ef m-lead2 m-lead3 m-e0 m-ed
+                    m-e1 m-e2 m-e3 m-80-8f m-lead4 m-f0
+                    m-f4 m-emoji-b2))
+     (when has-4b
+       (%word-avx512-four-byte ,c ,vis-tag ,m-ascii
+         m-00-ef m-80-8f m-lead4 m-f0 m-f4 m-emoji-b2))
+     (%word-avx512-classify ,sap ,i ,m-ascii ,m-cont
+       m-lead2 m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4
+       ,m-80-9f m-80-8f ,m-c2 m-e1 m-e2 m-e3 t-80 t-81
+       t-e280-b3 t-e281-b3 t-9a t-a0 t-9f t-82 t-83
+       t-97-98 m-e2-safe m-emoji-b2 ,guar-lead ,ws-ascii
+       ,vis-ascii ,word-state ,prev-in-word ,words ,any-event
+       ,starts-with-vis ,posixly-correct ,chars ,chars-p)))
+
+#+avx512
 (defmacro def-utf8-word-avx512-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2413,89 +2512,16 @@ says if characters are counted."
                               (zerop (logand word-state #xFBFBFE)))
                          ;; Fast 1/2-byte UTF-8 path (Latin, Cyrillic,
                          ;; Arabic, ...)
-                         (let* ((m-lead2 (logxor #xFFFFFFFFFFFFFFFF m-00-c1))
-                                (sh-c2 (sh1-64 m-c2 (ldb (byte 1 10) word-state)))
-                                (c1-ctrl (logand sh-c2 m-80-9f))
-                                (ws2 (if posixly-correct
-                                         0
-                                         (logand sh-c2
-                                                 (%eq-mask-64 c +utf8-va0+))))
-                                (sh-l2 (sh1-64 m-lead2 (ldb (byte 1 0) word-state)))
-                                (end2 (logand m-cont sh-l2))
-                                (g2 (logand guar-lead m-lead2))
-                                (sh-g2 (sh1-64 g2 (ldb (byte 1 18) word-state)))
-                                (guar2 (logand sh-g2 end2))
-                                (ws-all (logior ws-ascii ws2))
-                                (non-ascii-vis (logandc2 end2
-                                                         (logior ws2 c1-ctrl)))
-                                (needs-check (logandc2 non-ascii-vis guar2))
-                                (vis (logior vis-ascii non-ascii-vis)))
-                           (declare (type (unsigned-byte 64)
-                                          m-lead2 sh-c2 c1-ctrl ws2 sh-l2 end2
-                                          g2 sh-g2 guar2 ws-all non-ascii-vis
-                                          needs-check vis))
-                           (setf word-state
-                                 (logior (ldb (byte 1 63) m-lead2)
-                                         (ash (ldb (byte 1 63) m-c2) 10)
-                                         (ash (ldb (byte 1 63) g2) 18)))
-                           ,@(when chars
-                               `((incf chars
-                                       (popcount64 (logior m-ascii end2)))))
-                           (unless (zerop needs-check)
-                             (tier2-filter-vis-64! sap i needs-check vis end2 0
-                                                   posixly-correct))
-                           (step-3state-64! ws-all vis prev-in-word words
-                                            any-event starts-with-vis))
+                         (%word-avx512-two-byte sap i c m-ascii m-00-c1
+                           m-cont m-c2 m-80-9f guar-lead ws-ascii vis-ascii
+                           word-state prev-in-word words any-event
+                           starts-with-vis posixly-correct chars ,chars)
                          ;; General 3/4-byte path
-                         (let* ((ws-tag (avx512bw:u8.64-and
-                                         (avx512bw:u8.64-shuffle ws-hi-lut
-                                                                 hi-nib)
-                                         (avx512bw:u8.64-shuffle ws-lo-lut
-                                                                 lo-nib)))
-                                (t-80 (%tag-mask-64 ws-tag +utf8-v01+))
-                                (t-81 (%tag-mask-64 ws-tag +utf8-v02+))
-                                (t-e280-b3 (%tag-mask-64 ws-tag +utf8-v0c+))
-                                (t-e281-b3 (%tag-mask-64 ws-tag +utf8-v30+))
-                                (t-9a (%tag-mask-64 ws-tag +utf8-v40+))
-                                (t-a0 (%tag-mask-64 ws-tag +utf8-v20+))
-                                (t-9f (%tag-mask-64 ws-tag +utf8-v10+))
-                                (t-82 (%tag-mask-64 vis-tag +utf8-v10+))
-                                (t-97-98 (%tag-mask-64 vis-tag +utf8-v20+))
-                                (t-83 (%tag-mask-64 vis-tag +utf8-v40+))
-                                (m-e2-safe (mask64-bits
-                                            (avx512bw:u8.64-mask<=
-                                             (avx512bw:u8.64- c +utf8-v94+)
-                                             +utf8-v17+)))
-                                (m-00-ef (%le-mask-64 c +utf8-vef+))
-                                (has-4b (or (/= m-00-ef #xFFFFFFFFFFFFFFFF)
-                                            (not (zerop (logand word-state
-                                                                #xC003E0)))))
-                                (m-lead2 (logxor m-00-df m-00-c1))
-                                (m-lead3 (logxor m-00-ef m-00-df))
-                                (m-e0    (%eq-mask-64 c +utf8-ve0+))
-                                (m-ed    (%eq-mask-64 c +utf8-ved+))
-                                (m-e1    (%eq-mask-64 c +utf8-ve1+))
-                                (m-e2    (%eq-mask-64 c +utf8-ve2+))
-                                (m-e3    (%eq-mask-64 c +utf8-ve3+))
-                                (m-80-8f 0) (m-lead4 0) (m-f0 0) (m-f4 0)
-                                (m-emoji-b2 0))
-                           (declare (type (unsigned-byte 64)
-                                          t-80 t-81 t-e280-b3 t-e281-b3 t-9a
-                                          t-a0
-                                          t-9f t-82 t-97-98 t-83 m-e2-safe
-                                          m-00-ef m-lead2 m-lead3 m-e0 m-ed
-                                          m-e1 m-e2 m-e3 m-80-8f m-lead4 m-f0
-                                          m-f4 m-emoji-b2))
-                           (when has-4b
-                             (%word-avx512-four-byte c vis-tag m-ascii
-                               m-00-ef m-80-8f m-lead4 m-f0 m-f4 m-emoji-b2))
-                           (%word-avx512-classify sap i m-ascii m-cont
-                             m-lead2 m-lead3 m-lead4 m-e0 m-ed m-f0 m-f4
-                             m-80-9f m-80-8f m-c2 m-e1 m-e2 m-e3 t-80 t-81
-                             t-e280-b3 t-e281-b3 t-9a t-a0 t-9f t-82 t-83
-                             t-97-98 m-e2-safe m-emoji-b2 guar-lead ws-ascii
-                             vis-ascii word-state prev-in-word words any-event
-                             starts-with-vis posixly-correct chars ,chars)))))
+                         (%word-avx512-general sap i c vis-tag m-ascii m-cont
+                           m-80-9f m-c2 m-00-c1 m-00-df lo-nib hi-nib
+                           guar-lead ws-ascii vis-ascii ws-hi-lut ws-lo-lut
+                           word-state prev-in-word words any-event
+                           starts-with-vis posixly-correct chars ,chars))))
              (incf i 64)))))
        (utf8-word-tail! sap loop-end size words chars lines
                         prev-in-word any-event starts-with-vis word-state
