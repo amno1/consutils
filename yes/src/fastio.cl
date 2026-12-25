@@ -171,7 +171,8 @@ TARGET and PIPE-R are as for %SEND-BUFFER.  Returns (VALUES STARTED ERRNO)."
                (sb-alien:with-alien ((iov (array (sb-alien:unsigned 64) 2)))
                  (sb-kernel:system-area-ub8-copy pattern 0 buf 0 copysize)
                  (repeat-pattern buf copysize size)
-                 (%send-forever target pipe-r (sb-alien:alien-sap iov) buf size))
+                 (%send-forever target pipe-r (sb-alien:alien-sap iov) buf
+                                size))
             (%free buf))))))
 
 (defun splice-write (pattern copysize)
