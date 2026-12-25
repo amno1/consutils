@@ -138,7 +138,7 @@ Paul Eggert, and Jim Meyering"
           collect (nreverse (cdr group)))))
 
 (defun %argmatch-fail (problem value option specs usage-p)
-  "Exit, saying that VALUE is no argument for OPTION, one of SPECS."
+  "Print that VALUE is not a valid argument for OPTION, list SPECS, and exit."
   (let ((message (argmatch-message problem value option (%valid-names specs))))
     (cond (usage-p (program-usage-failure "~a" message))
           (t (diag "~a" message)
@@ -196,7 +196,7 @@ read."
              t))))
 
 (defun %die-bad-value (problem opt-name value)
-  "Exit, saying what PROBLEM the VALUE of the option OPT-NAME has."
+  "Print what PROBLEM there is with VALUE of the option OPT-NAME, and exit."
   (diag (case problem
           (:suffix "invalid suffix in ~a argument ~a")
           (:overflow "~a argument ~a too large")
@@ -306,7 +306,7 @@ Returns false if the value is bad but parsing should go on."
          (du-config-max-depth config)))))
 
 (defun %check-inodes (config)
-  "Warn of what --inodes in CONFIG makes pointless."
+  "Warn about options in CONFIG that have no effect with --inodes."
   (when (and (du-config-inodes config) (du-config-apparent-size config))
     (diag "warning: options --apparent-size and -b are ineffective ~
            with --inodes")))
@@ -326,7 +326,7 @@ Returns false if the value is bad but parsing should go on."
            env))))
 
 (defun %bad-time-style (style problem)
-  "Exit, saying that STYLE is no time style, as PROBLEM says."
+  "Print that STYLE is not a valid time style, as PROBLEM says, and exit."
   (program-usage-failure
    "~a argument ~a for 'time style'~%~
     Valid arguments are:~%~

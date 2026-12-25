@@ -114,7 +114,8 @@
     info))
 
 (defun %status-at (dirfd name follow-p &optional st)
-  "Return the status of NAME in the directory DIRFD, or NIL, leaving the errno.
+  "Return the status of NAME in the directory DIRFD, or NIL with the errno left
+set.
 
 Reuses ST when non-NIL."
   (declare (type (signed-byte 32) dirfd)
@@ -251,7 +252,8 @@ and what number was read.  SIGNED-P says the value is signed."
   (if (sb-ext:posix-getenv "POSIXLY_CORRECT") 512 1024))
 
 (defun %block-size-spec (spec)
-  "Return SPEC, or failing that what the environment says, or NIL."
+  "Return SPEC if it is given, otherwise the value from the environment, or
+NIL."
   (let ((given (or spec
                    (sb-ext:posix-getenv "DU_BLOCK_SIZE")
                    (sb-ext:posix-getenv "BLOCK_SIZE")
@@ -271,7 +273,7 @@ GROUP says to group digits."
 (defun %suffix-options (spec group)
   "Return the printing options of the block size SPEC; GROUP groups digits."
   (declare (type cstring spec))
-  ;; A suffix without a number asks for it to be printed.
+  ;; A suffix given without a number means that it should be printed.
   (let* ((digit (position-if (lambda (c) (decimal-digit-char-p c :ascii)) spec))
          (len (length spec))
          (bare (and (not digit) (plusp len)))

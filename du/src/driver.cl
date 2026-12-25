@@ -471,7 +471,7 @@ its parent, ENTRIES and SUBDIRS."
   (declare (type walk-state state))
   (let* ((frame (first (walk-state-frames state)))
          (link (frame-link frame)))
-    ;; A directory below may have lost the way back here.
+    ;; The walk of a directory below may have left no way back here.
     (if (and (frame-names frame) (>= (dirlink-fd link) 0))
         (let ((name (pop (frame-names frame))))
           (%visit state name nil
@@ -546,8 +546,8 @@ FILES-FROM is what --files0-from named, or NIL."
     index))
 
 (defun %walk-chunk (state name chunk end pending index)
-  "Walk the names ended in the first END bytes of CHUNK; PENDING holds the
-start of one.  Returns INDEX plus the number of names."
+  "Walk the names that end within the first END bytes of CHUNK.  PENDING holds
+the start of the first one.  Returns INDEX plus the number of names."
   (declare (type walk-state state)
            (type string name)
            (type (simple-array (unsigned-byte 8) (*)) chunk)
@@ -583,7 +583,7 @@ start of one.  Returns INDEX plus the number of names."
               ((/= (errno) sb-posix:eintr)
                (%fail state (errno) "~a: read error" (quotef-arg name))
                (return-from %walk-names-from)))))
-    ;; The last name need not be ended.
+    ;; The last name does not need a terminating NUL.
     (when (plusp (length pending))
       (%flush-pending state name pending index))))
 

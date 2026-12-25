@@ -44,8 +44,8 @@
     (ino 0 :type u64)))
 
 (defun %open-directory (dirfd name follow-p)
-  "Return a descriptor of the directory NAME in DIRFD, or -1, leaving the
-errno.  FOLLOW-P allows NAME to be a symbolic link."
+  "Return a descriptor of the directory NAME in DIRFD, or -1 with the errno
+left set.  FOLLOW-P allows NAME to be a symbolic link."
   (declare (type (signed-byte 32) dirfd)
            (type string name))
   ;; The name is encoded by the foreign call.
@@ -109,7 +109,8 @@ be found."
   (let ((parent (dirlink-parent link)))
     (or (null parent)
         (>= (dirlink-fd parent) 0)
-        ;; \"..\" does not lead back from where a link led.
+        ;; After following a link, \"..\" does not lead back to where we
+        ;; came from.
         (let ((fd (%open-directory (dirlink-fd link) ".." nil)))
           (unless (and (>= fd 0) (%same-directory-p fd parent))
             (when (>= fd 0)
