@@ -276,63 +276,67 @@ multiplies for the non-ASCII test."
              (setf dl (logior dl (ash 1 (the (integer 0 63) bit)))))
         finally (return (values nl dl))))
 
+(defmacro %avx2-ws-masks (v0 v1 cn csp ctab utf8-p)
+  "Return the values of %LOADED-WS-MASKS/TIER for two AVX2 vectors."
+  `(values
+    (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,cn))
+            (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,cn))
+                 32))
+    (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,csp))
+            (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,ctab))
+            (ash (logior
+                  (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,csp))
+                  (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,ctab)))
+                 32))
+    (and ,utf8-p
+         (not (zerop (logior (sb-simd-avx2:u8.32-movemask ,v0)
+                             (sb-simd-avx2:u8.32-movemask ,v1)))))))
+
+(defmacro %swar-ws-masks (sap base cn csp ctab utf8-p)
+  "Return the values of %LOADED-WS-MASKS/TIER for the 64 bytes at SAP + BASE."
+  `(let ((nl 0)
+         (ws 0)
+         (high 0))
+     (declare (type (unsigned-byte 64) nl ws high))
+     ,@(loop for off from 0 below 64 by 8
+             collect
+             `(let* ((k (sb-sys:sap-ref-64 ,sap (the fixnum (+ ,base ,off))))
+                     (en (%swar-eq-splat k ,cn))
+                     (es (%swar-eq-splat k ,csp))
+                     (et (%swar-eq-splat k ,ctab)))
+                (declare (type (unsigned-byte 64) k en es et))
+                (setf high (logior high k)
+                      nl (logior nl (the (unsigned-byte 64)
+                                         (ash (%swar-pack-msb en) ,off)))
+                      ws (logior ws (the (unsigned-byte 64)
+                                         (ash (%swar-pack-msb (logior es et))
+                                              ,off))))))
+     (values nl ws (and ,utf8-p (logtest high #x8080808080808080)))))
+
 (defmacro %loaded-ws-masks/tier (tier v0 v1 cn csp ctab utf8-p)
-  "Return (VALUES NL WS HAS-NONASCII) for the 64-byte block loaded in V0 (and V1)."
+  "Return (VALUES NL WS HAS-NONASCII) for the 64-byte block loaded in V0 (and
+V1)."
   (case tier
     (:avx512
      #+cut-avx512bw
-     `(values (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,cn))
-              (logior (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,csp))
-                      (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,ctab)))
-              (and ,utf8-p
-                   (not (zerop (sb-simd-avx512bw:m8.64-value
-                                (sb-simd-avx512bw:u8.64-mask>=
-                                 ,v0 (sb-simd-avx512bw:u8.64-broadcast 128)))))))
+     `(values
+       (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,cn))
+       (logior
+        (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,csp))
+        (sb-simd-avx512bw:m8.64-value (sb-simd-avx512bw:u8.64-mask= ,v0 ,ctab)))
+       (and ,utf8-p
+            (not (zerop (sb-simd-avx512bw:m8.64-value
+                         (sb-simd-avx512bw:u8.64-mask>=
+                          ,v0 (sb-simd-avx512bw:u8.64-broadcast 128)))))))
      #-cut-avx512bw
      (error "SB-SIMD-AVX512BW is not available"))
     (:avx2
      #+cut-avx2
-     `(values (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,cn))
-                      (ash (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,cn)) 32))
-              (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,csp))
-                      (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v0 ,ctab))
-                      (ash (logior (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,csp))
-                                   (sb-simd-avx2:u8.32-movemask (sb-simd-avx2:u8.32= ,v1 ,ctab)))
-                           32))
-              (and ,utf8-p
-                   (not (zerop (logior (sb-simd-avx2:u8.32-movemask ,v0)
-                                       (sb-simd-avx2:u8.32-movemask ,v1))))))
+     `(%avx2-ws-masks ,v0 ,v1 ,cn ,csp ,ctab ,utf8-p)
      #-cut-avx2
      (error "SB-SIMD-AVX2 is not available"))
     (:swar
-     (let ((nl-acc (gensym "NL"))
-           (ws-acc (gensym "WS"))
-           (hi-acc (gensym "HI"))
-           (k (gensym "K"))
-           (en (gensym "EN"))
-           (es (gensym "ES"))
-           (et (gensym "ET")))
-       `(let ((,nl-acc 0)
-              (,ws-acc 0)
-              (,hi-acc 0))
-          (declare (type (unsigned-byte 64) ,nl-acc ,ws-acc ,hi-acc))
-          ,@(loop for off from 0 below 64 by 8
-                  collect
-                  `(let* ((,k (sb-sys:sap-ref-64 ,v0 (the fixnum (+ ,v1 ,off))))
-                          (,en (%swar-eq-splat ,k ,cn))
-                          (,es (%swar-eq-splat ,k ,csp))
-                          (,et (%swar-eq-splat ,k ,ctab)))
-                     (declare (type (unsigned-byte 64) ,k ,en ,es ,et))
-                     (setf ,hi-acc (logior ,hi-acc ,k)
-                           ,nl-acc (logior ,nl-acc
-                                           (the (unsigned-byte 64)
-                                                (ash (%swar-pack-msb ,en) ,off)))
-                           ,ws-acc (logior ,ws-acc
-                                           (the (unsigned-byte 64)
-                                                (ash (%swar-pack-msb (logior ,es ,et)) ,off))))))
-          (values ,nl-acc
-                  ,ws-acc
-                  (and ,utf8-p (logtest ,hi-acc #x8080808080808080))))))))
+     `(%swar-ws-masks ,v0 ,v1 ,cn ,csp ,ctab ,utf8-p))))
 
 (declaim (inline %patch-utf8-blanks %scalar-ws-word-values))
 (defun %patch-utf8-blanks (sap base limit ws)
