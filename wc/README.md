@@ -212,7 +212,7 @@ When it comes to the OS, I have only tested on Linux; I haven't had time to test
 on Windows, and don't have access to other OSes.
 
 > If you do **not** have the custom SBCL branch, everything still builds:
-> `#+avx512` is simply off, and the AVX-512 kernels fall back to AVX2 or generic
+> `#+wc-avx512` is simply off, and the AVX-512 kernels fall back to AVX2 or generic
 > implementations in `dispatch.cl`. You can also force a portable generic build
 > with `WC_NO_SIMD=1` (see [Building](#building)).
 
@@ -226,6 +226,10 @@ on Windows, and don't have access to other OSes.
 else installed. It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock
 `sbcl` otherwise; `make LISP=/path/to/sbcl` picks another SBCL build. `make
 clean` removes built artifacts.
+
+`WC_NO_SIMD=1` builds a portable version without the AVX2 and AVX-512 kernels.
+`make` only looks at file times, so use `make -B` when you switch between the
+two.
 
 ```sh
 make
