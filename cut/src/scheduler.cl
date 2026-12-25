@@ -100,6 +100,51 @@
 
 ;;; Cutting a contiguous region SAP[0..LEN) into OUT
 
+(declaim (inline %cut-lines-from %cut-region-scanned))
+
+(defun %cut-lines-from (plan out sap start from len)
+  "Cut the lines of SAP[START..LEN) one at a time, ending with a line that has no
+delimiter.  FROM is where to look for the first delimiter."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start from len))
+  (loop with line-delim = (cut-plan-line-delim plan)
+        for nl of-type fixnum = (find-byte sap from len line-delim)
+        while (and (>= nl 0) (null (outbuf-error out)))
+        do (%put-line plan out sap start nl)
+           (setf start (1+ nl)
+                 from start)
+        finally (when (and (< start len) (null (outbuf-error out)))
+                  (%put-line plan out sap start len))))
+
+(defun %cut-region-scanned (plan out walk sap len)
+  "Cut SAP[0..LEN) with the field or character walker that fits PLAN."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type buffer-index len))
+  (cond
+    ((cut-plan-chars-p plan)
+     (%reset-walk walk)
+     (let ((pos (walk-chars-chunk plan out walk sap 0 len)))
+       (declare (type buffer-index pos))
+       (walk-chars-tail plan out walk sap pos len len)
+       (walk-chars-finish-eof plan out walk sap len)))
+    ((cut-plan-whitespace plan)
+     (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
+     (let ((pos (walk-ws-chunk plan out walk sap 0 len)))
+       (declare (type buffer-index pos))
+       (walk-ws-tail plan out walk sap pos len len)
+       (walk-ws-finish-eof plan out walk sap len)))
+    (t
+     (%reset-walk walk)
+     (let ((pos (walk-chunk plan out walk sap 0 len)))
+       (declare (type buffer-index pos))
+       (walk-tail plan out walk sap pos len)
+       (walk-finish-eof plan out walk sap len)))))
+
 (defun %cut-region (plan out walk sap len)
   "Cut all lines in SAP[0..LEN) to OUT, reusing WALK. Any trailing bytes without
 a line delimiter are cut as a final line (as at EOF)."
@@ -112,47 +157,14 @@ a line delimiter are cut as a final line (as at EOF)."
     (return-from %cut-region nil))
   (cond
     ((not (cut-plan-scanner plan))
-     (loop with line-delim = (cut-plan-line-delim plan)
-           with start of-type fixnum = 0
-           for nl of-type fixnum = (find-byte sap start len line-delim)
-           while (and (>= nl 0) (null (outbuf-error out)))
-           do (%put-line plan out sap start nl)
-              (setf start (1+ nl))
-           finally (when (and (< start len) (null (outbuf-error out)))
-                     (%put-line plan out sap start len))))
-    ((cut-plan-fields-p plan)
-     (cond
-       ((cut-plan-whitespace plan)
-        (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
-        (let ((pos (walk-ws-chunk plan out walk sap 0 len)))
-          (declare (type buffer-index pos))
-          (walk-ws-tail plan out walk sap pos len len)
-          (walk-ws-finish-eof plan out walk sap len)))
-       (t
-        (%reset-walk walk)
-        (let ((pos (walk-chunk plan out walk sap 0 len)))
-          (declare (type buffer-index pos))
-          (walk-tail plan out walk sap pos len)
-          (walk-finish-eof plan out walk sap len)))))
-    ((cut-plan-chars-p plan)
-     (%reset-walk walk)
-     (let ((pos (walk-chars-chunk plan out walk sap 0 len)))
-       (declare (type buffer-index pos))
-       (walk-chars-tail plan out walk sap pos len len)
-       (walk-chars-finish-eof plan out walk sap len)))
+     (%cut-lines-from plan out sap 0 0 len))
+    ((or (cut-plan-fields-p plan) (cut-plan-chars-p plan))
+     (%cut-region-scanned plan out walk sap len))
     (t
      (multiple-value-bind (start scanned)
          (walk-bytes-chunk plan out sap 0 0 len)
        (declare (type buffer-index start scanned))
-       (loop with line-delim = (cut-plan-line-delim plan)
-             with from of-type fixnum = (max start scanned)
-             for nl of-type fixnum = (find-byte sap from len line-delim)
-             while (and (>= nl 0) (null (outbuf-error out)))
-             do (%put-line plan out sap start nl)
-                (setf start (1+ nl)
-                      from start)
-             finally (when (and (< start len) (null (outbuf-error out)))
-                       (%put-line plan out sap start len)))))))
+       (%cut-lines-from plan out sap start (max start scanned) len)))))
 
 ;;; Streaming a single line that extends past +PARALLEL-TAIL-SIZE+
 
