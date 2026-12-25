@@ -56,6 +56,10 @@ none."
                  %reset-walk %walk-keep-from %walk-ws-keep-from %ws-holdback-end
                  %shift-ws-walk-offsets %select-nth-bit %chars-holdback-end))
 
+(declaim (inline %undelimited-held-need %pending-need %current-field-need
+                 %ws-open-field-need %ws-trimmed-held-need
+                 %ws-untrimmed-held-need))
+
 (declaim (inline %max-field %chars-block-need))
 
 (defun %max-field (ranges)
@@ -242,39 +246,80 @@ fields."
      (setf (walk-line-start walk) 0
            (walk-field-start walk) 0))))
 
-(defun %ws-block-need (walk base ws-word out-delim-len suppress trimmed-p ranges)
+(defun %undelimited-held-need (walk base delims suppress ranges)
+  "Return the room that the line before BASE can take when it has no field
+delimiter yet. DELIMS has a bit set for each delimiter in the block at BASE."
+  (declare (type walk walk)
+           (type fixnum base)
+           (type (unsigned-byte 64) delims)
+           (type (simple-array fixnum (*)) ranges))
+  (if (and suppress
+           (or (zerop delims)
+               (not (%field-selected-p ranges 1 0))))
+      0
+      (the fixnum (- base (walk-line-start walk)))))
+
+(defun %ws-open-field-need (walk base out-delim-len)
+  "Return the room the field still open at BASE can take, with the output
+delimiter that goes before it."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len))
+  (the fixnum
+       (+ (if (walk-printed walk) out-delim-len 0)
+          (the fixnum (- base (walk-field-start walk))))))
+
+(defun %ws-trimmed-held-need (walk base out-delim-len suppress ranges)
+  "Return the room that the bytes before BASE, not yet written, can take in
+:TRIMMED mode."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len)
+           (type (simple-array fixnum (*)) ranges))
+  ;; In this mode WALK-IN-WS is true inside a token, not inside blanks.
+  (cond
+    ((walk-delimited walk)
+     (if (and (walk-in-ws walk) (not (walk-done walk)))
+         (%ws-open-field-need walk base out-delim-len)
+         0))
+    ;; A line with no delimiter is written whole, or dropped.
+    ((or (/= (walk-index walk) 1)
+         (and suppress (not (%field-selected-p ranges 1 0))))
+     0)
+    ((walk-in-ws walk)
+     (the fixnum (- base (walk-pending-start walk))))
+    (t
+     (the fixnum (- (walk-pending-end walk) (walk-pending-start walk))))))
+
+(defun %ws-untrimmed-held-need (walk base ws-word out-delim-len
+                                suppress ranges)
+  "Return the room that the bytes before BASE, not yet written, can take in
+:UNTRIMMED mode."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len)
+           (type (unsigned-byte 64) ws-word)
+           (type (simple-array fixnum (*)) ranges))
+  (cond
+    ((not (walk-delimited walk))
+     (%undelimited-held-need walk base ws-word suppress ranges))
+    ((or (walk-done walk) (walk-in-ws walk)) 0)
+    (t (%ws-open-field-need walk base out-delim-len))))
+
+(defun %ws-block-need (walk base ws-word out-delim-len
+                       suppress trimmed-p ranges)
   "Upper bound on bytes emitted while walking up to 64 bytes starting at BASE."
   (declare (type walk walk)
            (type fixnum base out-delim-len)
            (type (unsigned-byte 64) ws-word)
            (type (simple-array fixnum (*)) ranges))
-  (let* ((delimited (walk-delimited walk))
-         (in-ws (walk-in-ws walk))
-         (pre (cond
-                (trimmed-p
-                 (cond
-                   ((not delimited)
-                    (if (or (/= (walk-index walk) 1)
-                            (and suppress (not (%field-selected-p ranges 1 0))))
-                        0
-                        (the fixnum (- (if in-ws base (walk-pending-end walk))
-                                       (walk-pending-start walk)))))
-                   ((or (walk-done walk) (not in-ws)) 0)
-                   (t (the fixnum (+ (if (walk-printed walk) out-delim-len 0)
-                                     (the fixnum (- base (walk-field-start walk))))))))
-                (t
-                 (cond
-                   ((not delimited)
-                    (if (and suppress
-                             (or (zerop ws-word)
-                                 (not (%field-selected-p ranges 1 0))))
-                        0
-                        (the fixnum (- base (walk-line-start walk)))))
-                   ((or (walk-done walk) in-ws) 0)
-                   (t (the fixnum (+ (if (walk-printed walk) out-delim-len 0)
-                                     (the fixnum (- base (walk-field-start walk)))))))))))
-    (declare (type fixnum pre))
-    (the fixnum (+ pre 64 (if (= out-delim-len 1) 33 (the fixnum (* 33 out-delim-len)))))))
+  ;; Held bytes, the 64 bytes of the block, and up to 33 output delimiters.
+  (the fixnum
+       (+ (the fixnum
+               (if trimmed-p
+                   (%ws-trimmed-held-need walk base out-delim-len
+                                          suppress ranges)
+                   (%ws-untrimmed-held-need walk base ws-word out-delim-len
+                                            suppress ranges)))
+          64
+          (the fixnum (* 33 out-delim-len)))))
 
 (defun %resolve-simd-tier (scanner)
   "Resolve CUT-PLAN-SCANNER (:AVX512, :AVX2, :SWAR, T, or NIL) to a runtime
@@ -321,6 +366,32 @@ checked writes, so OUTBUF does not have to grow on long lines."
           (walk-pending-index walk) 0))
   nil)
 
+(defun %pending-need (walk base out-delim-len)
+  "Return the room that the selected fields held back can take."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len))
+  (if (plusp (walk-pending-index walk))
+      (the fixnum
+           (+ (if (walk-printed walk) out-delim-len 0)
+              (the fixnum
+                   (- (if (walk-open walk) base (walk-pending-end walk))
+                      (walk-pending-start walk)))))
+      0))
+
+(defun %current-field-need (walk base out-delim-len)
+  "Return the room that the field BASE is in can take, with the output
+delimiter that goes before it."
+  (declare (type walk walk)
+           (type fixnum base out-delim-len))
+  (if (walk-done walk)
+      0
+      (the fixnum
+           (+ (if (or (walk-printed walk)
+                      (plusp (walk-pending-index walk)))
+                  out-delim-len
+                  0)
+              (the fixnum (- base (walk-field-start walk)))))))
+
 (defun %block-need (walk base dl-word out-delim-len suppress ranges)
   "Tight upper bound on how many bytes the walk may write while handling the 64
 bytes from BASE on. Called only when the fast line-start bound does not fit."
@@ -328,38 +399,20 @@ bytes from BASE on. Called only when the fast line-start bound does not fit."
            (type fixnum base out-delim-len)
            (type (unsigned-byte 64) dl-word)
            (type (simple-array fixnum (*)) ranges))
-  (let* ((delimited (walk-delimited walk))
-         (done (walk-done walk))
-         (pending-p (plusp (walk-pending-index walk)))
-         (pre (if (not delimited)
-                  (if (and suppress
-                           (or (zerop dl-word)
-                               (not (%field-selected-p ranges 1 0))))
-                      0
-                      (the fixnum (- base (walk-line-start walk))))
-                  (the fixnum
-                       (+ (if pending-p
-                              (the fixnum
-                                   (+ (if (walk-printed walk) out-delim-len 0)
-                                      (the fixnum
-                                           (- (if (walk-open walk)
-                                                  base
-                                                  (walk-pending-end walk))
-                                              (walk-pending-start walk)))))
-                              0)
-                          (if done
-                              0
-                              (the fixnum
-                                   (+ (if (or (walk-printed walk) pending-p)
-                                          out-delim-len
-                                          0)
-                                      (the fixnum
-                                           (- base
-                                              (walk-field-start walk)))))))))))
-    (declare (type fixnum pre))
-    (if (= out-delim-len 1)
-        (the fixnum (+ pre 64))
-        (the fixnum (+ pre 64 (the fixnum (* (fpopcount dl-word) out-delim-len)))))))
+  ;; Held bytes, the 64 bytes of the block, and what longer delimiters add.
+  (the fixnum
+       (+ (the fixnum
+               (if (walk-delimited walk)
+                   (the fixnum
+                        (+ (%pending-need walk base out-delim-len)
+                           (%current-field-need walk base out-delim-len)))
+                   (%undelimited-held-need walk base dl-word suppress ranges)))
+          64
+          ;; A one byte delimiter takes no more room than the one it replaces.
+          (the fixnum
+               (if (= out-delim-len 1)
+                   0
+                   (* (fpopcount dl-word) out-delim-len))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun %tier-symbol (prefix tier)
