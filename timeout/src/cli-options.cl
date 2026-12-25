@@ -99,6 +99,29 @@ Exit status:
   (setf (timeout-config-action config) :error)
   config)
 
+(defun %set-operands (config operands)
+  "Store the duration and the command that OPERANDS give in CONFIG, and return
+it.  CONFIG is marked as failed if they are not valid."
+  ;; The duration is a double float.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (if (< (length operands) 2)
+      (%fail-config config)
+      (let ((dur (parse-duration (first operands))))
+        (cond
+          (dur
+           (setf (timeout-config-duration config) dur
+                 (timeout-config-command config) (rest operands))
+           config)
+          (t
+           (%fail-config config "invalid time interval ~a"
+                         (quote-arg (first operands))))))))
+
+(defun %report-option-error (control args)
+  "Print the message that CONTROL and ARGS make for a bad option."
+  (format *error-output* "~a: " *invocation-name*)
+  (apply #'format *error-output* control args)
+  (terpri *error-output*))
+
 (defun parse-cli-args (args)
   "Parse ARGS (without argv[0]) into
  TIMEOUT-CONFIG matching getopt_long(..., \"+fk:ps:v\")."
@@ -110,11 +133,7 @@ Exit status:
            (with-cli-args (args :long *long-options*
                                 :short "+fk:ps:v"
                                 :fail (lambda (control &rest fargs)
-                                        (format *error-output* "~a: "
-                                                *invocation-name*)
-                                        (apply #'format *error-output*
-                                               control fargs)
-                                        (terpri *error-output*)
+                                        (%report-option-error control fargs)
                                         (return-from parse-cli-args
                                           (%fail-config config)))
                                 :diag-long-arg-p t
@@ -143,15 +162,6 @@ Exit status:
              (:version
               (setf (timeout-config-action config) :version)
               (return-from parse-cli-args config)))))
-    (when (< (length rest-args) 2)
-      (return-from parse-cli-args (%fail-config config)))
-    (let ((dur (parse-duration (first rest-args))))
-      (unless dur
-        (return-from parse-cli-args
-          (%fail-config config "invalid time interval ~a"
-                        (quote-arg (first rest-args)))))
-      (setf (timeout-config-duration config) dur
-            (timeout-config-command config) (rest rest-args)))
-    config))
+    (%set-operands config rest-args)))
 
 ;;; cli-options.cl ends here
