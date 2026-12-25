@@ -83,7 +83,8 @@ failure."
     class))
 
 (defun %compute-create (base file-context out)
-  "Store in OUT the context BASE gets on running a FILE-CONTEXT file."
+  "Store in OUT the context that BASE gets when it runs a file labelled
+FILE-CONTEXT."
   (declare (type string base file-context))
   (let ((fn (%function "security_compute_create"))
         (class (%process-class)))
