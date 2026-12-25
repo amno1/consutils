@@ -137,6 +137,17 @@ is 1 iff group g evaluates >= 2^32."
           ((and newline (= q k)) (values (1+ i) o t))
           (t (values i o (and newline (plusp q))))))))
 
+  (defmacro %take-z85 (vector-form mask out o i i-step)
+    "Write the 32 bytes of the block that VECTOR-FORM decodes through MASK to
+OUT at O, and step I by I-STEP and O by 32.  Return from the enclosing loop if a
+group of the block does not fit in 32 bits."
+    `(multiple-value-bind (decoded ovf) ,vector-form
+       (unless (zerop ovf)
+         (return))
+       (setf (avx512bw:u8.64-sap-ref-masked ,mask ,out ,o) decoded)
+       (incf ,i ,i-step)
+       (incf ,o 32)))
+
   (defun decode-z85-avx512-sap (in i n out o)
     (declare (type sb-sys:system-area-pointer in out)
              (type (and fixnum unsigned-byte) i n o)
@@ -166,31 +177,19 @@ is 1 iff group g evaluates >= 2^32."
                       (bad40 (logand bad #xFFFFFFFFFF)))
                  (declare (type (unsigned-byte 64) bad bad40))
                  (if (zerop bad40)
-                     (multiple-value-bind (decoded ovf)
-                         (%decode-z85-vector digits unpack mul-bytes mul-words
-                                             pack k85 mask32)
-                       (unless (zerop ovf)
-                         (return))
-                       (setf (avx512bw:u8.64-sap-ref-masked mask32bytes out o)
-                             decoded)
-                       (incf i 40)
-                       (incf o 32))
+                     (%take-z85 (%decode-z85-vector digits unpack mul-bytes
+                                                    mul-words pack k85 mask32)
+                                mask32bytes out o i 40)
                      (let ((k (sb-kernel:count-trailing-zeros bad40)))
                        (declare (type (integer 0 39) k))
                        (if (%z85-lone-newline-p in i bad k)
                            (let ((shifted (avx512vbmi:u8.64-permute
                                            (avx512bw:u8.64-aref drop (* 64 k))
                                            digits)))
-                             (multiple-value-bind (decoded ovf)
-                                 (%decode-z85-vector shifted unpack mul-bytes
-                                                     mul-words pack k85 mask32)
-                               (unless (zerop ovf)
-                                 (return))
-                               (setf (avx512bw:u8.64-sap-ref-masked mask32bytes
-                                                                    out o)
-                                     decoded)
-                               (incf i 41)
-                               (incf o 32)))
+                             (%take-z85 (%decode-z85-vector
+                                         shifted unpack mul-bytes mul-words
+                                         pack k85 mask32)
+                                        mask32bytes out o i 41))
                            (multiple-value-bind (ni no more)
                                (%decode-z85-partial in i out o k digits unpack
                                                     mul-bytes mul-words pack
