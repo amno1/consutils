@@ -2208,6 +2208,53 @@ say what else is counted."
                                        +utf8-v00+)))
 
 #+avx512
+(defmacro %word-avx512-burst
+    (sap i loop-end word-state prev-in-word words any-event starts-with-vis
+      lines chars ws-lut lf-vec v33 v93 v7f lines-p chars-p)
+  "Count blocks of 256 ASCII bytes from I on, for as long as they come.
+LINES-P and CHARS-P say what else is counted."
+  `(loop while (and (zerop ,word-state) (<= (+ ,i 256) ,loop-end))
+         do (let* ((c0 (avx512bw:u8.64-sap-ref ,sap ,i))
+                   (c1 (avx512bw:u8.64-sap-ref ,sap (+ ,i 64)))
+                   (c2 (avx512bw:u8.64-sap-ref ,sap (+ ,i 128)))
+                   (c3 (avx512bw:u8.64-sap-ref ,sap (+ ,i 192)))
+                   (c-or (avx512bw:u8.64-or
+                          (avx512bw:u8.64-or c0 c1)
+                          (avx512bw:u8.64-or c2 c3))))
+              (if (= (%le-mask-64 c-or ,v7f)
+                     #xFFFFFFFFFFFFFFFF)
+                  (progn
+                    ,@(when lines-p
+                        `((incf ,lines
+                                (+ (popcount64 (line-bits-512 c0
+                                                              ,lf-vec))
+                                   (popcount64 (line-bits-512 c1
+                                                              ,lf-vec))
+                                   (popcount64 (line-bits-512 c2
+                                                              ,lf-vec))
+                                   (popcount64
+                                    (line-bits-512 c3 ,lf-vec))))))
+                    (step-3state-64! (ws-bits-512 c0 ,ws-lut)
+                                     (vis-bits-512 c0 ,v33 ,v93)
+                                     ,prev-in-word ,words ,any-event
+                                     ,starts-with-vis)
+                    (step-3state-64! (ws-bits-512 c1 ,ws-lut)
+                                     (vis-bits-512 c1 ,v33 ,v93)
+                                     ,prev-in-word ,words ,any-event
+                                     ,starts-with-vis)
+                    (step-3state-64! (ws-bits-512 c2 ,ws-lut)
+                                     (vis-bits-512 c2 ,v33 ,v93)
+                                     ,prev-in-word ,words ,any-event
+                                     ,starts-with-vis)
+                    (step-3state-64! (ws-bits-512 c3 ,ws-lut)
+                                     (vis-bits-512 c3 ,v33 ,v93)
+                                     ,prev-in-word ,words ,any-event
+                                     ,starts-with-vis)
+                    ,@(when chars-p `((incf ,chars 256)))
+                    (incf ,i 256))
+                  (return)))))
+
+#+avx512
 (defmacro def-utf8-word-avx512-kernel (name &key lines chars)
   `(defun ,name (sap size init-in-word
                  &optional (init-state 0) (posixly-correct nil))
@@ -2247,46 +2294,9 @@ say what else is counted."
          (declare (type fixnum i))
          (loop while (< i loop-end) do
            ;; Tier-0 256B unrolled ASCII burst
-           (loop while (and (zerop word-state) (<= (+ i 256) loop-end))
-                 do (let* ((c0 (avx512bw:u8.64-sap-ref sap i))
-                           (c1 (avx512bw:u8.64-sap-ref sap (+ i 64)))
-                           (c2 (avx512bw:u8.64-sap-ref sap (+ i 128)))
-                           (c3 (avx512bw:u8.64-sap-ref sap (+ i 192)))
-                           (c-or (avx512bw:u8.64-or
-                                  (avx512bw:u8.64-or c0 c1)
-                                  (avx512bw:u8.64-or c2 c3))))
-                      (if (= (%le-mask-64 c-or v7f)
-                             #xFFFFFFFFFFFFFFFF)
-                          (progn
-                            ,@(when lines
-                                `((incf lines
-                                        (+ (popcount64 (line-bits-512 c0
-                                                                      lf-vec))
-                                           (popcount64 (line-bits-512 c1
-                                                                      lf-vec))
-                                           (popcount64 (line-bits-512 c2
-                                                                      lf-vec))
-                                           (popcount64
-                                            (line-bits-512 c3 lf-vec))))))
-                            (step-3state-64! (ws-bits-512 c0 ws-lut)
-                                             (vis-bits-512 c0 v33 v93)
-                                             prev-in-word words any-event
-                                             starts-with-vis)
-                            (step-3state-64! (ws-bits-512 c1 ws-lut)
-                                             (vis-bits-512 c1 v33 v93)
-                                             prev-in-word words any-event
-                                             starts-with-vis)
-                            (step-3state-64! (ws-bits-512 c2 ws-lut)
-                                             (vis-bits-512 c2 v33 v93)
-                                             prev-in-word words any-event
-                                             starts-with-vis)
-                            (step-3state-64! (ws-bits-512 c3 ws-lut)
-                                             (vis-bits-512 c3 v33 v93)
-                                             prev-in-word words any-event
-                                             starts-with-vis)
-                            ,@(when chars `((incf chars 256)))
-                            (incf i 256))
-                          (return))))
+           (%word-avx512-burst sap i loop-end word-state prev-in-word words
+             any-event starts-with-vis lines chars ws-lut lf-vec v33 v93 v7f
+             ,lines ,chars)
            (when (< i loop-end)
              (let* ((c (avx512bw:u8.64-sap-ref sap i))
                     (m-ascii (%le-mask-64 c v7f)))
