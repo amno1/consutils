@@ -521,67 +521,96 @@ no heap spill). Returns T on abort."
               (not (null (outbuf-error out)))
               (pjob-aborted job)))))))
 
+(defstruct (pturn (:copier nil))
+  "The chunk a worker is cutting, and whether it holds the turn to write."
+  (k 0 :type fixnum)
+  (held nil :type boolean))
+
+(declaim (inline %pjob-acquire-turn))
+
+(defun %pjob-acquire-turn (job turn)
+  "Return true once TURN holds the turn to write, or NIL if JOB is aborted."
+  (declare (type pjob job)
+           (type pturn turn))
+  (or (pturn-held turn)
+      (when (%pjob-wait-turn job (pturn-k turn))
+        (setf (pturn-held turn) t))))
+
+(defun %pjob-write (job turn src n)
+  "Write N bytes at SRC when it is TURN's turn.  Return a write errno, NIL on
+success, or 0 if JOB is aborted."
+  (declare (type pjob job)
+           (type pturn turn)
+           (type sb-sys:system-area-pointer src)
+           (type fixnum n))
+  ;; The pointer is boxed when this is called through the write function.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond
+    ((pjob-aborted job) 0)
+    ((not (%pjob-acquire-turn job turn)) 0)
+    (t
+     (let ((werr (full-write (pjob-out-fd job) src n)))
+       (when werr
+         (pjob-fail job :write werr))
+       werr))))
+
+(defun %pjob-run-chunk (job turn out walk buf-sap k)
+  "Cut chunk K and write its output in turn.  Return true if the worker must
+stop."
+  (declare (type pjob job)
+           (type pturn turn)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer buf-sap)
+           (type fixnum k))
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (setf (pturn-k turn) k
+        (pturn-held turn) nil
+        (outbuf-fill out) 0
+        (outbuf-error out) nil)
+  (when (%pjob-cut-chunk job out walk buf-sap k)
+    (return-from %pjob-run-chunk t))
+  (when (plusp (outbuf-fill out))
+    (unless (%pjob-acquire-turn job turn)
+      (return-from %pjob-run-chunk t))
+    (let ((werr (full-write (pjob-out-fd job) (outbuf-sap out)
+                            (outbuf-fill out))))
+      (setf (outbuf-fill out) 0)
+      (when werr
+        (pjob-fail job :write werr)
+        (return-from %pjob-run-chunk t))))
+  (not (%pjob-advance-turn job k (pturn-held turn))))
+
 (defun %pjob-worker (job buf-sap)
+  "Cut chunks of JOB until none is left, with BUF-SAP as this worker's input
+and output buffer."
   (declare (type pjob job)
            (type sb-sys:system-area-pointer buf-sap))
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((out-fd (pjob-out-fd job))
-         (out-sap (sb-sys:sap+ buf-sap (pjob-in-cap job)))
-         (out (%make-borrowed-outbuf out-fd out-sap (pjob-out-cap job)))
+  (let* ((out (%make-borrowed-outbuf (pjob-out-fd job)
+                                     (sb-sys:sap+ buf-sap (pjob-in-cap job))
+                                     (pjob-out-cap job)))
          (walk (make-walk))
-         (cur-k 0)
-         (have-turn nil)
+         (turn (make-pturn))
          (done nil))
-    (declare (type fixnum out-fd cur-k))
-    (labels ((acquire-turn ()
-               (or have-turn
-                   (when (%pjob-wait-turn job cur-k)
-                     (setf have-turn t))))
-             (write-slice (src n)
-               (declare (type sb-sys:system-area-pointer src)
-                        (type fixnum n))
-               (cond
-                 ((pjob-aborted job) 0)
-                 ((not (acquire-turn)) 0)
-                 (t
-                  (let ((werr (full-write out-fd src n)))
-                    (when werr
-                      (pjob-fail job :write werr))
-                    werr)))))
-      (setf (outbuf-write-fn out) #'write-slice)
-      (unwind-protect
-           (handler-case
-               (progn
-                 (loop
-                   (let ((k (sb-ext:atomic-incf (pjob-next-chunk job))))
-                     (when (or (>= k (pjob-nchunks job)) (pjob-aborted job))
-                       (return))
-                     (setf cur-k k
-                           have-turn nil
-                           (outbuf-fill out) 0
-                           (outbuf-error out) nil)
-                     (when (%pjob-cut-chunk job out walk buf-sap k)
-                       (return))
-                     (when (plusp (outbuf-fill out))
-                       (unless (acquire-turn)
-                         (return))
-                       (let ((werr (full-write out-fd (outbuf-sap out)
-                                               (outbuf-fill out))))
-                         (setf (outbuf-fill out) 0)
-                         (when werr
-                           (pjob-fail job :write werr)
-                           (return))))
-                     (unless (%pjob-advance-turn job k have-turn)
-                       (return))))
-                 (setf done t))
-             ((or error storage-condition) (e)
-               (declare (ignore e))
-               (pjob-fail job :read sb-posix:eio)
-               (setf done t)))
-        (unless done
-          (pjob-fail job :read sb-posix:eio))
-        (setf (outbuf-write-fn out) nil)
-        (free-outbuf out)))))
+    (setf (outbuf-write-fn out)
+          (lambda (src n) (%pjob-write job turn src n)))
+    (unwind-protect
+         (handler-case
+             (loop for k of-type fixnum
+                     = (sb-ext:atomic-incf (pjob-next-chunk job))
+                   until (or (>= k (pjob-nchunks job))
+                             (pjob-aborted job)
+                             (%pjob-run-chunk job turn out walk buf-sap k))
+                   finally (setf done t))
+           ((or error storage-condition) (e)
+             (declare (ignore e))
+             (pjob-fail job :read sb-posix:eio)
+             (setf done t)))
+      (unless done
+        (pjob-fail job :read sb-posix:eio))
+      (setf (outbuf-write-fn out) nil)
+      (free-outbuf out))))
 
 ;;; Public entry point & thread-count heuristic
 
