@@ -1627,6 +1627,64 @@ peeking up to END for 3-byte UTF-8 blanks."
                                    pos nl ws valid-mask nbytes
                                    ranges max-field out-delim ld sup))))))
 
+(declaim (inline %ws-open-last-field %ws-finish-trimmed %ws-finish-untrimmed))
+
+(defun %ws-open-last-field (plan out walk)
+  "Return true if the last field of the line is selected, after writing the
+output delimiter that goes before it."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk))
+  (multiple-value-bind (sel where)
+      (%field-selected-p (cut-plan-ranges plan) (walk-index walk)
+                         (walk-range walk))
+    (setf (walk-range walk) where)
+    (when sel
+      (when (walk-printed walk)
+        (outbuf-put-octets out (the (simple-array (unsigned-byte 8) (*))
+                                 (cut-plan-out-delim plan))))
+      (setf (walk-printed walk) t))))
+
+(defun %ws-finish-trimmed (plan out walk sap end)
+  "Finish the line that the input ends with in :TRIMMED whitespace mode."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum end))
+  (cond
+    ((walk-delimited walk)
+     (when (and (not (walk-done walk))
+                (walk-in-ws walk)
+                (%ws-open-last-field plan out walk))
+       (outbuf-put-span out sap (walk-field-start walk) end))
+     (outbuf-put-byte out (cut-plan-line-delim plan)))
+    ((not (cut-plan-suppress plan))
+     (when (= (walk-index walk) 1)
+       (let ((pend (if (walk-in-ws walk) end (walk-pending-end walk))))
+         (when (< (walk-pending-start walk) pend)
+           (outbuf-put-span out sap (walk-pending-start walk) pend))))
+     (outbuf-put-byte out (cut-plan-line-delim plan)))))
+
+(defun %ws-finish-untrimmed (plan out walk sap end)
+  "Finish the line that the input ends with in :UNTRIMMED whitespace mode."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum end))
+  (cond
+    ((walk-delimited walk)
+     (when (and (not (walk-done walk))
+                (%ws-open-last-field plan out walk)
+                (not (walk-in-ws walk)))
+       (outbuf-put-span out sap (walk-field-start walk) end))
+     (outbuf-put-byte out (cut-plan-line-delim plan)))
+    ((not (cut-plan-suppress plan))
+     (when (< (walk-line-start walk) end)
+       (outbuf-put-span out sap (walk-line-start walk) end))
+     (outbuf-put-byte out (cut-plan-line-delim plan)))))
+
 (defun walk-ws-finish-eof (plan out walk sap end)
   "Finish any incomplete line in SAP[0..END) at EOF in whitespace mode."
   (declare (type cut-plan plan)
@@ -1634,52 +1692,12 @@ peeking up to END for 3-byte UTF-8 blanks."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type fixnum end))
-  (let ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed))
-        (ranges (cut-plan-ranges plan))
-        (out-delim (the (simple-array (unsigned-byte 8) (*))
-                     (cut-plan-out-delim plan)))
-        (ld (cut-plan-line-delim plan))
-        (sup (cut-plan-suppress plan)))
+  (let ((trimmed-p (eq (cut-plan-whitespace plan) :trimmed)))
     (when (and (null (outbuf-error out))
                (or (walk-delimited walk) (< (walk-line-start walk) end)))
-      (cond
-        (trimmed-p
-         (cond
-           ((walk-delimited walk)
-            (when (and (not (walk-done walk)) (walk-in-ws walk))
-              (multiple-value-bind (sel where)
-                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
-                (setf (walk-range walk) where)
-                (when sel
-                  (when (walk-printed walk)
-                    (outbuf-put-octets out out-delim))
-                  (outbuf-put-span out sap (walk-field-start walk) end)
-                  (setf (walk-printed walk) t))))
-            (outbuf-put-byte out ld))
-           ((not sup)
-            (when (= (walk-index walk) 1)
-              (let ((pend (if (walk-in-ws walk) end (walk-pending-end walk))))
-                (when (< (walk-pending-start walk) pend)
-                  (outbuf-put-span out sap (walk-pending-start walk) pend))))
-            (outbuf-put-byte out ld))))
-        (t
-         (cond
-           ((walk-delimited walk)
-            (unless (walk-done walk)
-              (multiple-value-bind (sel where)
-                  (%field-selected-p ranges (walk-index walk) (walk-range walk))
-                (setf (walk-range walk) where)
-                (when sel
-                  (when (walk-printed walk)
-                    (outbuf-put-octets out out-delim))
-                  (unless (walk-in-ws walk)
-                    (outbuf-put-span out sap (walk-field-start walk) end))
-                  (setf (walk-printed walk) t))))
-            (outbuf-put-byte out ld))
-           ((not sup)
-            (when (< (walk-line-start walk) end)
-              (outbuf-put-span out sap (walk-line-start walk) end))
-            (outbuf-put-byte out ld))))))
+      (if trimmed-p
+          (%ws-finish-trimmed plan out walk sap end)
+          (%ws-finish-untrimmed plan out walk sap end)))
     (%reset-walk walk 0 (if trimmed-p 0 1))))
 
 (defun walk-chars-chunk (plan out walk sap start end)
