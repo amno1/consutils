@@ -16,10 +16,9 @@
 
 ;;; Commentary:
 
-;;; Bit masks for where the line delimiters and the field delimiters are in a
-;;; 64-byte chunk.  Bit I of a mask is for byte I in the chunk.  Uses sb-simd
-;;; (AVX-512, AVX2) when available and portable 64-bit SWAR on little-endian
-;;; hosts.
+;;; Bit masks to find the line delimiters and the field delimiters in a 64-byte
+;;; chunk.  Bit I of a mask is for byte I in the chunk.  Uses sb-simd (AVX-512,
+;;; AVX2) when available and portable 64-bit SWAR on little-endian hosts.
 
 ;;; Code:
 
@@ -63,8 +62,10 @@
           (and (%cpu-tier-supported-p :avx2) :avx2))
          ((string-equal req "avx512")
           (and (%cpu-tier-supported-p :avx512) :avx512))
-         (t (error "Unknown CUT_SIMD value: ~a (expected avx512, avx2, swar, scalar, or none)"
-                   req))))
+         (t
+          (let ((expected "(expected avx512, avx2, swar, scalar, or none)"))
+            (error
+             "Unknown CUT_SIMD value: ~a ~a" expected req)))))
       ((%cpu-tier-supported-p :avx512) :avx512)
       ((%cpu-tier-supported-p :avx2) :avx2)
       (t
