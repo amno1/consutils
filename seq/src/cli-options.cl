@@ -68,7 +68,8 @@ INCREMENT must not be 0; none of FIRST, INCREMENT and LAST may be NaN.
 FORMAT must be suitable for printing one argument of type 'double';
 it defaults to %.PRECf if FIRST, INCREMENT, and LAST are all fixed point
 decimal numbers with maximum precision PREC, and to %g otherwise.
-~%~?" *invocation-name* *invocation-name* *invocation-name* *help-header* '("seq")))
+~%~?" *invocation-name* *invocation-name* *invocation-name*
+          *help-header* '("seq")))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "seq" "Ulrich Drepper" stream))
@@ -90,9 +91,10 @@ decimal numbers with maximum precision PREC, and to %g otherwise.
                                 :prefix *invocation-name*
                                 :exit-code +exit-failure+
                                 :diag-long-arg-p t
-                                :before-arg (lambda (arg)
-                                              (when (%negative-number-arg-p arg)
-                                                :stop))
+                                :before-arg
+                                (lambda (arg)
+                                  (when (%negative-number-arg-p arg)
+                                    :stop))
                                 :value value)
              ((#\w :equal-width) (setf (seq-config-equal-width-p config) t))
              ((#\f :format) (setf (seq-config-format-str config) value))

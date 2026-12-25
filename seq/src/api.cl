@@ -181,7 +181,7 @@ Values above BASE^HIGH give an infinity and values below BASE^LOW give zero."
 (defun %parse-float-digits (str start hex-p neg-p)
   "Parse the digits and exponent of a number from START of STR.
 
-HEX-P says they are hexadecimal, the 0x already passed."
+HEX-P says they are hexadecimal, and that the 0x has already been passed."
   (declare (type cstring str)
            (type fixnum start))
   (multiple-value-bind (mant digits fraction dot-pos end)
@@ -360,7 +360,7 @@ string or signals an error diagnostic and exits 1."
   (declare (type string digits))
   (with-cstrings (digits)
     (let* ((len (length digits))
-           ;; The last digit stays, were it a zero.
+           ;; We keep the last digit even if it is a zero.
            (start (or (position #\0 digits :end (1- len) :test #'char/=)
                       (1- len)))
            (bytes (make-array (- len start) :element-type '(unsigned-byte 8))))
@@ -405,7 +405,7 @@ the vector holding the sum."
           (concatenate 'octets (integer-octets carry) digits))))
 
   (defun %check-write (err)
-    "Complain and fail if ERR, what a write returned, is an errno."
+    "ERR is what a write returned.  If it is an errno, complain and fail."
     ;; The errno is boxed.
     (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
     (when err
@@ -480,7 +480,7 @@ the vector holding the sum."
 
 ;;; Output buffer, the one of conslib.common
 
-;; Decimals past this many are zeros: no operand has more of them.
+;; No operand has more decimals than this, so any further ones are zeros.
 (defconstant +exact-decimals+ 16500)
 
 (defconstant +out-limit+ 8192
@@ -488,7 +488,7 @@ the vector holding the sum."
 
 (declaim (inline %flush-if-full))
 (defun %flush-if-full ()
-  "Write what is gathered, if that is enough to be worth it."
+  "Write the gathered bytes if there are enough of them to be worth it."
   (when (>= (length *out*) +out-limit+)
     (%check-write (flush-output-buffer))))
 
@@ -527,7 +527,7 @@ SCRATCH.  Returns the vector to use next time, a larger one if needed."
         (setf scratch
               (make-array (1+ needed) :element-type '(unsigned-byte 8)))))))
 
-;; What stays the same from one number in fixed notation to the next.
+;; The settings that are the same for every number in fixed notation.
 (defstruct (fixed-style (:copier nil))
   (exact 0 :type (integer 0 16500))     ; decimals computed
   (zeros 0 :type fixnum)                ; decimals after those
@@ -575,7 +575,8 @@ ZERO-WIDTH if that is not NIL."
       (%out-padding #.(char-code #\0) (fixed-style-zeros style)))))
 
 (defun %emit-fixed-scaled (style scaled-val minus-zero-p)
-  "Add SCALED-VAL (already scaled by STYLE's scale) in the fixed notation STYLE."
+  "Add SCALED-VAL in the fixed notation STYLE.  SCALED-VAL has already been
+multiplied by STYLE's scale."
   (if (%infp scaled-val)
       (%emit-infinity (eq scaled-val :neg-inf) (fixed-style-zero-width style))
       (let* ((negative-p (or (minusp scaled-val)
@@ -602,8 +603,8 @@ ZERO-WIDTH if that is not NIL."
 ;;; Sequence printing
 
 (defun %equal-width (first-op last-op prec p1 p3)
-  "Return the width every number is padded to, PREC being their precision and
-P1 and P3 that of the first and last operands."
+  "Return the width that every number is padded to.  PREC is their precision,
+and P1 and P3 are the precisions of the first and last operands."
   (let ((fw (+ (seq-operand-width first-op) (- prec p1)))
         (lw (+ (seq-operand-width last-op) (- prec p3))))
     (when (and (plusp p3) (zerop prec)) (decf lw))
