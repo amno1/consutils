@@ -65,7 +65,7 @@
          (t
           (let ((expected "(expected avx512, avx2, swar, scalar, or none)"))
             (error
-             "Unknown CUT_SIMD value: ~a ~a" expected req)))))
+             "Unknown CUT_SIMD value: ~a ~a" req expected)))))
       ((%cpu-tier-supported-p :avx512) :avx512)
       ((%cpu-tier-supported-p :avx2) :avx2)
       (t
