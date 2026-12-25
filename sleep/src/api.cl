@@ -38,8 +38,9 @@
 (defun xnanosleep (seconds)
   "Sleep for SECONDS, resuming across EINTR.
 Returns NIL on success or errno on clock failure."
-  ;; More than a timespec holds.  Should pause fail, sleep as long as one
-  ;; can, as gnulib does.  FLOAT-NAN-P inspects bits without trapping.
+  ;; This is more than a timespec holds, so we pause.  If pause fails, we
+  ;; sleep as long as we can, like gnulib.  FLOAT-NAN-P inspects the bits
+  ;; without trapping.
   (when (and (not (sb-ext:float-nan-p seconds))
              (<= (float +time-t-max+ 0.0d0) seconds))
     (%pause-while-interrupted))

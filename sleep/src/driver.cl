@@ -37,7 +37,7 @@
       (dolist (arg intervals)
         (let ((s (parse-duration arg)))
           (if s
-              ;; Rounded up again for every operand, the first too, as GNU does.
+              ;; Like GNU, we round up after every operand, the first one too.
               (setf seconds (dtimespec-bound (+ seconds s) 0))
               (progn
                 (diag "invalid time interval ~a" (quote-arg arg))
