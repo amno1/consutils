@@ -31,8 +31,9 @@
         (string-right-trim
          "/"
          (namestring
-          (merge-pathnames (make-pathname :directory '(:relative :up :up "bin"))
-                           (make-pathname :directory (pathname-directory src)
-                                          :name nil :type nil)))))))
+          (merge-pathnames
+           (make-pathname :directory '(:relative :up :up "bin"))
+           (make-pathname :directory (pathname-directory src)
+                          :name nil :type nil)))))))
 
 ;;; common.cl ends here

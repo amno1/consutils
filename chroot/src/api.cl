@@ -45,7 +45,8 @@
    Returns (VALUES ID-OR-NIL NONWS-START)."
   (with-cstrings (str)
     (let* ((len (length str))
-           (start (or (position-if-not (lambda (c) (whitespace-char-p c :ascii))
+           (start (or (position-if-not (lambda (c)
+                                         (whitespace-char-p c :ascii))
                                        str)
                       len))
            (i start))
@@ -226,7 +227,8 @@ when there is none."
     (error () nil)))
 
 (defun find-chroot-program ()
-  "Locate the standalone `chroot' executable (bin/, multi/, runtime dir, or PATH)."
+  "Locate the standalone `chroot' executable (bin/, multi/, runtime dir, or
+PATH)."
   ;; Pathname and probe operations box strings.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((exe (or sb-ext:*runtime-pathname* (first sb-ext:*posix-argv*)))
@@ -240,8 +242,9 @@ when there is none."
     (or (find-if #'%executable-file-p candidates)
         "chroot")))
 
-(defun spawn-chroot (newroot &key command userspec groups skip-chdir program-path
-                                  (wait t))
+(defun spawn-chroot
+    (newroot &key command userspec groups skip-chdir program-path
+                  (wait t))
   "Spawn `chroot' cleanly in a child process without running Lisp after fork.
 
 When WAIT is T (default), returns (VALUES EXIT-STATUS NIL 0) on child exit or
