@@ -438,7 +438,8 @@ turned into the form it is printed in, rounding towards minus infinity."
         (format nil "~:[~;-~]~d.~9,'0d" minus-zero s frac))))
 
 (defun %time-string (ymd n1 nsec zone n2)
-  "The N1 bytes at YMD, the nine digits of NSEC and the N2 bytes at ZONE."
+  "Write the N1 bytes at YMD, the nine digits of NSEC and the N2 bytes at
+ZONE."
   (declare (type sb-sys:system-area-pointer ymd zone)
            (type (integer 0 64) n1 n2)
            (type (integer 0 999999999) nsec))
@@ -496,7 +497,8 @@ turned into the form it is printed in, rounding towards minus infinity."
 
 (defvar *active-quoting-style* nil)
 (defvar *directives* nil
-  "Of each format string seen, the parsed directives cached by start index.")
+  "For each format string seen, the parsed directives, cached by their start
+index.")
 (defvar *mounts* nil
   "A cons holding the entries of /proc/mounts once they have been read.")
 (defvar *decimal-point* nil
@@ -511,13 +513,13 @@ turned into the form it is printed in, rounding towards minus infinity."
 
 (declaim (inline %resolve-quoting-style))
 (defun %resolve-quoting-style ()
-  "The quoting style, shell-escape by default."
+  "Return the quoting style, which is shell-escape by default."
   (or *active-quoting-style*
       (setf *active-quoting-style* (default-quoting-style))))
 
 (declaim (inline format-quoted-name))
 (defun format-quoted-name (name)
-  "NAME quoted in the active quoting style."
+  "Return NAME quoted in the active quoting style."
   (quote-string (string-bytes name) (%resolve-quoting-style)
                 :escape-space nil))
 
@@ -541,7 +543,7 @@ turned into the form it is printed in, rounding towards minus infinity."
 
 (declaim (inline %mounts))
 (defun %mounts ()
-  "The entries of /proc/mounts, read once per run."
+  "Return the entries of /proc/mounts.  They are read once per run."
   (cond ((null *mounts*) (%read-mounts))
         ((eq (car *mounts*) :unread) (setf (car *mounts*) (%read-mounts)))
         (t (car *mounts*))))
@@ -593,7 +595,7 @@ turned into the form it is printed in, rounding towards minus infinity."
       nil)))
 
 (defun %enter-start (filename info)
-  "Make the directory the mount point search starts in the working one.
+  "Change to the directory where the mount point search starts.
 
 Returns the device and inode numbers to start from, or NIL on failure."
   (declare (type cstring filename)

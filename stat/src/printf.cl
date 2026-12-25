@@ -289,9 +289,11 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
 
 ;; &optional in these types says that no further values are returned.  Without
 ;; it callers could not rely on the number of values.
-(declaim (ftype (function ((or string printf-spec) s64) (values fixnum &optional))
+(declaim (ftype (function ((or string printf-spec) s64)
+                          (values fixnum &optional))
                 %emit-int)
-         (ftype (function ((or string printf-spec) u64) (values fixnum &optional))
+         (ftype (function ((or string printf-spec) u64)
+                          (values fixnum &optional))
                 %emit-uint %emit-oct %emit-hex))
 
 (defun %emit-int (spec-or-prefix n)
@@ -300,7 +302,8 @@ ZERO-FILL-P says to pad with zeros after SIGN rather than with spaces."
            (type s64 n))
   ;; The most negative long has an unsigned magnitude.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (%format-number (%ensure-spec spec-or-prefix "'-+ 0") (abs n) 10 t (minusp n)))
+  (%format-number (%ensure-spec spec-or-prefix "'-+ 0")
+                  (abs n) 10 t (minusp n)))
 
 (defun %emit-minus-zero (spec-or-prefix)
   "Output \"-0\" as the directive SPEC-OR-PREFIX says."
