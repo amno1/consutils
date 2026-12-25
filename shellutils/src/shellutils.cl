@@ -1606,7 +1606,8 @@ Returns the child or timeout exit status."
                    ((numberp kill-after) (coerce kill-after 'double-float))
                    (t (or (timeout.api:parse-duration
                            (princ-to-string kill-after))
-                           (error "timeout: invalid kill-after ~s" kill-after)))))
+                           (error "timeout: invalid kill-after ~s"
+                                  kill-after)))))
          (sig (cond ((null signal) 15)
                     ((integerp signal) signal)
                     (t (or (timeout.api:operand-to-sig
