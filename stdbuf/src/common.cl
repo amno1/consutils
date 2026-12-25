@@ -32,7 +32,8 @@
         (string-right-trim
          "/"
          (namestring
-          (merge-pathnames (make-pathname :directory '(:relative :up :up "bin"))
+          (merge-pathnames (make-pathname
+                            :directory '(:relative :up :up "bin"))
                            (make-pathname :directory (pathname-directory src)
                                           :name nil :type nil)))))))
 (defparameter *build-stdbuf-dir*
