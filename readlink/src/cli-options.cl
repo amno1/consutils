@@ -89,7 +89,8 @@ Print value of a symbolic link or canonical file name
                                 :short "efmnqsvz"
                                 :prefix *invocation-name*
                                 :diag-long-arg-p t)
-             (#\f (setf (readlink-config-canonicalize config) +can-all-but-last+))
+             (#\f (setf (readlink-config-canonicalize config)
+                        +can-all-but-last+))
              (#\e (setf (readlink-config-canonicalize config) +can-existing+))
              (#\m (setf (readlink-config-canonicalize config) +can-missing+))
              (#\n (setf (readlink-config-no-newline config) t))

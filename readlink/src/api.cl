@@ -75,7 +75,8 @@
           (sb-int:character-decoding-error () byte-str)))))
 
 (defun %read-symlink-bytes (path)
-  "Read symlink target of byte-string PATH as a byte-string, or (VALUES NIL ERRNO)."
+  "Read symlink target of byte-string PATH as a byte-string, or (VALUES NIL
+ERRNO)."
   (loop with size = 256
         for buf = (make-array size :element-type '(unsigned-byte 8))
         do (sb-sys:with-pinned-objects (buf)
@@ -107,7 +108,8 @@
   (pending nil :type list)              ; components still to resolve
   (trailing-slash-p nil :type boolean)
   (links 0 :type fixnum)                ; symbolic links followed
-  (trail nil :type list)                ; recent (done comp . pending) before threshold
+  ;; recent (done comp . pending) before threshold
+  (trail nil :type list)
   (seen nil :type (or null hash-table)))
 
 (declaim (inline %keep))
@@ -255,7 +257,8 @@ and return an errno or NIL."
            (t (%step-failed walk candidate errno))))))))
 
 (defun %working-directory ()
-  "Return the working directory as a byte-string (\"\" for root), or NIL and the errno."
+  "Return the working directory as a byte-string (\"\" for root), or NIL and
+the errno."
   (loop with size = 256
         with null = (sb-sys:int-sap 0)
         for buf = (make-array size :element-type '(unsigned-byte 8))
