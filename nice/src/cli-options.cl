@@ -62,7 +62,8 @@ Exit status:
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "nice" "David MacKenzie" stream))
 
-;; Match nice.c's `s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] == '+')])'
+;; Match this test in nice.c:
+;;   s[0] == '-' && c_isdigit (s[1 + (s[1] == '-' || s[1] == '+')])
 (defun %obsolete-adjustment-p (arg)
   (with-cstrings (arg)
     (let ((len (length arg)))
