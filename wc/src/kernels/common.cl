@@ -1625,6 +1625,42 @@ CHARS-P says if characters are counted."
 (def-swar-general-run %swar-utf8-gen-wc  :chars t)
 (def-swar-general-run %swar-utf8-gen-lwc :lines t :chars t)
 
+(defmacro %word-swar-han
+    (c hi lo m-ge-e4 word-state prev-in-word words any-event starts-with-vis
+      chars i chars-p)
+  "Count the word C, which holds only ASCII and Han characters, and step I
+past it.  CHARS-P says if characters are counted."
+  `(let* ((m-cont (logxor ,hi
+                          (swar:gen-ge-hi-mask ,lo ,hi #xC0)))
+          (ok3-2nd (logand m-cont
+                           (sh1-80 ,m-ge-e4
+                                   (ldb (byte 1 1)
+                                        ,word-state))))
+          (end3 (logand m-cont
+                        (sh1-80 ok3-2nd
+                                (ldb (byte 1 4)
+                                     ,word-state))))
+          (b1 (ash ,m-ge-e4 -63))
+          (b4 (ash ok3-2nd -63))
+          (ws-ascii (if (= ,hi #x8080808080808080)
+                        0 (swar:gen-white-space-mask ,c)))
+          (vis-ascii (if (= ,hi #x8080808080808080)
+                         0 (swar:gen-ascii-vis-mask ,c))))
+     (declare (type (unsigned-byte 64)
+                    m-cont ok3-2nd end3 b1 b4 ws-ascii
+                    vis-ascii))
+     (setf ,word-state (logior (ash b1 1) (ash b1 19)
+                              (ash b4 4) (ash b4 20)))
+     ,@(when chars-p
+         `((incf ,chars
+                 (swar:fpopcount
+                  (logior (logxor ,hi #x8080808080808080)
+                          end3)))))
+     (step-3state-swar! ws-ascii (logior vis-ascii end3)
+                        ,prev-in-word ,words
+                        ,any-event ,starts-with-vis)
+     (incf ,i 8)))
+
 (defmacro def-utf8-word-swar-kernel (name &key lines chars)
   (let ((gen-fn (cond ((and lines chars) '%swar-utf8-gen-lwc)
                       (lines '%swar-utf8-gen-lw)
@@ -1682,36 +1718,8 @@ CHARS-P says if characters are counted."
                               (= word-state #x080002)
                               (= word-state #x100010)))
                      ,@(when lines `((incf lines (swar:new-line-count c))))
-                     (let* ((m-cont (logxor hi
-                                            (swar:gen-ge-hi-mask lo hi #xC0)))
-                            (ok3-2nd (logand m-cont
-                                             (sh1-80 m-ge-e4
-                                                     (ldb (byte 1 1)
-                                                          word-state))))
-                            (end3 (logand m-cont
-                                          (sh1-80 ok3-2nd
-                                                  (ldb (byte 1 4)
-                                                       word-state))))
-                            (b1 (ash m-ge-e4 -63))
-                            (b4 (ash ok3-2nd -63))
-                            (ws-ascii (if (= hi #x8080808080808080)
-                                          0 (swar:gen-white-space-mask c)))
-                            (vis-ascii (if (= hi #x8080808080808080)
-                                           0 (swar:gen-ascii-vis-mask c))))
-                       (declare (type (unsigned-byte 64)
-                                      m-cont ok3-2nd end3 b1 b4 ws-ascii
-                                      vis-ascii))
-                       (setf word-state (logior (ash b1 1) (ash b1 19)
-                                                (ash b4 4) (ash b4 20)))
-                       ,@(when chars
-                           `((incf chars
-                                   (swar:fpopcount
-                                    (logior (logxor hi #x8080808080808080)
-                                            end3)))))
-                       (step-3state-swar! ws-ascii (logior vis-ascii end3)
-                                          prev-in-word words
-                                          any-event starts-with-vis)
-                       (incf i 8)))
+                     (%word-swar-han c hi lo m-ge-e4 word-state prev-in-word
+                       words any-event starts-with-vis chars i ,chars))
 
                     ;; Tier 1A: Pure 1/2-byte UTF-8 (Latin, Cyrillic,
                     ;; Arabic, ...)
