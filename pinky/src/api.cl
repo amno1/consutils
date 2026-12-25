@@ -93,13 +93,15 @@ character capitalized."
           (and (pinky-config-include-where-p config) "Where")))
 
 (defun %short-fullname (user)
-  "Return USER's full name truncated to 19 chars, or centered \"???\" if absent."
+  "Return USER's full name truncated to 19 chars, or centered \"???\" if
+absent."
   (let ((fullname (%user-fullname user)))
     (cond ((null fullname) "        ???")
           ((> (length fullname) 19) (subseq fullname 0 19))
           (t fullname))))
 
-(defun print-short-entry (config entry iso-p &optional (stream *standard-output*))
+(defun print-short-entry
+    (config entry iso-p &optional (stream *standard-output*))
   (multiple-value-bind (mode atime)
       (utmp-line-status (utmp-entry-ut-line entry))
     (let* ((user (utmp-entry-ut-user entry))
@@ -137,7 +139,8 @@ character capitalized."
         '(:utf-8 :replacement #\?))))
 
 (defun %cat-dotfile (header home file &optional (stream *standard-output*))
-  "If the file FILE of the directory HOME can be read, print HEADER and the file."
+  "If the file FILE of the directory HOME can be read, print HEADER and the
+file."
   (let ((path (concatenate 'string home "/" file)))
     (handler-case
         (with-open-file
