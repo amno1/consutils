@@ -214,8 +214,8 @@ integer."
          (ftype (function (test-state fixnum) (values cstring &optional)) %arg)
          (ftype (function (test-state) nil) %beyond)
          (ftype (function (test-state t) (values fixnum &optional)) %advance)
-         (ftype (function (test-state) (values fixnum &optional)) %unary-advance
-                %count-paren-args)
+         (ftype (function (test-state) (values fixnum &optional))
+                %unary-advance %count-paren-args)
          (ftype (function (test-state) (values boolean &optional))
                 %one-argument %unary-operator %two-arguments
                 %three-arguments %eval-paren-expr %term %and-expr %or-expr

@@ -125,7 +125,8 @@ for details about the options it supports.
                       stream))
 
 (defun parse-cli-args (args &optional (mode :lbracket))
-  "Parse ARGS (without argv[0]) for MODE (:LBRACKET or :TEST) into TEST-CONFIG."
+  "Parse ARGS (without argv[0]) for MODE (:LBRACKET or :TEST) into
+TEST-CONFIG."
   (declare (type list args))
   (let ((config (make-test-config :mode mode))
         (len (length args)))
