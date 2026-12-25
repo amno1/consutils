@@ -1124,6 +1124,43 @@ wc."
                                                          (ash ,k 3)))))
                       ,clr (logand ,clr (1- ,clr)))))))
 
+(defmacro %swar-two-byte-stage
+    (c hi lo m-lead2 m-cont word-state posixly-correct end2 guar2 c1-ctrl ws2
+      next-ws)
+  "Classify the 2 byte characters of the word C, whose low and high bits
+are in LO and HI.  Sets END2, GUAR2, C1-CTRL and WS2, and adds to NEXT-WS."
+  `(unless (and (zerop ,m-lead2)
+                (zerop (logand ,word-state #x040401)))
+     (let* ((e2 (logand ,m-cont
+                        (sh1-80 ,m-lead2
+                                (ldb (byte 1 0) ,word-state))))
+            (m-c2 (logandc2 ,m-lead2
+                            (swar:gen-ge-hi-mask ,lo ,hi #xC3)))
+            (sh-c2 (sh1-80 m-c2 (ldb (byte 1 10) ,word-state)))
+            (g2 (logior
+                 (logandc2 ,m-lead2
+                           (swar:gen-ge-hi-mask ,lo ,hi #xCD))
+                 (logandc2
+                  (logand ,m-lead2
+                          (swar:gen-ge-hi-mask ,lo ,hi #xD0))
+                  (ldb (byte 64 0) (ash ,c 5))))))
+       (declare (type (unsigned-byte 64) e2 m-c2 sh-c2 g2))
+       (setf ,end2 e2
+             ,guar2 (logand e2 (sh1-80 g2 (ldb (byte 1 18)
+                                              ,word-state)))
+             ,next-ws (logior ,next-ws
+                             (ash ,m-lead2 -63)
+                             (ash (ash m-c2 -63) 10)
+                             (ash (ash g2 -63) 18)))
+       (unless (zerop sh-c2)
+         (setf ,c1-ctrl
+               (logand sh-c2
+                       (logandc2
+                        ,hi (swar:gen-ge-hi-mask ,lo ,hi #xA0))))
+         (unless ,posixly-correct
+           (setf ,ws2
+                 (logand sh-c2 (swar:gen-eq-mask ,c #xA0))))))))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
      (declaim (notinline ,name)
@@ -1191,37 +1228,8 @@ wc."
                             (type (unsigned-byte 24) next-ws))
                    (setf ascii-streak 0)
                    ;; Stage 1: 2-byte + C1 + NBSP (gated)
-                   (unless (and (zerop m-lead2)
-                                (zerop (logand word-state #x040401)))
-                     (let* ((e2 (logand m-cont
-                                        (sh1-80 m-lead2
-                                                (ldb (byte 1 0) word-state))))
-                            (m-c2 (logandc2 m-lead2
-                                            (swar:gen-ge-hi-mask lo hi #xC3)))
-                            (sh-c2 (sh1-80 m-c2 (ldb (byte 1 10) word-state)))
-                            (g2 (logior
-                                 (logandc2 m-lead2
-                                           (swar:gen-ge-hi-mask lo hi #xCD))
-                                 (logandc2
-                                  (logand m-lead2
-                                          (swar:gen-ge-hi-mask lo hi #xD0))
-                                  (ldb (byte 64 0) (ash c 5))))))
-                       (declare (type (unsigned-byte 64) e2 m-c2 sh-c2 g2))
-                       (setf end2 e2
-                             guar2 (logand e2 (sh1-80 g2 (ldb (byte 1 18)
-                                                              word-state)))
-                             next-ws (logior next-ws
-                                             (ash m-lead2 -63)
-                                             (ash (ash m-c2 -63) 10)
-                                             (ash (ash g2 -63) 18)))
-                       (unless (zerop sh-c2)
-                         (setf c1-ctrl
-                               (logand sh-c2
-                                       (logandc2
-                                        hi (swar:gen-ge-hi-mask lo hi #xA0))))
-                         (unless posixly-correct
-                           (setf ws2
-                                 (logand sh-c2 (swar:gen-eq-mask c #xA0)))))))
+                   (%swar-two-byte-stage c hi lo m-lead2 m-cont word-state
+                     posixly-correct end2 guar2 c1-ctrl ws2 next-ws)
                    ;; Stage 2: 3-byte + Kana/Symbol Tier-1 + WS3 (gated)
                    (unless (and (zerop m-lead3)
                                 (zerop (logand word-state #x3BF81E)))
