@@ -1161,6 +1161,80 @@ are in LO and HI.  Sets END2, GUAR2, C1-CTRL and WS2, and adds to NEXT-WS."
            (setf ,ws2
                  (logand sh-c2 (swar:gen-eq-mask ,c #xA0))))))))
 
+(defmacro %swar-split-e0-e3 (c m-e0-e3 m-e0 m-e1 m-e2 m-e3)
+  "Sort the lead bytes E0 to E3 of the word C, in M-E0-E3, into M-E0, M-E1,
+M-E2 and M-E3."
+  `(unless (zerop ,m-e0-e3)
+     (let* ((b0 (logand (ldb (byte 64 0) (ash ,c 7))
+                        #x8080808080808080))
+            (b1 (logand (ldb (byte 64 0) (ash ,c 6))
+                        #x8080808080808080))
+            (e01 (logandc2 ,m-e0-e3 b1))
+            (e23 (logand   ,m-e0-e3 b1)))
+       (setf ,m-e0 (logandc2 e01 b0)
+             ,m-e1 (logand   e01 b0)
+             ,m-e2 (logandc2 e23 b0)
+             ,m-e3 (logand   e23 b0)))))
+
+(defmacro %swar-second-of-three (hi lo sh-l3 sh-e0 sh-ed m-cont)
+  "The mask of the valid second bytes of 3 byte characters.  SH-L3, SH-E0
+and SH-ED are the masks of the bytes that follow a lead, E0 or ED."
+  `(if (and (zerop ,sh-e0) (zerop ,sh-ed))
+       (logand ,sh-l3 ,m-cont)
+       (let* ((m809f (logandc2
+                      ,hi (swar:gen-ge-hi-mask
+                          ,lo ,hi #xA0)))
+              (sh-plain (logandc2 ,sh-l3
+                                  (logior ,sh-e0
+                                          ,sh-ed)))
+              (m-a0-bf (logandc2 ,m-cont m809f)))
+         (logior (logand ,sh-e0 m-a0-bf)
+                 (logand ,sh-ed m809f)
+                 (logand sh-plain ,m-cont)))))
+
+(defmacro %swar-e2-second (hi lo sh-e2 t-80 s-e2-80 s-e2-81 g3-2)
+  "Look at the second bytes after E2, in SH-E2.  Sets S-E2-80 and S-E2-81
+and adds the visible ones to G3-2."
+  `(unless (zerop ,sh-e2)
+     (let ((t-81 (logandc2 (swar:gen-ge-hi-mask ,lo ,hi
+                                                #x81)
+                           (swar:gen-ge-hi-mask
+                            ,lo ,hi #x82)))
+           (m-e2-safe (logandc2 (swar:gen-ge-hi-mask
+                                 ,lo ,hi #x94)
+                                (swar:gen-ge-hi-mask
+                                 ,lo ,hi #xAC))))
+       (setf ,s-e2-80 (logand ,sh-e2 ,t-80)
+             ,s-e2-81 (logand ,sh-e2 t-81)
+             ,g3-2    (logior ,g3-2 ,s-e2-80
+                             (logand ,sh-e2
+                                     m-e2-safe))))))
+
+(defmacro %swar-e3-second
+    (c hi lo sh-e3 s-want80 s-e3-81 s-e3-82 s-e3-83 g3-2)
+  "Look at the second bytes after E3, in SH-E3.  Sets the S-E3 masks and
+adds to S-WANT80 and G3-2."
+  `(unless (zerop ,sh-e3)
+     ;; 10-op bit-0/bit-1 split of E3 80..83
+     (let* ((e3-80-83 (logand
+                       ,sh-e3
+                       (logandc2
+                        ,hi (swar:gen-ge-hi-mask
+                            ,lo ,hi #x84))))
+            (b0 (logand (ldb (byte 64 0) (ash ,c 7))
+                        #x8080808080808080))
+            (b1 (logand (ldb (byte 64 0) (ash ,c 6))
+                        #x8080808080808080))
+            (k01 (logandc2 e3-80-83 b1))
+            (k23 (logand   e3-80-83 b1))
+            (se380 (logandc2 k01 b0))
+            (se383 (logand   k23 b0)))
+       (setf ,s-want80 (logior ,s-want80 se380)
+             ,s-e3-81  (logand k01 b0)
+             ,s-e3-82  (logandc2 k23 b0)
+             ,s-e3-83  se383
+             ,g3-2     (logior ,g3-2 se380 ,s-e3-83)))))
+
 (defmacro def-swar-general-run (name &key lines chars)
   `(progn
      (declaim (notinline ,name)
@@ -1241,34 +1315,14 @@ are in LO and HI.  Sets END2, GUAR2, C1-CTRL and WS2, and adds to NEXT-WS."
                        (declare (type (unsigned-byte 64)
                                       m-ge-e4 m-e0-e3 m-e0 m-e1 m-e2 m-e3
                                       m-ed))
-                       (unless (zerop m-e0-e3)
-                         (let* ((b0 (logand (ldb (byte 64 0) (ash c 7))
-                                            #x8080808080808080))
-                                (b1 (logand (ldb (byte 64 0) (ash c 6))
-                                            #x8080808080808080))
-                                (e01 (logandc2 m-e0-e3 b1))
-                                (e23 (logand   m-e0-e3 b1)))
-                           (setf m-e0 (logandc2 e01 b0)
-                                 m-e1 (logand   e01 b0)
-                                 m-e2 (logandc2 e23 b0)
-                                 m-e3 (logand   e23 b0))))
+                       (%swar-split-e0-e3 c m-e0-e3 m-e0 m-e1 m-e2 m-e3)
                        (let* ((sh-l3 (sh1-80 m-lead3
                                              (ldb (byte 1 1) word-state)))
                               (sh-e0 (sh1-80 m-e0 (ldb (byte 1 2) word-state)))
                               (sh-ed (sh1-80 m-ed (ldb (byte 1 3) word-state)))
                               (ok3-2nd
-                                (if (and (zerop sh-e0) (zerop sh-ed))
-                                    (logand sh-l3 m-cont)
-                                    (let* ((m809f (logandc2
-                                                   hi (swar:gen-ge-hi-mask
-                                                       lo hi #xA0)))
-                                           (sh-plain (logandc2 sh-l3
-                                                               (logior sh-e0
-                                                                       sh-ed)))
-                                           (m-a0-bf (logandc2 m-cont m809f)))
-                                      (logior (logand sh-e0 m-a0-bf)
-                                              (logand sh-ed m809f)
-                                              (logand sh-plain m-cont)))))
+                                (%swar-second-of-three hi lo sh-l3 sh-e0
+                                  sh-ed m-cont))
                               (e3 (logand m-cont
                                           (sh1-80 ok3-2nd (ldb (byte 1 4)
                                                                word-state))))
@@ -1308,40 +1362,10 @@ are in LO and HI.  Sets END2, GUAR2, C1-CTRL and WS2, and adds to NEXT-WS."
                                                       (logand sh-e1
                                                               (swar:gen-eq-mask
                                                                c #x9A)))))
-                             (unless (zerop sh-e2)
-                               (let ((t-81 (logandc2 (swar:gen-ge-hi-mask lo hi
-                                                                          #x81)
-                                                     (swar:gen-ge-hi-mask
-                                                      lo hi #x82)))
-                                     (m-e2-safe (logandc2 (swar:gen-ge-hi-mask
-                                                           lo hi #x94)
-                                                          (swar:gen-ge-hi-mask
-                                                           lo hi #xAC))))
-                                 (setf s-e2-80 (logand sh-e2 t-80)
-                                       s-e2-81 (logand sh-e2 t-81)
-                                       g3-2    (logior g3-2 s-e2-80
-                                                       (logand sh-e2
-                                                               m-e2-safe)))))
-                             (unless (zerop sh-e3)
-                               ;; 10-op bit-0/bit-1 split of E3 80..83
-                               (let* ((e3-80-83 (logand
-                                                 sh-e3
-                                                 (logandc2
-                                                  hi (swar:gen-ge-hi-mask
-                                                      lo hi #x84))))
-                                      (b0 (logand (ldb (byte 64 0) (ash c 7))
-                                                  #x8080808080808080))
-                                      (b1 (logand (ldb (byte 64 0) (ash c 6))
-                                                  #x8080808080808080))
-                                      (k01 (logandc2 e3-80-83 b1))
-                                      (k23 (logand   e3-80-83 b1))
-                                      (se380 (logandc2 k01 b0))
-                                      (se383 (logand   k23 b0)))
-                                 (setf s-want80 (logior s-want80 se380)
-                                       s-e3-81  (logand k01 b0)
-                                       s-e3-82  (logandc2 k23 b0)
-                                       s-e3-83  se383
-                                       g3-2     (logior g3-2 se380 s-e3-83))))
+                             (%swar-e2-second hi lo sh-e2 t-80 s-e2-80
+                               s-e2-81 g3-2)
+                             (%swar-e3-second c hi lo sh-e3 s-want80 s-e3-81
+                               s-e3-82 s-e3-83 g3-2)
                              (let ((sh-e280 (sh1-80 s-e2-80  (ldb (byte 1 15)
                                                                   word-state)))
                                    (sh-e281 (sh1-80 s-e2-81  (ldb (byte 1 16)
