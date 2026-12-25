@@ -293,7 +293,20 @@ delimiter."
     (t
      (walk-finish-eof plan out walk sap kept))))
 
-(declaim (inline %grow-long-buffer %long-line-step))
+(declaim (inline %start-long-line %grow-long-buffer %long-line-step))
+
+(defun %start-long-line (plan out walk line len dst)
+  "Cut the first LEN bytes of a long line, at LINE, and keep what is still
+needed at DST.  Return the number of bytes kept and where to go on scanning."
+  (declare (type cut-plan plan)
+           (type outbuf out)
+           (type walk walk)
+           (type sb-sys:system-area-pointer line dst)
+           (type buffer-index len))
+  ;; The pointer is boxed when it is passed to a function that is not inline.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
+  (%scan-long-part plan out walk line 0 len dst))
 
 (defun %grow-long-buffer (sap cap kept owned-p)
   "Move the KEPT bytes at SAP to a buffer larger than CAP.  Return the buffer,
@@ -344,10 +357,9 @@ aborted."
         (kept 0)
         (resume 0))
     (declare (type fixnum cap kept resume))
-    (%reset-walk walk 0 (if (eq (cut-plan-whitespace plan) :trimmed) 0 1))
     (multiple-value-setq (kept resume)
-      (%scan-long-part plan out walk (sb-sys:sap+ in long-start) 0
-                       (the buffer-index (- have long-start)) sap))
+      (%start-long-line plan out walk (sb-sys:sap+ in long-start)
+                        (the buffer-index (- have long-start)) sap))
     (unwind-protect
          (loop with file-end of-type fixnum = (pjob-end job)
                with ended = nil
