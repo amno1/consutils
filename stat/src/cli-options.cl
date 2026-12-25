@@ -43,7 +43,8 @@
     ("never" . :never)
     ("always" . :always)))
 
-(defun print-help (&optional (stream *standard-output*))
+(defun %print-help-usage (stream)
+  "Write the usage lines and the options to STREAM."
   (format stream "Usage: ~a [OPTION]... FILE...
 Display file or file system status.
 
@@ -74,7 +75,11 @@ The MODE argument of --cached can be: always, never, or default.
 'never' will try to synchronize with the latest attributes, and
 'default' will leave it up to the underlying file system.
 
-The valid format sequences for files (without --file-system):
+" *invocation-name*))
+
+(defun %print-help-file-formats (stream)
+  "Write the format sequences for files to STREAM."
+  (write-string "The valid format sequences for files (without --file-system):
 
   %a   permission bits in octal (see '#' and '0' printf flags)
   %A   permission bits and file type in human readable form
@@ -114,7 +119,12 @@ The valid format sequences for files (without --file-system):
   %z   time of last status change, human-readable
   %Z   time of last status change, seconds since Epoch
 
-Valid format sequences for file systems:
+"
+                stream))
+
+(defun %print-help-filesystem-formats (stream)
+  "Write the format sequences for file systems to STREAM."
+  (format stream "Valid format sequences for file systems:
 
   %a   free blocks available to non-superuser
   %b   total data blocks in file system
@@ -138,7 +148,13 @@ Valid format sequences for file systems:
 Your shell may have its own version of stat, which usually supersedes
 the version described here.  Please refer to your shell's documentation
 for details about the options it supports.
-~%~?" *invocation-name* *help-header* '("stat")))
+~%~?" *help-header* '("stat")))
+
+(defun print-help (&optional (stream *standard-output*))
+  "Write the help text to STREAM."
+  (%print-help-usage stream)
+  (%print-help-file-formats stream)
+  (%print-help-filesystem-formats stream))
 
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "stat" "Michael Meskes" stream))
