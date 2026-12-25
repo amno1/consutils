@@ -1743,17 +1743,17 @@ ends only when it fails, and returns the errno."
   ;; Public Lisp API: arguments are whatever the caller passes (strings,
   ;; designators, numbers, streams).
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (unless stream
+    (return-from yes nil))
   (let ((line (yes.api:build-yes-pattern
                (or (mapcar #'princ-to-string (%ensure-list operands))
                    '("y"))))
         (target (resolve-stream stream)))
     (if (and (null count)
-             (or (null target)
-                 (and (typep target 'sb-sys:fd-stream)
-                      (eql (sb-sys:fd-stream-fd target) 1))))
+             (typep target 'sb-sys:fd-stream)
+             (eql (sb-sys:fd-stream-fd target) 1))
         (progn
-          (when target
-            (finish-output target))
+          (finish-output target)
           (yes.api:write-forever (%encode line (%text-format line))))
         (%yes-lines line count stream))))
 

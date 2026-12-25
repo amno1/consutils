@@ -500,6 +500,9 @@
                         (with-output-to-string (*standard-output*)
                           (shellutils:who :stream nil))
                         "")
+           (check-equal "yes :stream nil returns nil"
+                        (shellutils:yes :stream nil)
+                        nil)
            (check-equal "cut-string whitespace trimmed"
                         (shellutils:cut-string (format nil "  one  two  three  ~%")
                                                :whitespace :trimmed :fields "2")
