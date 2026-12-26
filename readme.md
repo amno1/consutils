@@ -5,24 +5,26 @@
 ## About
 
 Consutils is an implementation of GNU coreutils for SBCL on Linux, written in
-Common Lisp with SBCL with touch of inlined assembly and SIMD instructions where
-needed. This is SBCL only, unfortunately, since I use VOPs, assembly, sb-simd,
-and also access the internal data vector of Lisp vectors which is SBCL specific.
-With all that in use, there was no point to use CFFI either. Instead I use direct
+Common Lisp with SBCL and a touch of inlined assembly and SIMD instructions
+where possible to achieve more speed.
+
+This is SBCL only, unfortunately, since I use VOPs, assembly, sb-simd, and also
+access the internal data vector of Lisp vectors which is SBCL specific.  With
+all that in use, there was no point to use CFFI either. Instead I use direct
 `sb-alien`/`sb-posix` syscalls too.
 
 I had to use a small C `LD_PRELOAD` helper (`stdbuf/src/libstdbuf.c`) for
 `stdbuf` to get it to work, so this is Linux only too. That part shouldn't be
 hard to implement for win32 or MacOS, but I haven't done it.
 
-Currently all of `shellutils` (44 commands across 43 directories, plus a
-programmatic `:shellutils` ASDF system) are provided alongside heavily optimized
-`basenc`, `cat` and `wc`. The rest is planned over time. `grep` and `sed` are
-not coreutils; they have repositories of their own, but they are also staples
-of command line so they are also implemented. For each utility, GNU behavior is
-replicated as closely as possible; the known differences are listed in the
-`readme.md` of each utility. The CLI programs are meant to serve as drop-in
-replacements; anything else that differs is a bug.
+Currently all of `shellutils` (44 commands) are provided alongside heavily
+optimized `basenc`, `cat`, `cut` and `wc`. The rest is planned over time. `grep`
+and `sed` are not coreutils; they have repositories of their own, but they are
+also staples of command line so they are also implemented. For each utility, GNU
+behavior is replicated as closely as possible; the known differences are listed
+in the `readme.md` of each utility. The CLI programs are meant to serve as
+drop-in replacements; anything that differs, but not explicitly mentioned, is a
+bug.
 
 ## Motivation
 
@@ -34,9 +36,9 @@ overhead on tiny one-shot invocations, though on sustained I/O and
 SIMD/multithreaded workloads (`wc`, `cat`, `basenc`, `yes`) throughput matches
 or exceeds GNU coreutils.
 
-The real goal is not merely to rewrite the binaries in another language. While
-the UNIX philosophy works great interactively, complex pipelines and shell
-scripts in loops pay process creation and teardown overhead (~1 ms per
+The real goal, however, is not merely to rewrite the binaries in another
+language. While the UNIX philosophy works great interactively, complex pipelines
+and shell scripts in loops pay process creation and teardown overhead (~1 ms per
 fork/exec, plus runtime startup and pipe serialization). Exposing coreutils
 directly as callable Lisp functions removes that overhead while giving us the
 benefits of interactive debugging, stepping, and IDE completion.
