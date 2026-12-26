@@ -192,9 +192,9 @@ down to one byte.
 
 ## Measurements
 
-`[tools/bench-hyperfine.sh FILE](tools/bench-hyperfine.sh FILE)` runs a
-benchmark. The report from my machine is saved in
-`[tools/bench-report.md](tools/bench-report.md)` (hyperfine, 7 runs per
+[`tools/bench-hyperfine.sh FILE`](tools/bench-hyperfine.sh) runs a benchmark.
+The report from my machine is saved in
+[`tools/bench-report.md`](tools/bench-report.md) (hyperfine, 7 runs per
 command); `tools/bench.sh` is a quicker best-of-N with plain `date`. Test file:
 1 GiB of text (`../wc/tests/plato1g.txt`) in the page cache, AMD Ryzen AI 9 365,
 default settings (AVX-512 kernel, 4 threads). Mean wall time in ms, GNU / ours:
