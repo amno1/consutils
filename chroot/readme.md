@@ -4,7 +4,7 @@
 
 A clone of GNU `chroot` written in Common Lisp for SBCL: runs a command (or
 `"$SHELL" -i`, defaulting to `"/bin/sh -i"`) with the root directory set to
-`NEWROOT`. Checked against GNU `chroot` 9.12 by `tests/test-gnu.sh`.
+`NEWROOT`.
 
 For general information about the `chroot` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Chroot). For usage see [the manual

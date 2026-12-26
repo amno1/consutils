@@ -5,7 +5,7 @@
 A clone of GNU `printenv` written in Common Lisp for SBCL: print the
 environment, or the values of named variables, optionally NUL-terminated
 (`-0`/`--null`) and quoted (`--quoting-style=WORD`, and by default on a
-terminal). Checked against GNU `printenv` by `tests/test-gnu.sh`.
+terminal).
 
 For usage of the `printenv` command see [the manual
 page](https://man7.org/linux/man-pages/man1/printenv.1.html) installed on your

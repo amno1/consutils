@@ -2,9 +2,7 @@
 
 ## About
 
-A clone of GNU `tee` written in Common Lisp for SBCL. Output, files written,
-diagnostics and exit status are checked against GNU `tee` 9.12 by
-`tests/test-gnu.sh`.
+A clone of GNU `tee` written in Common Lisp for SBCL.
 
 For general information about the `tee` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tee_(command)). For usage see [the manual

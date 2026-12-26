@@ -3,9 +3,7 @@
 ## About
 
 A clone of GNU `readlink` written in Common Lisp for SBCL: prints the value of
-a symbolic link or canonical file name. Output, diagnostics, quoting styles,
-canonicalization modes and exit statuses are checked against GNU `readlink`
-9.12 by `tests/test-gnu.sh`.
+a symbolic link or canonical file name.
 
 For usage of the `readlink` command see [the manual
 page](https://man7.org/linux/man-pages/man1/readlink.1.html) installed on your

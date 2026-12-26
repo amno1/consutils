@@ -4,8 +4,7 @@
 
 A clone of GNU `tty` written in Common Lisp for SBCL: prints the file name of
 the terminal connected to standard input, or only reports whether there is one
-with `-s`/`--silent`/`--quiet`. Output, diagnostics and exit status are checked
-against GNU `tty` 9.12 by `tests/test-gnu.sh`.
+with `-s`/`--silent`/`--quiet`.
 
 For general information about the `tty` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tty_(Unix)). For usage see [the manual

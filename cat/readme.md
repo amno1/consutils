@@ -128,8 +128,7 @@ formatting), `cli-options.cl`, `driver.cl` and `main.cl`.
 
 Plain copying goes through the kernel (`copy_file_range`, `splice`); the
 formatting options (`-n -b -s -E -T -v`, `-A -e -t`) run on an AVX-512 kernel
-and, for big regular files, on several threads. Output, diagnostics and exit
-status are checked against GNU cat 9.12 by `tests/test-gnu.sh`.
+and, for big regular files, on several threads.
 
 ### Plain copy (`copy.cl`)
 

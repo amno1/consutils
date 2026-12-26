@@ -3,8 +3,7 @@
 ## About
 
 A clone of GNU `link` written in Common Lisp for SBCL: calls `link(2)` to
-create a hard link named `FILE2` to an existing `FILE1`. Checked against GNU
-`link` 9.12 by `tests/test-gnu.sh`.
+create a hard link named `FILE2` to an existing `FILE1`.
 
 For general information about the `link` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Link_(Unix)). For usage see [the manual

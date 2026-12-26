@@ -3,8 +3,7 @@
 ## About
 
 A clone of GNU `groups` written in Common Lisp for SBCL: prints group
-memberships for the current process or for each specified `USERNAME`. Checked
-against GNU `groups` 9.12 by `tests/test-gnu.sh`.
+memberships for the current process or for each specified `USERNAME`.
 
 For usage of the `groups` command see [the manual
 page](https://man7.org/linux/man-pages/man1/groups.1.html) installed on your

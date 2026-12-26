@@ -5,8 +5,7 @@
 A clone of GNU `seq` written in Common Lisp for SBCL: prints numeric sequences
 from `FIRST` to `LAST` in steps of `INCREMENT`, supporting arbitrary-precision
 integer ranges (`inf` and 80+ digit numbers), exact decimal/hex-float operands,
-`-w`/`--equal-width`, `-s`/`--separator`, and `-f`/`--format`. Checked against
-GNU `seq` 9.12 by `tests/test-gnu.sh`.
+`-w`/`--equal-width`, `-s`/`--separator`, and `-f`/`--format`.
 
 For general information about the `seq` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Seq_(Unix)). For usage see [the manual

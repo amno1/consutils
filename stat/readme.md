@@ -4,7 +4,7 @@
 
 A clone of GNU `stat` written in Common Lisp for SBCL: displays file (`statx`)
 and file system (`statfs`) status in default, terse (`-t`), `--format` (`-c`),
-or `--printf` modes. Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
+or `--printf` modes.
 
 For usage of the `stat` command see [the manual
 page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your

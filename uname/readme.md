@@ -3,9 +3,7 @@
 ## About
 
 A clone of GNU `uname` written in Common Lisp for SBCL; the same binary is
-`arch` when invoked under that name. The output formats, the field order, the
-`-a`/`-A` rules and the diagnostics are checked against GNU `uname` 9.12 by
-`tests/test-gnu.sh`.
+`arch` when invoked under that name.
 
 For general information about the `uname` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Uname). For usage see [the manual

@@ -4,8 +4,7 @@
 
 A clone of GNU `nohup` written in Common Lisp for SBCL: runs `COMMAND [ARG]...`
 with `SIGHUP` ignored and redirects TTY stdin/stdout/stderr (`nohup.out` or
-`$HOME/nohup.out` with `0600` mode overriding `umask`). Checked against GNU
-`nohup` 9.12 by `tests/test-gnu.sh`.
+`$HOME/nohup.out` with `0600` mode overriding `umask`).
 
 For general information about the `nohup` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Nohup). For usage see [the manual

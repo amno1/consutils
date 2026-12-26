@@ -5,7 +5,6 @@
 A clone of GNU `id` written in Common Lisp for SBCL: user and group ids and
 names of the current process or of the named users, with `-u -g -G -n -r -z`
 (and `-a` ignored; `-Z` declines as GNU does on a kernel without SELinux).
-Checked against GNU `id` 9.12 by `tests/test-gnu.sh`.
 
 For usage of the `id` command see [the manual
 page](https://man7.org/linux/man-pages/man1/id.1.html) installed on your system

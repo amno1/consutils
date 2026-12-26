@@ -4,8 +4,7 @@
 
 A clone of GNU `nice` written in Common Lisp for SBCL: prints the current
 process niceness when invoked without a command, or runs `COMMAND [ARG]...`
-with adjusted scheduling niceness. Checked against GNU `nice` 9.12 by
-`tests/test-gnu.sh`.
+with adjusted scheduling niceness.
 
 For general information about the `nice` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Nice_(Unix)). For usage see [the manual

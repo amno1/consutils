@@ -3,7 +3,7 @@
 ## About
 
 A clone of GNU `date` written in Common Lisp for SBCL: displays or sets the
-system date and time. Checked against GNU `date` 9.12 by `tests/test-gnu.sh`.
+system date and time.
 
 For general information about the `date` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Date_(Unix_command)). For usage see [the

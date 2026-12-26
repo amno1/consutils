@@ -4,8 +4,7 @@
 
 A clone of GNU `logname` written in Common Lisp for SBCL: prints the user's
 login name, as `getlogin(3)` reports it. Without a login name it says
-`logname: no login name` and exits 1. Checked against GNU `logname` 9.12 by
-`tests/test-gnu.sh`.
+`logname: no login name` and exits 1.
 
 For general information about the `logname` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Logname). For usage see [the manual

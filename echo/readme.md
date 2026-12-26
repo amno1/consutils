@@ -4,8 +4,7 @@
 
 A clone of GNU `echo` written in Common Lisp for SBCL: `-n`, `-e`, `-E` and the
 backslash escapes `\\ \a \b \c \e \f \n \r \t \v \0NNN \NNN \xHH`. `\u` and
-`\U` are not escapes in GNU `echo` and stay as typed. Checked against GNU
-`echo` 9.12 by `tests/test-gnu.sh`.
+`\U` are not escapes in GNU `echo` and stay as typed.
 
 For general information about the `echo` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Echo_(command)). For usage see [the

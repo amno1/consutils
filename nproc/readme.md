@@ -4,8 +4,7 @@
 
 A clone of GNU `nproc` written in Common Lisp for SBCL: the number of
 processing units available to the process (`--all` for the installed ones,
-`--ignore=N` to leave some out). Checked against GNU `nproc` 9.12 by
-`tests/test-gnu.sh`.
+`--ignore=N` to leave some out).
 
 For usage of the `nproc` command see [the manual
 page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
