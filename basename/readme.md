@@ -12,6 +12,8 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#basename-in
 
 ## Differences from GNU
 
+None known.
+
 Everything not listed here is meant to work as in GNU `basename`; anything else
 that differs is a bug. As in all programs here, `--help` ends with this
 project's bug address, `--version` names this port, and messages are in English
