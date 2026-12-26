@@ -63,15 +63,20 @@ Linux on x86-64, SBCL, and a C compiler (`cc`) for `libstdbuf.so`. You will need
 
 ## Building
 
-`make` builds both `../bin/stdbuf` (a self-contained SBCL executable) and its
-`LD_PRELOAD` helper `../bin/libstdbuf.so`. It uses
-`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
-LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
-artifacts.
-
 ```sh
 make
 ```
+
+To build type `make`. It will build `../bin/stdbuf` and its `LD_PRELOAD` helper
+`../bin/libstdbuf.so`.
+
+The `stdbuf` file is a self-contained executable with the SBCL runtime embedded
+and needs nothing else installed to run, apart from that helper.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
 
 ## Testing
 

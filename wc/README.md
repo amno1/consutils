@@ -221,29 +221,30 @@ on Windows, and don't have access to other OSes.
 
 ## Building
 
-`make` builds `../bin/wc` (set by `:build-pathname "../bin/wc"` in
-`wordcount.asd` with `wordcount::main` as the entry point). The file is about
-70 MB and is a self-contained executable with the SBCL runtime and needs nothing
-else installed. It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock
-`sbcl` otherwise; `make LISP=/path/to/sbcl` picks another SBCL build. `make
-clean` removes built artifacts.
+```sh
+make
+```
+
+To build type `make`. It will build `../bin/wc`.
+
+The file is a self-contained executable of about 70 MB with the SBCL runtime
+embedded and needs nothing else installed to run.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
 
 `WC_NO_SIMD=1` builds a portable version without the AVX2 and AVX-512 kernels.
 `make` only looks at file times, so use `make -B` when you switch between the
 two.
-
-```sh
-make
-# or directly with SBCL on PATH:
-sbcl --eval '(asdf:make :wordcount)'
-```
 
 ### Forcing a portable build
 
 Set `WC_NO_SIMD=1` in the environment before building:
 
 ```sh
-WC_NO_SIMD=1 sbcl --eval '(asdf:make :wordcount)'
+WC_NO_SIMD=1 make -B
 ```
 
 This suppresses the `:avx2` and `:avx512` features at ASDF-time, so only the

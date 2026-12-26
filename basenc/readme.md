@@ -116,7 +116,7 @@ The structure is the one of `wc/`:
 `basenc.asd` looks at the build machine like `wordcount.asd` does and
 pushes `:avx512vbmi` onto `*features*` if it can use it; set `BASENC_NO_SIMD=1`
 to build without.  The two builds keep separate fasls, but `make` only looks at
-file times, so use `make -B build-basenc` when you switch between them.  The
+file times, so use `make -B` when you switch between them.  The
 AVX-512 support comes from the SBCL fork with the AVX-512 `sb-simd`; run it with
 `~/repos/sbcl-512/run-sbcl.sh`.
 
@@ -207,28 +207,26 @@ You will need `conslib` cloned next to the `consutils` repository.
 
 ## Building
 
-From the `consutils` root, `make build-basenc` builds `bin/basenc` (plus
-`make build-base64` and `make build-base32`). The standalone binaries are
-self-contained executables (about 75 MB). `make` uses
-`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
-LISP=/path/to/sbcl` picks another SBCL build.
-
 ```sh
-make -C .. build-basenc
-make -C .. build-base64
-make -C .. build-base32
+make
 ```
 
-Or directly from the REPL via ASDF:
+To build type `make`. It will build `../bin/basenc`, `../bin/base64` and
+`../bin/base32`; `make ../bin/base64` builds only that one.
+
+Each file is a self-contained executable of about 75 MB with the SBCL runtime
+embedded and needs nothing else installed to run.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
+
+To use it as a library, load it with ASDF:
 
 ```lisp
 (asdf:load-asd (truename "basenc/basenc.asd"))
 (asdf:load-system :basenc)
-
-;; Or to produce stand-alone executables:
-(asdf:make :base64)   ; → bin/base64
-(asdf:make :base32)   ; → bin/base32
-(asdf:make :basenc)   ; → bin/basenc
 ```
 
 ## Testing

@@ -70,14 +70,19 @@ the `consutils` repository.
 
 ## Building
 
-From the `consutils` root, `make build-who` builds `bin/who` (a self-contained
-SBCL executable), and `make` builds the multicall binary `bin/consutils`.
-It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
-`make LISP=/path/to/sbcl` picks another SBCL build.
-
 ```sh
-make -C .. build-who
+make
 ```
+
+To build type `make`. It will build `../bin/who`.
+
+The file is a self-contained executable with the SBCL runtime embedded and
+needs nothing else installed to run.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
 
 ## Testing
 

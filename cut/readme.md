@@ -319,16 +319,21 @@ the `consutils` repository.
 
 ## Building
 
-`make` builds `../bin/cut`. The file is a self-contained executable with the
-SBCL runtime and needs nothing else installed. It uses
-`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
-LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
-artifacts.
-
 ```sh
-make                 # builds ../bin/cut
-make -C .. build-cut # same from the repository root
+make
 ```
+
+To build type `make`. It will build `../bin/cut`.
+
+The file is a self-contained executable with the SBCL runtime embedded and
+needs nothing else installed to run.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
+
+From the `consutils` root, `make build-cut` does the same.
 
 ## Testing
 

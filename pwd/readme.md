@@ -80,14 +80,19 @@ Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
 
 ## Building
 
-From the `consutils` root, `make build-pwd` builds `bin/pwd` (a self-contained
-SBCL executable), and `make` builds the multicall binary `bin/consutils`.
-It uses `~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise;
-`make LISP=/path/to/sbcl` picks another SBCL build.
-
 ```sh
-make -C .. build-pwd
+make
 ```
+
+To build type `make`. It will build `../bin/pwd`.
+
+The file is a self-contained executable with the SBCL runtime embedded and
+needs nothing else installed to run.
+
+The build script will use the `sbcl-512` fork when present, and stock `SBCL`
+otherwise; `make LISP=/path/to/sbcl` picks another SBCL build.
+
+Run `make clean` to remove the built artifacts.
 
 ## Testing
 
