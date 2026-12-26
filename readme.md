@@ -14,8 +14,9 @@ all that in use, there was no point to use CFFI either. Instead I use direct
 `sb-alien`/`sb-posix` syscalls too.
 
 I had to use a small C `LD_PRELOAD` helper (`stdbuf/src/libstdbuf.c`) for
-`stdbuf` to get it to work, so this is Linux only too. That part shouldn't be
-hard to implement for win32 or MacOS, but I haven't done it.
+`stdbuf` to get it to work. It would be perhaps possible with SBCL as a shared
+library too, but would be costly in terms of load time and memory, and more
+complex to implement. GNU stdbuf does the same, nothing new we do there.
 
 Currently all of `shellutils` (44 commands) are provided alongside heavily
 optimized `basenc`, `cat`, `cut` and `wc`. The rest is planned over time. `grep`
