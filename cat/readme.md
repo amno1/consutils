@@ -2,11 +2,7 @@
 
 ## About
 
-A GNU `cat` clone for SBCL. Plain copying goes through the kernel
-(`copy_file_range`, `splice`); the formatting options (`-n -b -s -E -T -v`, `-A
--e -t`) run on an AVX-512 kernel and, for big regular files, on several
-threads. Output, diagnostics and exit status are checked against GNU cat 9.12 by
-`tests/test-gnu.sh`.
+A clone of  GNU `cat` for SBCL. 
 
 For general information about the `cat` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Cat_(Unix)). For usage see [the manual
@@ -24,7 +20,7 @@ Options that GNU `cat` does not have:
 | `--threads=N`           | workers for big files (default up to 4)  |
 | `--chunk-size=BYTES`    | bytes per worker task (default 1 MiB)    |
 
-Everything not listed below is meant to work as in GNU `cat`; anything else that
+Everything else not listed is meant to work as in GNU `cat`; anything else that
 differs, but not mentioned is a bug. As in all programs here, `--help` ends with
 this project's bug address, `--version` names this port, and messages are in
 English and quote with `'…'` in every locale; some show non-ASCII text as
@@ -89,6 +85,39 @@ them.
 ;; => 0
 ```
 
+## Requirements
+
+Linux on x86-64 and SBCL. The AVX2 and AVX-512 kernels are compiled in when the
+SBCL builds the program on platform that has them (`:avx2` / `:avx512` in
+`sb-impl:+internal-features+`). The CPU path is chosen at start-up (AVX512F+BW,
+then AVX2); otherwise the portable kernel is used.  `CAT_NO_SIMD=1` at run time
+also selects the portable one.
+
+You will need `conslib` cloned next to the `consutils` repository.
+
+## Building
+
+`make` builds `../bin/cat`. The file is about 70 MB and is a self-contained
+executable with the SBCL runtime and needs nothing else installed. It uses
+`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
+LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
+artifacts.
+
+## Testing
+
+`make test` runs the kernel tests and then `tests/test-gnu.sh` (needs GNU
+`cat`). You can also run `make -C .. test-cat` from this directory
+(`CAT_TEST_MODE=quick|full`).
+
+```sh
+make                 # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
+make test            # kernel tests, then tests/test-gnu.sh (needs GNU cat)
+CAT_NO_SIMD=1 make   # portable build without the SIMD kernels
+```
+
+`make` only looks at file times, so use `make -B` when you switch between the
+portable build and the normal one.
+
 ## Implementation details
 
 Structure follows the other utilities here: `packages.cl`, `common.cl` (system
@@ -96,6 +125,11 @@ calls, buffers, line counter, name quoting), `kernels/format.cl` (the formatting
 engine), `kernels/popcount.cl`, `api.cl` (in-memory entry point), `copy.cl`
 (plain path), `stream.cl` (sequential formatting), `scheduler.cl` (parallel
 formatting), `cli-options.cl`, `driver.cl` and `main.cl`.
+
+Plain copying goes through the kernel (`copy_file_range`, `splice`); the
+formatting options (`-n -b -s -E -T -v`, `-A -e -t`) run on an AVX-512 kernel
+and, for big regular files, on several threads. Output, diagnostics and exit
+status are checked against GNU cat 9.12 by `tests/test-gnu.sh`.
 
 ### Plain copy (`copy.cl`)
 
@@ -158,11 +192,12 @@ down to one byte.
 
 ## Measurements
 
-`tools/bench-hyperfine.sh FILE` writes the report in `tools/bench-report.md`
-(hyperfine, 7 runs per command); `tools/bench.sh` is a quicker best-of-N with
-plain `date`. Test file: 1 GiB of text (`../wc/tests/plato1g.txt`) in the page
-cache, AMD Ryzen AI 9 365, default settings (AVX-512 kernel, 4 threads). Mean
-wall time in ms, GNU / ours, and how many times faster ours is:
+`[tools/bench-hyperfine.sh FILE](tools/bench-hyperfine.sh FILE)` runs a
+benchmark. The report from my machine is saved in
+`[tools/bench-report.md](tools/bench-report.md)` (hyperfine, 7 runs per
+command); `tools/bench.sh` is a quicker best-of-N with plain `date`. Test file:
+1 GiB of text (`../wc/tests/plato1g.txt`) in the page cache, AMD Ryzen AI 9 365,
+default settings (AVX-512 kernel, 4 threads). Mean wall time in ms, GNU / ours:
 
 | mode  | to /dev/null      | to pipe (`wc -c`) | to file           |
 |-------|-------------------|-------------------|-------------------|
@@ -183,55 +218,53 @@ parentheses):
 | -A   | 436 ms | 540 ms (0.81x) | 236 ms (1.85x) | 208 ms (2.10x) |
 | -v   | 426 ms | 446 ms (0.96x) | 119 ms (3.59x) |  99 ms (4.29x) |
 
-Things to know:
 
-- **Plain copy is not faster than GNU.** To a regular file it is within a few
-  percent; to a pipe (`| wc -c`) it takes 71 ms against 64 ms, and `cat
-  small-file` takes 8 ms against 0.4 ms. About 8 ms of every run is the SBCL
-  runtime mapping its 70 MB core. Pipes of 512 KiB measured the same as 1 MiB
-  within the noise.
-- Formatting to a pipe or a file is bounded by the write side; the threads
-  mostly pay off when the output is cheap to consume.
-- AVX2 gets most of what AVX-512 does (32 bytes per step, the unsigned compare
-  done with `max`, masks through `movemask`); the 512-bit kernel is 5 to 20%
-  ahead.
-- Threads: one thread with AVX-512 `-n` takes 240 ms; two to four threads about
-  160 ms; eight or more get slower (memory bandwidth and hand-over), hence the
-  default of at most 4.
-- `logcount` is a full call in SBCL, so the line-counting kernels use a
-  one-instruction `POPCNT` VOP (`kernels/popcount.cl`). It made no measurable
-  difference to the totals: the counting pass is a small part of the work. The
-  formatting kernels don't use it.
+Plain copy is not faster than GNU. To a regular file it is within a few percent;
+to a pipe (`| wc -c`) it takes 71 ms against 64 ms, and `cat small-file` takes 8
+ms against 0.4 ms. About 8 ms of every run is the SBCL runtime mapping its 70 MB
+core. Pipes of 512 KiB measured the same as 1 MiB within the noise.
 
-## Requirements
+SBCL's startup time takes its toll on one-shot runs on small files, and there is
+nothing we can do about that. The utilities are meant to be run as Lisp
+functions from Lisp programs or the REPL anyway (see [Use from the
+REPL](#use-from-the-repl)), where there is no startup to pay per call.
 
-Linux on x86-64 and SBCL. The AVX2 and AVX-512 kernels are compiled in when the
-SBCL that builds the program has them (`:avx2` / `:avx512` in
-`sb-impl:+internal-features+`). At start-up the best one the CPU supports
-(AVX512F+BW, then AVX2) is chosen; otherwise the portable kernel is used.
-`CAT_NO_SIMD=1` at run time also selects the portable one.
+Formatting to a pipe or a file is bounded by the write side; the threads mostly
+pay off when the output is cheap to consume.
 
-You will need `conslib` cloned next to the `consutils` repository.
+AVX2 is almost as efficient as AVX-512 here (32 bytes per step, the unsigned
+compare done with `max`, masks through `movemask`); the 512-bit kernel is ~5% to
+~20% faster.
 
-## Building
+Threads: one thread with AVX-512 `-n` takes 240 ms; two to four threads about
+160 ms; eight or more get slower (memory bandwidth and hand-over), hence the
+default of at most 4.
 
-`make` builds `../bin/cat`. The file is about 70 MB and is a self-contained
-executable with the SBCL runtime and needs nothing else installed. It uses
-`~/repos/sbcl-512/run-sbcl.sh` when present, and stock `sbcl` otherwise; `make
-LISP=/path/to/sbcl` picks another SBCL build. `make clean` removes built
-artifacts.
+### Against ziggycat
 
-## Testing
+[ziggycat](https://github.com/AkashPriyadarshii/ziggycat) is a `cat` written in
+Zig. `tests/bench/3x3-ziggycat.lisp` compares it with GNU `cat` and ours. These
+figures are from a short check with one run per case, on a laptop on battery, so
+take them as rough. Test file: 128 MiB of mixed text.
 
-`make test` runs the kernel tests and then `tests/test-gnu.sh` (needs GNU
-`cat`). You can also run `make -C .. test-cat` from this directory
-(`CAT_TEST_MODE=quick|full`).
+| `-T`, MB/s   |  GNU | ziggycat | ours, 1 thread | ours | ours / ziggycat |
+|:-------------|-----:|---------:|---------------:|-----:|----------------:|
+| to /dev/null | 1086 |      933 |           3121 | 8697 |            9.3x |
+| to a pipe    |  691 |      834 |           1618 | 1989 |            2.4x |
+| to a file    |  888 |      786 |           1690 | 2411 |            3.1x |
 
-```sh
-make                 # builds ../bin/cat with ~/repos/sbcl-512 if present, else sbcl
-make test            # kernel tests, then tests/test-gnu.sh (needs GNU cat)
-CAT_NO_SIMD=1 make   # portable build without the SIMD kernels
-```
+| 4 KiB file, ms per run |  GNU | ziggycat | ours | ours / ziggycat |
+|:-----------------------|-----:|---------:|-----:|----------------:|
+| plain                  | 0.95 |     1.10 | 8.30 |           0.13x |
+| `-n`                   | 0.94 |     1.14 | 8.66 |           0.13x |
 
-`make` only looks at file times, so use `make -B` when you switch between the
-portable build and the normal one.
+Above 1x means ours is faster. The lead in formatting is largest when the output
+costs nothing to consume, and shrinks when a pipe or a file has to take the
+data. On the small file the time is almost all startup.
+
+On a plain copy of the big file to /dev/null, GNU `cat` uses `splice` through a
+pipe of its own (513 calls), we use `sendfile` (2 calls), and ziggycat uses
+`read` and `write`. `splice` needs a pipe at one end, while `sendfile` uses one
+of its own inside the kernel. Neither of those two copies the data into the
+program, and the difference in the number of calls is too small to matter next
+to the startup time.
