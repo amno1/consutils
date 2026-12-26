@@ -5,13 +5,12 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/chroot
 
+../bin/chroot: $(wildcard ../tools/*.lisp)
 ../bin/chroot: chroot.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/chroot
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "chroot")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "chroot")'
 
 clean:
 	rm -f ../bin/chroot

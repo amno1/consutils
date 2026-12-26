@@ -11,13 +11,12 @@ all: ../bin/[ ../bin/test
 ../bin/test: ../bin/lbracket
 	ln -sfn lbracket ../bin/test
 
+../bin/lbracket: $(wildcard ../tools/*.lisp)
 ../bin/lbracket: lbracket.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/lbracket
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "lbracket")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "lbracket")'
 
 clean:
 	rm -f '../bin/[' ../bin/test ../bin/lbracket

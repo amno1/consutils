@@ -5,13 +5,12 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/pinky
 
+../bin/pinky: $(wildcard ../tools/*.lisp)
 ../bin/pinky: pinky.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/pinky
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "pinky")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "pinky")'
 
 clean:
 	rm -f ../bin/pinky src/*.fasl

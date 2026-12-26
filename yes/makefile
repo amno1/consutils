@@ -5,13 +5,12 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/yes
 
+../bin/yes: $(wildcard ../tools/*.lisp)
 ../bin/yes: yes.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/yes
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "yes")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "yes")'
 
 clean:
 	rm -f ../bin/yes src/*.fasl

@@ -5,13 +5,12 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/runcon
 
+../bin/runcon: $(wildcard ../tools/*.lisp)
 ../bin/runcon: runcon.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/runcon
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "runcon")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "runcon")'
 
 clean:
 	rm -f ../bin/runcon src/*.fasl

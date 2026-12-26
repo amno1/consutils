@@ -5,13 +5,12 @@ LISPFLAGS := --noinform --no-userinit --non-interactive
 
 all: ../bin/factor
 
+../bin/factor: $(wildcard ../tools/*.lisp)
 ../bin/factor: factor.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/factor
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "factor")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "factor")'
 
 clean:
 	rm -f ../bin/factor

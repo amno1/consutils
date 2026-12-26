@@ -23,14 +23,12 @@ TEST-DATA-REPEAT := 280
 
 all: $(PROGRAM)
 
+$(PROGRAM): $(wildcard ../tools/*.lisp)
 $(PROGRAM): wordcount.asd $(wildcard src/*.cl src/*/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(load (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "wordcount")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "wordcount" :quicklisp t)'
 
 $(TEST-DATA): $(TEST-SEED) $(TOOLS_DIR)/append-file.cl
 	rm -f $@

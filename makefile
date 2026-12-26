@@ -12,17 +12,14 @@ CONSUTILS_DEPS := \
 	shellutils.asd \
 	$(wildcard bundle/src/*.cl shellutils/src/*.cl ../conslib/src/*.cl */*.asd */src/*.cl */src/*/*.cl)
 
-# Standalone programs that have their own per-directory makefile
+# Standalone programs, each built by the makefile in its own directory
 MAKE_PROGS := \
-	arch cat chroot cut date du echo env expr factor false groups hostid id \
-	lbracket link logname nice nohup nproc pathchk pinky printenv printf \
-	readlink runcon seq sleep stat stdbuf stty tee timeout tty uname wc yes
+	arch basename basenc cat chroot cut date dirname du echo env expr factor \
+	false groups hostid id lbracket link logname nice nohup nproc pathchk \
+	pinky printenv printf pwd readlink runcon seq sleep stat stdbuf stty tee \
+	timeout true tty uname unlink uptime users wc who whoami yes
 
-# Standalone programs built directly via their .asd file
-ASD_PROGS := \
-	basename dirname pwd true unlink uptime users who whoami
-
-PROGS := $(sort $(MAKE_PROGS) basenc $(ASD_PROGS))
+PROGS := $(sort $(MAKE_PROGS))
 
 # Programs whose tests/test-gnu.sh takes ./<prog> from inside <prog>/
 GNU_SH_PROGS := \
@@ -110,13 +107,10 @@ bundle: bin/consutils bin/libstdbuf.so
 bin/libstdbuf.so: stdbuf/src/libstdbuf.c
 	$(MAKE) -C stdbuf ../bin/libstdbuf.so
 
-bin/consutils: $(CONSUTILS_DEPS)
+bin/consutils: $(CONSUTILS_DEPS) $(wildcard tools/*.lisp)
 	@mkdir -p bin
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(let ((ql (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))) (when (probe-file ql) (load ql)))' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "consutils")'
+	$(LISP) $(LISPFLAGS) --load tools/build-program.lisp \
+		--eval '(build-program "consutils" :quicklisp t)'
 
 multicall: bundle
 	@mkdir -p bin/multi
@@ -155,37 +149,11 @@ clean-shrinkwrap:
 $(addprefix build-,$(MAKE_PROGS)): build-%:
 	$(MAKE) -C $* LISP="$(LISP)"
 
-$(addprefix build-,$(ASD_PROGS)): build-%:
-	@mkdir -p bin
-	rm -f bin/$*
-	cd $* && $(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "$*")'
+build-base64 build-base32: build-%:
+	$(MAKE) -C basenc ../bin/$* LISP="$(LISP)"
 
-build-base64:
-	@mkdir -p bin
-	rm -f bin/base64
-	cd basenc && $(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "base64")'
-
-build-base32:
-	@mkdir -p bin
-	rm -f bin/base32
-	cd basenc && $(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "base32")'
-
+# build-basenc builds all three, so it must not run beside these two.
 build-basenc: build-base64 build-base32
-	@mkdir -p bin
-	rm -f bin/basenc
-	cd basenc && $(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "basenc")'
 
 test-shellutils:
 	$(LISP) $(LISPFLAGS) --eval '(require :asdf)' --load $(SHELLUTILS_TESTS)
@@ -293,8 +261,8 @@ basenc/tests/bench/basenc-generic: basenc/basenc.asd basenc/src/*.cl basenc/src/
 		--eval '(require :asdf)' \
 		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
 		--eval '(asdf:compile-system :basenc/api :force t)' \
-		--eval '(asdf:compile-system :basenc/common :force t)' \
-		--eval '(asdf:make "basenc")' >/dev/null
+		--eval '(asdf:compile-system :basenc/common :force t)' >/dev/null
+	@BASENC_NO_SIMD=1 $(MAKE) -B -C basenc ../bin/basenc LISP="$(LISP)" >/dev/null
 	@mv bin/basenc basenc/tests/bench/basenc-generic
 	@cd basenc && $(LISP) $(LISPFLAGS) \
 		--eval '(require :asdf)' \
@@ -342,13 +310,6 @@ bench: bench-basenc bench-cat bench-wc
 
 $(addprefix clean-,$(MAKE_PROGS)): clean-%:
 	$(MAKE) -C $* clean
-
-$(addprefix clean-,$(ASD_PROGS)): clean-%:
-	rm -f bin/$* $*/src/*.fasl $*/*.fasl
-
-clean-basenc:
-	rm -f bin/basenc bin/base64 bin/base32 basenc/tests/bench/basenc-generic \
-		basenc/src/*.fasl basenc/src/kernels/*.fasl basenc/*.fasl basenc/tests/*.fasl
 
 clean-progs: $(addprefix clean-,$(PROGS))
 

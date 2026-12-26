@@ -7,13 +7,12 @@ CFLAGS ?= -O2 -Wall -Wextra
 
 all: ../bin/stdbuf ../bin/libstdbuf.so
 
+../bin/stdbuf: $(wildcard ../tools/*.lisp)
 ../bin/stdbuf: stdbuf.asd $(wildcard src/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f ../bin/stdbuf
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "stdbuf")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "stdbuf")'
 
 ../bin/libstdbuf.so: libstdbuf.so
 	@mkdir -p ../bin

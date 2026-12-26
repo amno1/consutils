@@ -9,13 +9,12 @@ PROGRAM := ../bin/cat
 
 all: $(PROGRAM)
 
+$(PROGRAM): $(wildcard ../tools/*.lisp)
 $(PROGRAM): cat.asd $(wildcard src/*.cl src/kernels/*.cl ../../conslib/*.asd ../../conslib/src/*.cl)
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
-	$(LISP) $(LISPFLAGS) \
-		--eval '(require :asdf)' \
-		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:make "cat")'
+	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
+		--eval '(build-program "cat")'
 
 test: test-kernels test-gnu
 
