@@ -2,11 +2,12 @@
 
 ## About
 
-A GNU `printf` clone for SBCL: `printf FORMAT [ARGUMENT]...`, all the C conversions
-(`d i o u x X f F e E g G a A c s`), `%b`, `%q`, `%%`, the backslash escapes, `%N$` argument numbers,
-`*` width and precision, and the reuse of FORMAT for leftover arguments. Output, diagnostics and exit
-status are checked against GNU printf 9.12 by `tests/test-gnu.py` (2645 checks, fixed edge cases plus seeded
-random directives; a fake `printf` that just echoes fails them).
+A clone of GNU `printf` written in Common Lisp for SBCL:
+`printf FORMAT [ARGUMENT]...`, all the C conversions
+(`d i o u x X f F e E g G a A c s`), `%b`, `%q`, `%%`, the backslash escapes,
+`%N$` argument numbers, `*` width and precision, and the reuse of FORMAT for
+leftover arguments. Output, diagnostics and exit status are checked against GNU
+`printf` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `printf` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Printf_(Unix)). For usage see [the manual
@@ -127,3 +128,5 @@ make -C .. test-printf
 # or directly:
 sh tests/test-gnu.sh ../bin/printf
 ```
+
+The checks are fixed edge cases plus random directives.

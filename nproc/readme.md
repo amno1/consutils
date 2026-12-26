@@ -2,10 +2,15 @@
 
 ## About
 
-A GNU `nproc` clone for SBCL: the number of processing units available to the process (`--all` for the installed ones,
-`--ignore=N` to leave some out). Checked against GNU nproc 9.12 by `tests/test-gnu.py`: 971 comparisons of stdout, stderr
-and exit status over 24 environment variants (`OMP_NUM_THREADS`, `OMP_THREAD_LIMIT`), 35 option lists, CPU affinity masks
-(`taskset`) and cgroup CPU quotas (transient `systemd-run --user` scopes with `CPUQuota=`). A fake `nproc` fails 959 of them.
+A clone of GNU `nproc` written in Common Lisp for SBCL: the number of
+processing units available to the process (`--all` for the installed ones,
+`--ignore=N` to leave some out). Checked against GNU `nproc` 9.12 by
+`tests/test-gnu.sh`.
+
+For usage of the `nproc` command see [the manual
+page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
+system or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nproc-invocation).
 
 ## Differences from GNU
 
@@ -74,7 +79,6 @@ make -C .. test-nproc
 sh tests/test-gnu.sh ../bin/nproc
 ```
 
-For usage of the `nproc` command see [the manual
-page](https://man7.org/linux/man-pages/man1/nproc.1.html) installed on your
-system or the [GNU
-manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#nproc-invocation).
+The checks compare stdout, stderr and exit status over `OMP_NUM_THREADS` and
+`OMP_THREAD_LIMIT` variants, option lists, CPU affinity masks (`taskset`) and
+cgroup CPU quotas (`systemd-run`).

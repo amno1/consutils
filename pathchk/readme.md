@@ -2,9 +2,9 @@
 
 ## About
 
-A GNU `pathchk` clone for SBCL: validates file names for validity and POSIX
-portability (`-p`, `-P`, `--portability`). Checked against GNU `pathchk` 9.12
-by `tests/test-gnu.sh`.
+A clone of GNU `pathchk` written in Common Lisp for SBCL: validates file names
+for validity and POSIX portability (`-p`, `-P`, `--portability`). Checked
+against GNU `pathchk` 9.12 by `tests/test-gnu.sh`.
 
 For usage of the `pathchk` command see [the manual
 page](https://man7.org/linux/man-pages/man1/pathchk.1.html) installed on your

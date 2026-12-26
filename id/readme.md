@@ -2,12 +2,10 @@
 
 ## About
 
-A GNU `id` clone for SBCL: user and group ids and names of the current process or of the named users, with
-`-u -g -G -n -r -z` (and `-a` ignored; `-Z` declines as GNU does on a kernel without SELinux). Checked against
-GNU id 9.12 by `tests/test-gnu.py`: 1238 comparisons of stdout, stderr and exit status over every option
-combination, 22 user operands (names, numbers, unknown, empty, `+0`, `user:group`), several operands in one
-call, permuted arguments, and the same inside user namespaces (`unshare -r` and `unshare -U`; `setpriv --groups` is not permitted there, so supplementary groups beyond
-the user's own are only compared for the normal user) where the ids differ from the usual ones. A fake `id` fails nearly all of them.
+A clone of GNU `id` written in Common Lisp for SBCL: user and group ids and
+names of the current process or of the named users, with `-u -g -G -n -r -z`
+(and `-a` ignored; `-Z` declines as GNU does on a kernel without SELinux).
+Checked against GNU `id` 9.12 by `tests/test-gnu.sh`.
 
 For usage of the `id` command see [the manual
 page](https://man7.org/linux/man-pages/man1/id.1.html) installed on your system
@@ -105,3 +103,6 @@ make -C .. test-id
 # or directly:
 sh tests/test-gnu.sh ../bin/id
 ```
+
+The checks compare stdout, stderr and exit status over the option combinations
+and user operands, also inside user namespaces where `unshare` works.

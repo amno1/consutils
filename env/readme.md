@@ -2,9 +2,10 @@
 
 ## About
 
-A GNU `env` clone for SBCL: runs a program in a modified environment (or prints the
-modified environment). Checked against GNU `env` 9.12 by `tests/test-gnu.sh`; `--quoting-style` and
-`--env0-from` are from coreutils git and in no release yet.
+A clone of GNU `env` written in Common Lisp for SBCL: runs a program in a
+modified environment (or prints the modified environment). Checked against GNU
+`env` 9.12 by `tests/test-gnu.sh`; `--quoting-style` and `--env0-from` are from
+coreutils git and in no release yet.
 
 For general information about the `env` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Env). For usage see [the manual

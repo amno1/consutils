@@ -2,7 +2,7 @@
 
 ## About
 
-Uses the shared utmp parser in `common/src/utmp.cl`.
+A clone of GNU `users` written in Common Lisp for SBCL.
 
 For usage of the `users` command see [the manual
 page](https://man7.org/linux/man-pages/man1/users.1.html) installed on your
@@ -40,6 +40,10 @@ lists them.
 ;; The users who are logged in
 (sh:users)
 ```
+
+## Implementation details
+
+Uses the shared utmp parser in `common/src/utmp.cl`.
 
 ## Requirements
 

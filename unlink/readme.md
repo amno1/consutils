@@ -2,6 +2,8 @@
 
 ## About
 
+A clone of GNU `unlink` written in Common Lisp for SBCL.
+
 For general information about the `unlink` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Unlink_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/unlink.1.html) installed on your

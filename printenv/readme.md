@@ -2,11 +2,10 @@
 
 ## About
 
-A GNU `printenv` clone for SBCL: print the environment, or the values of named
-variables, optionally NUL-terminated (`-0`/`--null`) and quoted
-(`--quoting-style=WORD`, and by default on a terminal).  Checked by
-`tests/test-gnu.py` (1003 checks: against GNU printenv for lookup, options and
-quoting, and on a pseudo-terminal through `script(1)`).
+A clone of GNU `printenv` written in Common Lisp for SBCL: print the
+environment, or the values of named variables, optionally NUL-terminated
+(`-0`/`--null`) and quoted (`--quoting-style=WORD`, and by default on a
+terminal). Checked against GNU `printenv` by `tests/test-gnu.sh`.
 
 For usage of the `printenv` command see [the manual
 page](https://man7.org/linux/man-pages/man1/printenv.1.html) installed on your
@@ -107,3 +106,6 @@ make -C .. test-printenv
 # or directly:
 sh tests/test-gnu.sh ../bin/printenv
 ```
+
+The checks cover lookup, options and quoting, also on a pseudo-terminal through
+`script(1)`.

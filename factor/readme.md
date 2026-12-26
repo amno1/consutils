@@ -2,9 +2,10 @@
 
 ## About
 
-A GNU `factor` clone for SBCL: factors arbitrary-precision non-negative integers
-given on the command line or read from standard input (` `, `\t`, `\n` delimited).
-Checked against GNU `factor` 9.12 by `tests/test-gnu.sh`.
+A clone of GNU `factor` written in Common Lisp for SBCL: factors
+arbitrary-precision non-negative integers given on the command line or read
+from standard input (` `, `\t`, `\n` delimited). Checked against GNU `factor`
+9.12 by `tests/test-gnu.sh`.
 
 For general information about the `factor` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Factor_(Unix)). For usage see [the manual

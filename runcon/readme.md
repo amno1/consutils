@@ -2,9 +2,9 @@
 
 ## About
 
-A GNU `runcon` clone for SBCL: runs a command in a modified SELinux security
-context, or prints the current process context when invoked with no command.
-Tested by `tests/test-gnu.sh`.
+A clone of GNU `runcon` written in Common Lisp for SBCL: runs a command in a
+modified SELinux security context, or prints the current process context when
+invoked with no command. Tested by `tests/test-gnu.sh`.
 
 For usage of the `runcon` command see [the manual
 page](https://man7.org/linux/man-pages/man1/runcon.1.html) installed on your

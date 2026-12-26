@@ -2,8 +2,9 @@
 
 ## About
 
-A GNU `arch` clone for SBCL: prints the machine architecture (`uname -m`).
-Checked against `uname -m` and GNU `arch` semantics by `tests/test-gnu.sh`.
+A clone of GNU `arch` written in Common Lisp for SBCL: prints the machine
+architecture (`uname -m`). Checked against `uname -m` and GNU `arch` semantics
+by `tests/test-gnu.sh`.
 
 For usage of the `arch` command see [the manual
 page](https://man7.org/linux/man-pages/man1/arch.1.html) installed on your

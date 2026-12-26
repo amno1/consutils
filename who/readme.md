@@ -2,13 +2,7 @@
 
 ## About
 
-The parts:
-
-- `common/src/utmp.cl` — the 384-byte Linux utmp record parser (the format glibc writes on 32- and 64-bit; the `__WORDSIZE_TIME64_COMPAT32` variant with 32-bit `ut_tv`).
-- `api.cl` — pure helpers: `idle-string`, `time-string`, `format-time-string`, `is-tty-writable-p`, `extract-trimmed-name`.
-- `format.cl` — `print-line` and the per-record-type printers.
-- `driver.cl` — `scan-entries`, `list-entries-who`, `who`.
-- `cli-options.cl` — the flag labyrinth and its interactions (`-a`, `-u`, `-q`, `-s`, `-H`, `-m`, `-T`/`-w`, `--lookup`, `-b`, `-d`, `-l`, `-p`, `-r`, `-t`).
+A clone of GNU `who` written in Common Lisp for SBCL.
 
 For general information about the `who` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Who_(Unix)). For usage see [the manual
@@ -57,6 +51,16 @@ them.
 (sh:who :heading t)
 (sh:who :count t)
 ```
+
+## Implementation details
+
+The parts:
+
+- `common/src/utmp.cl` — the 384-byte Linux utmp record parser (the format glibc writes on 32- and 64-bit; the `__WORDSIZE_TIME64_COMPAT32` variant with 32-bit `ut_tv`).
+- `api.cl` — pure helpers: `idle-string`, `time-string`, `format-time-string`, `is-tty-writable-p`, `extract-trimmed-name`.
+- `format.cl` — `print-line` and the per-record-type printers.
+- `driver.cl` — `scan-entries`, `list-entries-who`, `who`.
+- `cli-options.cl` — the flag labyrinth and its interactions (`-a`, `-u`, `-q`, `-s`, `-H`, `-m`, `-T`/`-w`, `--lookup`, `-b`, `-d`, `-l`, `-p`, `-r`, `-t`).
 
 ## Requirements
 

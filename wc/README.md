@@ -1,20 +1,21 @@
-# wordcount — a GNU wc clone in Common Lisp
+# wc
 
-A multithreaded, SIMD-accelerated reimplementation of GNU `wc`, written in SBCL
-Common Lisp, with three interchangeable backends — generic SWAR, AVX2, and
-AVX-512.
+## About
 
-> **Status: work in progress / experimental.**
-> This is the synthesis of a series of performance experiments rather than a
-> production-ready utility. Treat it as a reference implementation and a
-> performance demonstration, not as a drop-in `wc`. Some less-used options and
-> stdin edge cases are not yet on par with GNU `wc`.
+A clone of GNU `wc` written in Common Lisp for SBCL: counts lines, words,
+characters and bytes.
 
 For general information about the `wc` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Wc_(Unix)). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/wc.1.html) installed on your system
 or the [GNU
 manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#wc-invocation).
+
+> **Status: work in progress / experimental.**
+> This is the synthesis of a series of performance experiments rather than a
+> production-ready utility. Treat it as a reference implementation and a
+> performance demonstration, not as a drop-in `wc`. Some less-used options and
+> stdin edge cases are not yet on par with GNU `wc`.
 
 ## Examples
 
@@ -353,6 +354,9 @@ same performance tier.
 ---
 
 ## Architecture
+
+A multithreaded, SIMD-accelerated reimplementation with three
+interchangeable backends: generic SWAR, AVX2, and AVX-512.
 
 The project builds a single executable. Internally the code is organized
 into four vertical layers plus a horizontal set of kernel modules:

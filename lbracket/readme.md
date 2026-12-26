@@ -2,7 +2,7 @@
 
 ## About
 
-Common Lisp (`SBCL`) implementation of GNU coreutils `[` (and its `test` alias).
+A clone of GNU `[` (and its `test` alias) written in Common Lisp for SBCL.
 
 For general information about the `[` and `test` commands see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Test_(Unix)). For usage see [the manual

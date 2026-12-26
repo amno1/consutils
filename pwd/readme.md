@@ -2,6 +2,8 @@
 
 ## About
 
+A clone of GNU `pwd` written in Common Lisp for SBCL.
+
 For general information about the `pwd` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Pwd). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/pwd.1.html) installed on your system

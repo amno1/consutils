@@ -2,12 +2,9 @@
 
 ## About
 
-A GNU `link` clone for SBCL: calls `link(2)` to create a hard link named `FILE2`
-to an existing `FILE1`. Checked against GNU `link` 9.12 by `tests/test-gnu.sh`.
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (diagnostics, gnulib
-`quote`/`quoteaf`), `api.cl` (`link-file` via `sb-posix:link`), `cli-options.cl`, `driver.cl`,
-`main.cl`.
+A clone of GNU `link` written in Common Lisp for SBCL: calls `link(2)` to
+create a hard link named `FILE2` to an existing `FILE1`. Checked against GNU
+`link` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `link` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Link_(Unix)). For usage see [the manual
@@ -57,6 +54,12 @@ lists them.
 ;;   2 links, 2 bytes: b.txt
 ;; => T
 ```
+
+## Implementation details
+
+Structure follows the other utilities: `packages.cl`, `common.cl` (diagnostics,
+gnulib `quote`/`quoteaf`), `api.cl` (`link-file` via `sb-posix:link`),
+`cli-options.cl`, `driver.cl`, `main.cl`.
 
 ## Requirements
 

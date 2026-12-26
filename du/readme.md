@@ -2,8 +2,9 @@
 
 ## About
 
-A GNU `du` clone for SBCL: summarizes device or apparent disk usage recursively for directories
-and files. Checked against GNU `du` 9.12 by `tests/test-gnu.sh`.
+A clone of GNU `du` written in Common Lisp for SBCL: summarizes device or
+apparent disk usage recursively for directories and files. Checked against GNU
+`du` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `du` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Du_(Unix)). For usage see [the manual

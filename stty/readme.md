@@ -2,7 +2,7 @@
 
 ## About
 
-Common Lisp (`SBCL`) implementation of GNU coreutils `stty`.
+A clone of GNU `stty` written in Common Lisp for SBCL.
 
 For usage of the `stty` command see [the manual
 page](https://man7.org/linux/man-pages/man1/stty.1.html) installed on your

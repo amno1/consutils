@@ -2,7 +2,7 @@
 
 ## About
 
-Common Lisp (`SBCL`) implementation of GNU coreutils `timeout`.
+A clone of GNU `timeout` written in Common Lisp for SBCL.
 
 For usage of the `timeout` command see [the manual
 page](https://man7.org/linux/man-pages/man1/timeout.1.html) installed on your

@@ -2,9 +2,10 @@
 
 ## About
 
-A GNU `false` clone for SBCL: exits with status 1, ignoring all arguments except a sole
-`--help` or `--version` (both of which also exit with status 1). Checked against GNU `false` 9.12
-by `tests/test-gnu.sh`.
+A clone of GNU `false` written in Common Lisp for SBCL: exits with status 1,
+ignoring all arguments except a sole `--help` or `--version` (both of which
+also exit with status 1). Checked against GNU `false` 9.12 by
+`tests/test-gnu.sh`.
 
 For general information about the `false` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/True_and_false_(commands)). For usage see

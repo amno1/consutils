@@ -2,9 +2,10 @@
 
 ## About
 
-A GNU `hostid` clone for SBCL: prints the 32-bit numeric identifier for the current host
-in 8-digit lowercase hexadecimal (`gethostid(3)` masked to `0xffffffff`). Checked against
-GNU `hostid` 9.12 by `tests/test-gnu.sh`.
+A clone of GNU `hostid` written in Common Lisp for SBCL: prints the 32-bit
+numeric identifier for the current host in 8-digit lowercase hexadecimal
+(`gethostid(3)` masked to `0xffffffff`). Checked against GNU `hostid` 9.12 by
+`tests/test-gnu.sh`.
 
 For usage of the `hostid` command see [the manual
 page](https://man7.org/linux/man-pages/man1/hostid.1.html) installed on your

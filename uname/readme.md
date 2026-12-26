@@ -2,11 +2,10 @@
 
 ## About
 
-A GNU `uname` clone for SBCL (the same binary is `arch` when invoked under that name). The
-system information comes from a direct call to libc's `uname(2)`: neither SBCL nor `sb-posix` has a binding
-for it (the older draft called `sb-unix:unix-uname`, which does not exist), and the gage3 sources do not contain a
-uname implementation to reuse. The output formats, the field order, the `-a`/`-A` rules and the diagnostics are
-checked against GNU uname 9.12 by `tests/test-gnu.sh` (54 command lines; a fake `uname` fails 48 of them).
+A clone of GNU `uname` written in Common Lisp for SBCL; the same binary is
+`arch` when invoked under that name. The output formats, the field order, the
+`-a`/`-A` rules and the diagnostics are checked against GNU `uname` 9.12 by
+`tests/test-gnu.sh`.
 
 For general information about the `uname` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Uname). For usage see [the manual
@@ -62,6 +61,13 @@ lists them.
 (sh:uname :all t)
 ```
 
+## Implementation details
+
+The system information comes from a direct call to libc's `uname(2)`: neither
+SBCL nor `sb-posix` has a binding for it (the older draft called
+`sb-unix:unix-uname`, which does not exist), and the gage3 sources do not
+contain a uname implementation to reuse.
+
 ## Requirements
 
 Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
@@ -88,3 +94,5 @@ make -C .. test-uname
 # or directly:
 sh tests/test-gnu.sh ../bin/uname
 ```
+
+There are 54 command lines; a fake `uname` fails 48 of them.

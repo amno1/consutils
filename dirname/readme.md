@@ -2,6 +2,8 @@
 
 ## About
 
+A clone of GNU `dirname` written in Common Lisp for SBCL.
+
 For general information about the `dirname` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Dirname). For usage see [the manual
 page](https://man7.org/linux/man-pages/man1/dirname.1.html) installed on your

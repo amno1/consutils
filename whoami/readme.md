@@ -2,9 +2,7 @@
 
 ## About
 
-Structure: pure logic in `api.cl`, driver in `driver.cl`, CLI parser in `cli-options.cl`, entry point in `main.cl`.
-
-`sb-posix` doesn't expose `geteuid` or `getpwuid`, so those go through small alien declarations in `api.cl`.
+A clone of GNU `whoami` written in Common Lisp for SBCL.
 
 For general information about the `whoami` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Whoami). For usage see [the manual
@@ -43,6 +41,12 @@ lists them.
 ;; The name of the effective user
 (sh:whoami)
 ```
+
+## Implementation details
+
+Structure: pure logic in `api.cl`, driver in `driver.cl`, CLI parser in
+`cli-options.cl`, entry point in `main.cl`. `sb-posix` doesn't expose `geteuid`
+or `getpwuid`, so those go through small alien declarations in `api.cl`.
 
 ## Requirements
 

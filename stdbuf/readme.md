@@ -2,7 +2,7 @@
 
 ## About
 
-Common Lisp (`SBCL`) implementation of GNU coreutils `stdbuf`, paired with its
+A clone of GNU `stdbuf` written in Common Lisp for SBCL, paired with its
 `LD_PRELOAD` helper `libstdbuf.so`.
 
 For usage of the `stdbuf` command see [the manual

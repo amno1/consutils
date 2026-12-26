@@ -2,6 +2,8 @@
 
 ## About
 
+A clone of GNU `true` written in Common Lisp for SBCL.
+
 For general information about the `true` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/True_and_false_(commands)). For usage see
 [the manual page](https://man7.org/linux/man-pages/man1/true.1.html) installed

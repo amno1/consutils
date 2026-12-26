@@ -2,9 +2,7 @@
 
 ## About
 
-A Common Lisp port of GNU Coreutils `basenc`, `base64`, and `base32`.
-
-`basenc.c` is three binaries sharing one implementation. Unlike simpler utilities, it provides a dispatch table for nine supported encodings and separate handling for padding vs no-padding modes. This port is structured as one shared system (`:basenc/common`) plus three thin binary systems (`:base64`, `:base32`, and `:basenc`).
+A clone of GNU `basenc`, `base64` and `base32` written in Common Lisp for SBCL.
 
 For usage of the `basenc` command see [the manual
 page](https://man7.org/linux/man-pages/man1/basenc.1.html) installed on your
@@ -190,6 +188,14 @@ allocate the result each time, the `cli` cases are whole runs of the program.
 snapshot in `tests/bench/baseline/`.  The `cli` cases run `basenc:run` inside the
 worker process for the Lisp versions and start `base64` for C, minus what it
 costs to start it on an empty file.
+
+## Implementation details
+
+`basenc.c` is three binaries sharing one implementation. Unlike simpler
+utilities, it provides a dispatch table for nine supported encodings and
+separate handling for padding vs no-padding modes. This port is structured as
+one shared system (`:basenc/common`) plus three thin binary systems (`:base64`,
+`:base32`, and `:basenc`).
 
 ## Requirements
 

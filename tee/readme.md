@@ -2,20 +2,9 @@
 
 ## About
 
-A GNU `tee` clone for SBCL. Copying runs without touching the data in user space
-(`splice` and `tee(2)`), with a read/write loop as the fallback. Output, files
-written, diagnostics and exit status are checked against GNU tee 9.12 by
-`tests/test-gnu.sh` (412 checks; run against a deliberately broken tee it fails
-375 of them).
-
-Structure follows the other utilities here: `packages.cl`, `common.cl` (system
-calls, `poll`, name quoting), `api.cl` (the `--output-error` policy), `copy.cl`
-(the two copy loops), `cli-options.cl`, `driver.cl`, `main.cl`.
-
-```
-make            # builds ../bin/tee with ~/repos/sbcl-512 if present, else sbcl
-sh tests/test-gnu.sh ../bin/tee
-```
+A clone of GNU `tee` written in Common Lisp for SBCL. Output, files written,
+diagnostics and exit status are checked against GNU `tee` 9.12 by
+`tests/test-gnu.sh`.
 
 For general information about the `tee` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tee_(command)). For usage see [the manual
@@ -78,6 +67,15 @@ them.
 (sh:tee '("a" "b") :input "x" :stream nil)
 ;; => T
 ```
+
+## Implementation details
+
+Copying runs without touching the data in user space (`splice` and `tee(2)`),
+with a read/write loop as the fallback.
+
+Structure follows the other utilities here: `packages.cl`, `common.cl` (system
+calls, `poll`, name quoting), `api.cl` (the `--output-error` policy), `copy.cl`
+(the two copy loops), `cli-options.cl`, `driver.cl`, `main.cl`.
 
 ## How it copies (`copy.cl`)
 
@@ -190,3 +188,6 @@ make -C .. test-tee
 # or directly:
 sh tests/test-gnu.sh ../bin/tee
 ```
+
+There are 412 checks; run against a deliberately broken `tee` it fails 375 of
+them.

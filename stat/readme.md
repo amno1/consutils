@@ -2,14 +2,14 @@
 
 ## About
 
-A GNU `stat` clone for SBCL: displays file (`statx`) and file system (`statfs`)
-status in default, terse (`-t`), `--format` (`-c`), or `--printf` modes.
-Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
+A clone of GNU `stat` written in Common Lisp for SBCL: displays file (`statx`)
+and file system (`statfs`) status in default, terse (`-t`), `--format` (`-c`),
+or `--printf` modes. Checked against GNU `stat` 9.12 by `tests/test-gnu.sh`.
 
-```sh
-make
-sh tests/test-gnu.sh ../bin/stat
-```
+For usage of the `stat` command see [the manual
+page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your
+system or the [GNU
+manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stat-invocation).
 
 ## Differences from GNU
 
@@ -101,8 +101,3 @@ make -C .. test-stat
 # or directly:
 sh tests/test-gnu.sh ../bin/stat
 ```
-
-For usage of the `stat` command see [the manual
-page](https://man7.org/linux/man-pages/man1/stat.1.html) installed on your
-system or the [GNU
-manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#stat-invocation).

@@ -2,9 +2,10 @@
 
 ## About
 
-A GNU `pinky` clone for SBCL: lightweight `finger`-style user information in
-short (`/var/run/utmp` session table) and long (`-l` passwd / `.project` / `.plan`)
-formats. Checked against GNU `pinky` 9.12 by `tests/test-gnu.sh`.
+A clone of GNU `pinky` written in Common Lisp for SBCL: lightweight
+`finger`-style user information in short (`/var/run/utmp` session table) and
+long (`-l` passwd / `.project` / `.plan`) formats. Checked against GNU `pinky`
+9.12 by `tests/test-gnu.sh`.
 
 For usage of the `pinky` command see [the manual
 page](https://man7.org/linux/man-pages/man1/pinky.1.html) installed on your

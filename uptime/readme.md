@@ -2,8 +2,7 @@
 
 ## About
 
-Uses the shared utmp parser in `common/src/utmp.cl`. New pieces: `getloadavg`
-alien wrapper, uptime arithmetic, and the specific output format.
+A clone of GNU `uptime` written in Common Lisp for SBCL.
 
 For general information about the `uptime` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Uptime). For usage see [the manual
@@ -46,6 +45,11 @@ lists them.
 ;; How long the system has been up
 (sh:uptime)
 ```
+
+## Implementation details
+
+Uses the shared utmp parser in `common/src/utmp.cl`. New pieces: `getloadavg`
+alien wrapper, uptime arithmetic, and the specific output format.
 
 ## Requirements
 

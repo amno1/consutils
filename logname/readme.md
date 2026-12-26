@@ -2,14 +2,10 @@
 
 ## About
 
-A GNU `logname` clone for SBCL: print the user's login name, as `getlogin(3)` reports it. POSIX requires
-getlogin and forbids falling back to `$LOGNAME`, `$USER` or the user database, so there is no fallback: without a login
-name the program says `logname: no login name` and exits 1. `getlogin` is called through `sb-alien`.
-
-Checked against GNU logname 9.12 by `tests/test-gnu.sh` (stdout, stderr and exit status for about 50
-command lines, run with stdin from `/dev/null`, in a new session, on a pseudo-terminal through `script(1)`, with
-standard output closed and full; a fake `logname` fails most of them). The structure is the one of the other
-utilities: `packages.cl`, `common.cl`, `api.cl` (`login-name`), `cli-options.cl`, `driver.cl`, `main.cl`.
+A clone of GNU `logname` written in Common Lisp for SBCL: prints the user's
+login name, as `getlogin(3)` reports it. Without a login name it says
+`logname: no login name` and exits 1. Checked against GNU `logname` 9.12 by
+`tests/test-gnu.sh`.
 
 For general information about the `logname` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Logname). For usage see [the manual
@@ -49,6 +45,15 @@ lists them.
 (sh:logname)
 ```
 
+## Implementation details
+
+POSIX requires `getlogin` and forbids falling back to `$LOGNAME`, `$USER` or
+the user database, so there is no fallback. `getlogin` is called through
+`sb-alien`.
+
+The structure is the one of the other utilities: `packages.cl`, `common.cl`,
+`api.cl` (`login-name`), `cli-options.cl`, `driver.cl`, `main.cl`.
+
 ## Requirements
 
 Linux on x86-64 and SBCL. You will need `conslib` cloned next to the
@@ -75,3 +80,8 @@ make -C .. test-logname
 # or directly:
 sh tests/test-gnu.sh ../bin/logname
 ```
+
+The checks cover stdout, stderr and exit status for about 50 command lines, run
+with stdin from `/dev/null`, in a new session, on a pseudo-terminal through
+`script(1)`, with standard output closed and full; a fake `logname` fails most
+of them.

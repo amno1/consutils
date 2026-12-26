@@ -2,10 +2,10 @@
 
 ## About
 
-A GNU `tty` clone: print the file name of the terminal connected to standard input, or only report
-whether there is one with `-s`/`--silent`/`--quiet`. Output, diagnostics and exit status are checked against
-GNU tty 9.12 by `tests/test-gnu.sh` (42 checks, including real terminals through `script(1)`; a fake `tty`
-that always exits 0 fails all of them).
+A clone of GNU `tty` written in Common Lisp for SBCL: prints the file name of
+the terminal connected to standard input, or only reports whether there is one
+with `-s`/`--silent`/`--quiet`. Output, diagnostics and exit status are checked
+against GNU `tty` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `tty` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Tty_(Unix)). For usage see [the manual
@@ -83,3 +83,6 @@ make -C .. test-tty
 # or directly:
 sh tests/test-gnu.sh ../bin/tty
 ```
+
+There are 42 checks, including real terminals through `script(1)`; a fake `tty`
+that always exits 0 fails all of them.

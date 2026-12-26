@@ -2,12 +2,9 @@
 
 ## About
 
-A GNU `chroot` clone for SBCL: runs a command (or `"$SHELL" -i`, defaulting to `"/bin/sh -i"`) with
-the root directory set to `NEWROOT`. Checked against GNU `chroot` 9.12 by `tests/test-gnu.sh`.
-
-Structure follows the other utilities: `packages.cl`, `common.cl` (libc bindings for `canonicalize_file_name`,
-`getgrouplist`, `setgroups`, `execvp`, exit codes), `api.cl` (`is-root-p`, `parse-user-spec`,
-`parse-additional-groups`, `apply-setgroups`, `exec-command`), `cli-options.cl`, `driver.cl`, `main.cl`.
+A clone of GNU `chroot` written in Common Lisp for SBCL: runs a command (or
+`"$SHELL" -i`, defaulting to `"/bin/sh -i"`) with the root directory set to
+`NEWROOT`. Checked against GNU `chroot` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `chroot` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Chroot). For usage see [the manual
@@ -52,6 +49,14 @@ lists them.
 ;; As another user and group
 (sh:chroot "/srv/jail" :command '("/usr/bin/id") :userspec "nobody:nogroup")
 ```
+
+## Implementation details
+
+Structure follows the other utilities: `packages.cl`, `common.cl` (libc
+bindings for `canonicalize_file_name`, `getgrouplist`, `setgroups`, `execvp`,
+exit codes), `api.cl` (`is-root-p`, `parse-user-spec`,
+`parse-additional-groups`, `apply-setgroups`, `exec-command`),
+`cli-options.cl`, `driver.cl`, `main.cl`.
 
 ## Requirements
 

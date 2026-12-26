@@ -2,10 +2,10 @@
 
 ## About
 
-A GNU `sleep` clone for SBCL: pauses for the sum of one or more floating-point
-durations with optional `s`/`m`/`h`/`d` suffixes, honoring both active locale
-and C-locale decimal syntax. Checked against GNU `sleep` 9.12 by
-`tests/test-gnu.sh`.
+A clone of GNU `sleep` written in Common Lisp for SBCL: pauses for the sum of
+one or more floating-point durations with optional `s`/`m`/`h`/`d` suffixes,
+honoring both active locale and C-locale decimal syntax. Checked against GNU
+`sleep` 9.12 by `tests/test-gnu.sh`.
 
 For general information about the `sleep` command see the [Wikipedia
 article](https://en.wikipedia.org/wiki/Sleep_(command)). For usage see [the
