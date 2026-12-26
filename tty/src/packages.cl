@@ -15,10 +15,9 @@
 ;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 (in-package #:cl-user)
-(uiop:define-package #:tty.cli
+(defpackage #:tty.cli
   (:nicknames #:tty)
-  (:use #:cl)
-  (:use-reexport #:tty.api)
+  (:use #:cl #:tty.api)
   (:import-from #:conslib.common
    #:*help-header*
    #:define-main
@@ -33,6 +32,14 @@
    #:with-help-and-version
    #:print-version-info)
   (:export
+   ;; Re-exported from tty.api.
+   #:terminalp
+   #:terminal-name
+   #:tty-status
+   #:+exit-stdin-not-tty+
+   #:+exit-usage+
+   #:+exit-write-error+
+   #:+exit-ttyname-failure+
    #:tty-config
    #:make-tty-config
    #:tty-config-silent

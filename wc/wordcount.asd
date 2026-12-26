@@ -54,8 +54,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on ("uiop"
-               "sb-simd"
+  :depends-on ("sb-simd"
                "character-classes"
                "conslib/common"
                "conslib/pool")
