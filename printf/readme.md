@@ -95,10 +95,10 @@ numbers are done here, exactly:
   leading digit 8 to f, denormals as `0x0.…p-16385`) and glibc's one quirk: with `#`, a `%g` that rounds up across the
   fixed/exponent boundary (`999999.5`) prints `1.e+06`.
 
-[el-fmt](../../cl-emacs/el-fmt) is built on `double-float` (its own zmij with C rounding) and Emacs's conversion set (no
-`%u`, `%a`, `%q`; `%b` is binary there; widths count characters), so only the idea of its parser was reused, and the
-interpreter is a port of `print_formatted` instead. `lisp-case` is not needed: GNU printf's `%x`/`%X`, `%e`/`%E` and so on
-are plain characters in the format string, not distinct symbols.
+`el-fmt`, my implementation of Emacs Lisp's `format`, is built on `double-float` (its own zmij with C rounding) and
+Emacs's conversion set (no `%u`, `%a`, `%q`; `%b` is binary there; widths count characters), so only the idea of its
+parser was reused, and the interpreter is a port of `print_formatted` instead. `lisp-case` is not needed: GNU printf's
+`%x`/`%X`, `%e`/`%E` and so on are plain characters in the format string, not distinct symbols.
 
 ## Requirements
 
