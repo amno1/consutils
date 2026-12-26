@@ -132,10 +132,20 @@ CL-USER> (sed :version t)
 
 ## Requirements
 
-Linux on x86-64 and SBCL. AVX-512 backends in `wc`, `cat`, and `basenc` are
-used with the `sbcl-512` fork, stock SBCL on x86-64 uses AVX2, and builds
-without SIMD fall back to portable SWAR/scalar code. `stdbuf` also needs a C
-compiler (`cc`) for its `LD_PRELOAD` helper `libstdbuf.so`.
+Linux on x86-64 and SBCL. AVX-512 backends in `wc`, `cat`, `cut` and `basenc`
+are used with the `sbcl-512` fork. With stock SBCL, `wc`, `cat` and `cut` use
+AVX2 and `basenc` uses its portable code. Builds without SIMD fall back to
+portable SWAR/scalar code. `stdbuf` also needs a C compiler (`cc`) for its
+`LD_PRELOAD` helper `libstdbuf.so`.
+
+`wc`, and with it the default bundle, also needs
+[Quicklisp](https://www.quicklisp.org/) installed in `~/quicklisp`, for
+[`with-user-abort`](https://github.com/compufox/with-user-abort). Install the
+library once from a REPL that has Quicklisp loaded:
+
+```lisp
+(ql:quickload "with-user-abort")
+```
 
 You will need `conslib`, and (for `cut` and utilities using Unicode character
 classes) `cons-re` and

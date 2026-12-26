@@ -205,9 +205,10 @@ provides](https://github.com/amno1/sbcl). You will have to clone that repository
 and build SBCL against the `sbcl-512` branch if you want the AVX-512 kernels to
 compile.
 
-I do use [`with-user-abort`](https://github.com/compufox/with-user-abort) and
-`uiop` (pulled in automatically as ASDF dependencies) for third-party
-dependencies.
+The one third-party dependency is
+[`with-user-abort`](https://github.com/compufox/with-user-abort). The build
+finds it through [Quicklisp](https://www.quicklisp.org/) in `~/quicklisp`, so
+install it once with `(ql:quickload "with-user-abort")`.
 
 When it comes to the OS, I have only tested on Linux; I haven't had time to test
 on Windows, and don't have access to other OSes.
