@@ -26,8 +26,10 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (when (find-package "SB-SIMD-AVX512BW")
-    (pushnew :cut-avx512bw *features*))
+  ;; Stock sb-simd has the AVX-512 package but not the mask operations.
+  (let ((avx512bw (find-package "SB-SIMD-AVX512BW")))
+    (when (and avx512bw (find-symbol "M8.64-VALUE" avx512bw))
+      (pushnew :cut-avx512bw *features*)))
   (when (find-package "SB-SIMD-AVX2")
     (pushnew :cut-avx2 *features*))
   (when (eq sb-c:*backend-byte-order* :little-endian)

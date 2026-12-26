@@ -18,16 +18,22 @@
           (pushnew char-classes asdf:*central-registry* :test #'equal))
         (pushnew common asdf:*central-registry* :test #'equal)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (require :sb-simd))
+
 ;; The AVX2 and AVX-512 kernels are compiled in when the SBCL that loads this
 ;; system supports them, and WC_NO_SIMD builds the portable version only.  The
 ;; features have names of their own, because SBCL warns about every #+AVX2 it
 ;; reads while :AVX2 is an internal feature that is missing from *FEATURES*.
+;; Stock SBCL can have :AVX512 and still lack the mask operations that the
+;; AVX-512 kernels use, so sb-simd is asked for one of them too.
 #+sbcl
 (progn
   (when (member :avx2 (symbol-value 'sb-impl:+internal-features+))
     (unless (uiop:getenv "WC_NO_SIMD")
       (pushnew :wc-avx2 *features*)))
-  (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+  (when (and (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+             (find-symbol "M8.64-VALUE" "SB-SIMD-AVX512BW"))
     (unless (uiop:getenv "WC_NO_SIMD")
       (pushnew :wc-avx512 *features*))))
 

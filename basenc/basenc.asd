@@ -6,10 +6,12 @@
 ;; system is built.  :AVX512VBMI is the instruction set the base64
 ;; encoder needs (VPERMB + VPMULTISHIFTQB), a subset of what :AVX512
 ;; alone guarantees, so it is detected separately.  BASENC_NO_SIMD=1
-;; builds the portable version.
+;; builds the portable version.  Stock SBCL can have :AVX512 and still lack
+;; what the kernels use, so sb-simd is asked for one of the mask operations.
 #+sbcl
 (unless (uiop:getenv "BASENC_NO_SIMD")
-  (when (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+  (when (and (member :avx512 (symbol-value 'sb-impl:+internal-features+))
+             (find-symbol "M8.64-VALUE" "SB-SIMD-AVX512BW"))
     (when (funcall (intern "AVX512VBMI-SUPPORTED-P" "SB-SIMD-INTERNALS"))
       (pushnew :avx512vbmi *features*))
     (when (funcall (intern "AVX512DQ-SUPPORTED-P" "SB-SIMD-INTERNALS"))

@@ -27,15 +27,17 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 (defun %cpu-tier-supported-p (tier)
-  "True at run time when this CPU supports SIMD TIER (:AVX512 or :AVX2)."
+  "True at run time when TIER is compiled in and this CPU supports it.
+TIER is :AVX512 or :AVX2."
   (case tier
-    (:avx512 (and #+cut-avx512bw
-                  (and (sb-simd-internals:avx512f-supported-p)
-                       (sb-simd-internals:avx512bw-supported-p)
-                       t)))
-    (:avx2 (and #+cut-avx2
-                (and (sb-simd-internals:avx2-supported-p)
-                     t)))
+    (:avx512
+     #+cut-avx512bw (and (sb-simd-internals:avx512f-supported-p)
+                         (sb-simd-internals:avx512bw-supported-p)
+                         t)
+     #-cut-avx512bw nil)
+    (:avx2
+     #+cut-avx2 (and (sb-simd-internals:avx2-supported-p) t)
+     #-cut-avx2 nil)
     (t nil)))
 
 (defvar *cached-simd-tier* :unset)
