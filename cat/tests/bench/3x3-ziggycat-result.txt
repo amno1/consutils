@@ -1,0 +1,37 @@
+cat vs ziggycat CLI, 3 sets x 3 runs: median of per-set best (MB/s = 10^6 bytes/s)
+gnu:     /usr/bin/cat (cat (GNU coreutils) 9.12)
+ziggy:   /home/arthur/repos/ziggycat/zig-out/bin/ziggycat-fast (ziggycat 0.1.4)
+cons-1t: /home/arthur/repos/cl/consutils/bin/cat --threads=1 (cat (CL consutils) 0.1.0)
+cons:    /home/arthur/repos/cl/consutils/bin/cat (cat (CL consutils) 0.1.0)
+data:    /home/arthur/.cache/consutils-bench/
+sink:    /dev/null (LC_ALL=C)
+
+case                       gnu       ziggy     cons-1t   cons      cons/zig   1t/zig     cons/gnu  spread%
+plain  src 63M               22710.9   12398.0   10295.2   10259.9      0.83x      0.83x     0.45x     6.1
+-n     src 63M                1125.2    1520.6    1887.5    5128.0      3.37x      1.24x     4.56x    29.7
+-T     src 63M (no tabs)      1371.1    1154.7    6344.9    7038.4      6.10x      5.49x     5.13x    11.6
+plain  mixed 128M            27071.4   13500.0   15855.5   17499.2      1.30x      1.17x     0.65x     9.3
+-n     mixed 128M             1476.5    1537.7    3753.1   10114.3      6.58x      2.44x     6.85x    11.4
+-b     mixed 128M             1536.4    1675.8    3920.1   10439.3      6.23x      2.34x     6.79x     8.5
+-s     mixed 128M             1822.8    1727.7    4611.0   11443.2      6.62x      2.67x     6.28x     8.7
+-E     mixed 128M             1864.1    1701.6    4080.9   11361.9      6.68x      2.40x     6.10x     4.1
+-T     mixed 128M             1899.0    1547.6    5051.5   12101.5      7.82x      3.26x     6.37x     9.9
+-TE    mixed 128M             1891.3    1593.1    2965.2    9650.5      6.06x      1.86x     5.10x    14.7
+-nbsET mixed 128M             1594.2    1179.4    2274.8    7518.3      6.37x      1.93x     4.72x     5.7
+
+geomean (all 11)                                                        4.40x      2.06x     3.72x
+geomean (fmt 9)                                                         6.07x      2.43x     5.70x
+
+cons/zig = cons / ziggy; 1t/zig = cons-1t / ziggy; cons/gnu = cons / gnu (>1: cons faster).
+spread%  = largest difference between 3 set bests relative to median (noisiest column).
+
+----------------------------------------------------------------------------------------------------
+BENCHMARK LIMITS (read before citing any ratio):
+  * CPU: AMD Ryzen AI 9 365 w/ Radeon 880M (governor: powersave, pin: none)
+  * Rounds/pass: 1
+  * Measurement: full cold CLI subprocess wall time (includes ~8 ms SBCL image
+    startup vs ~0.4 ms for GNU cat / ziggycat, which compresses cons ratios).
+  * Plain mode, 128M to /dev/null: GNU cat uses splice(2), consutils cat
+    sendfile(2), and ziggycat read(2)/write(2) with a 1 MiB buffer.
+  * Cache: warm OS page cache; exact stdout md5 parity verified before timing.
+----------------------------------------------------------------------------------------------------
