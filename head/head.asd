@@ -58,4 +58,5 @@
   :entry-point "head::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")))))
+                :components ((src "packages")
+                             (src "cli-options")))))
