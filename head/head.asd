@@ -60,4 +60,5 @@
                 :serial t
                 :components ((src "packages")
                              (src "cli-options")
-                             (src "driver")))))
+                             (src "driver")
+                             (src "main")))))
