@@ -132,4 +132,38 @@ They take turns at going first."
   (loop for (label pipe options) in *cases*
         do (run-case label pipe options program runs)))
 
+(defun program-path (program)
+  "Return the full name of PROGRAM, quoted for the shell.
+Without PROGRAM it is the head that was built in this repository."
+  (format nil "'~a'"
+          (sb-ext:native-namestring
+           (truename (or program
+                         (merge-pathnames "../../../bin/head"
+                                          *load-truename*))))))
+
+(defun make-data ()
+  "Write the text file that the cases read."
+  (shell (format nil "yes 'a line of ordinary text, about sixty bytes long, ~
+                      for head' | ~a -c ~d > big"
+                 *gnu* +data-size+)))
+
+(defun remove-data ()
+  "Remove the current directory and the files made in it."
+  (let ((dir (sb-posix:getcwd)))
+    (shell "rm -f big out")
+    (sb-posix:chdir "/")
+    (sb-posix:rmdir dir)))
+
+(defun main (&optional program (runs "11"))
+  "Make the data, run the cases with PROGRAM RUNS times and remove the data."
+  ;; Programs writing to a closed pipe should die quietly, as in a shell.
+  (sb-sys:enable-interrupt sb-unix:sigpipe :default)
+  (let ((path (program-path program)))
+    (sb-posix:chdir (sb-posix:mkdtemp "/tmp/head-bench.XXXXXX"))
+    (unwind-protect (progn (make-data)
+                           (run-all path (parse-integer runs)))
+      (remove-data))))
+
+(apply #'main (rest sb-ext:*posix-argv*))
+
 ;;; benchmark.cl ends here
