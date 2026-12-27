@@ -256,3 +256,61 @@ LABEL names the case in a failure report.  OPTIONS are passed on to RUN."
   ;; Only what head needs may be taken from the first part of a pipe.
   (check "head -c 3 leaves the rest of a pipe" '("-c" "3")
          :input '(:pipe "letters") :output "/dev/null" :rest t))
+
+(defun check-sizes ()
+  "Check the ways of writing a count."
+  (loop for size in '("1b" "1kB" "1K" "1KiB" "1k" "1MB" "1M" "1m" "K" "b" "+3"
+                      " 4" "0x10" "010" "1bB" "1B" "1Q"
+                      "99999999999999999999" "-99999999999999999999"
+                      "-1K" "-K" "" "x" "1x" "-x" "--1")
+        do (check-args "-c" size "numbers")
+           (check-args "-n" size "numbers"))
+  (loop for old in '("-1" "-5" "-3c" "-2k" "-1b" "-1m" "-4l" "-5q" "-5v" "-3z"
+                     "-2cq" "-1kl" "-0" "-1x" "-10f")
+        do (check-args old "numbers")
+           (check-args old "numbers" "one")))
+
+(defparameter *command-lines*
+  '(("one") ("one" "nonl" "empty") ("-q" "one" "nonl")
+    ("--quiet" "--silent" "one" "nonl") ("-v" "one") ("-v" "empty" "empty")
+    ("one" "nope" "nonl") ("nope" "one") ("adir" "one") ("-n" "1" "adir")
+    ("-c" "-1" "adir") ("-v" "a b" "one") ("--lines=2" "numbers")
+    ("--bytes=7" "numbers") ("--lin=2" "--verb" "numbers")
+    ("--zero-terminated" "-n" "1" "nuls") ("numbers" "-n" "2")
+    ("-n" "1" "-n" "3" "numbers") ("-c" "2" "-n" "2" "numbers")
+    ("-n" "-2" "-n" "2" "numbers") ("--" "-n") ("-n") ("-c") ("--lines")
+    ("-Z" "one") ("--nothing" "one") ("-n" "1" "-5" "one")
+    ("-n" "2" "/proc/version") ("-c" "-3" "/proc/version")
+    ("-n" "-1" "/proc/version")))
+
+(defun check-operands ()
+  "Check whole command lines, including several files and standard input."
+  (loop for args in *command-lines*
+        do (apply #'check-args args))
+  (check-piped "numbers" "-")
+  (check-piped "numbers" "-v")
+  (check-piped "numbers" "-n" "2" "-" "one" "-")
+  (check-piped "numbers" "-c" "3" "one" "-")
+  (check-file "numbers" "-v")
+  (check-file "numbers" "-n" "2" "-" "-"))
+
+(defun check-failures ()
+  "Check a full device and a closed standard input."
+  ;; A short output fails when GNU head flushes it, with other words.
+  (check "head -n 100000 numbers > /dev/full" '("-n" "100000" "numbers")
+         :output "/dev/full")
+  (check "head -c -1 numbers > /dev/full" '("-c" "-1" "numbers")
+         :output "/dev/full")
+  (check "head numbers <&-" '("numbers") :input '(:closed)))
+
+(defun check-copies ()
+  "Check that the count holds whichever way the copy is made."
+  ;; The copy is spliced through a pipe when appending, goes into a pipe, or
+  ;; uses sendfile into /dev/null.  What is left shows how much was taken.
+  (loop for c in '("0" "1" "40000" "1048576" "3000001" "6000000")
+        do (loop for output in '(:append :pipe "/dev/null")
+                 do (check (format nil "head -c ~a < big > ~a" c output)
+                           (list "-c" c)
+                           :input '(:file "big") :output output :rest t))
+           (check (format nil "cat big | head -c ~a | cat" c) (list "-c" c)
+                  :input '(:pipe "big") :output :pipe :rest t)))
