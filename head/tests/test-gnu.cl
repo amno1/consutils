@@ -59,3 +59,46 @@
   (put "letters" "abcdefgh")
   (put "a b" (bytes "name with space" 10))
   (sb-posix:mkdir (path "adir") #o755))
+
+;;; Running one program
+
+(defun read-all (stream)
+  "Return everything that is left in the character STREAM as a string."
+  (with-output-to-string (out)
+    (loop with buffer = (make-string 65536)
+          for end = (read-sequence buffer stream)
+          while (plusp end)
+          do (write-string buffer out :end end))))
+
+(defun slurp (name)
+  "Return the contents of the test file NAME as a string."
+  (bytes->latin1 (read-bytes-file (path name))))
+
+(defun start-feeder (kind name)
+  "Start a process that writes the file NAME into a pipe, and return it.
+With KIND :SLOW the file is written twice, with a pause in between."
+  (sb-ext:run-program
+   "/bin/sh"
+   (list "-c" (if (eq kind :slow)
+                  "cat \"$1\"; sleep 0.1; cat \"$1\""
+                  "exec cat \"$1\"")
+         "sh" (path name))
+   :output :stream :error nil :wait nil :external-format :latin-1))
+
+(defun open-input (kind name)
+  "Return a stream to be standard input and the process that feeds it.
+KIND is :FILE, :PIPE or :SLOW for the file NAME.  Any other KIND gives no
+stream."
+  (case kind
+    (:file (sb-sys:make-fd-stream
+            (sb-posix:open (path name) sb-posix:o-rdonly) :input t))
+    ((:pipe :slow)
+     (let ((feeder (start-feeder kind name)))
+       (values (sb-ext:process-output feeder) feeder)))))
+
+(defun left-over (kind stream)
+  "Return what is left of the standard input STREAM, which is of KIND.
+For a file that is its position, and for a pipe the unread text."
+  (case kind
+    (:file (sb-posix:lseek (sb-sys:fd-stream-fd stream) 0 sb-posix:seek-cur))
+    (:pipe (read-all stream))))
