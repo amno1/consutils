@@ -53,7 +53,7 @@ SW_BINS := $(addprefix $(SW_DIR)/,$(SW_PROGS))
 .PHONY: shrinkwrap shrinkwrap-bins clean-shrinkwrap
 
 .PHONY: all bundle multicall symlinks programs build-all test test-shellutils test-all \
-	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-wc \
+	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-head bench-wc \
 	bench-wc-fastlwc bench-wc-in-memory bench-wc-array-vs-alien bench-wc-threshold \
 	$(WC_BENCH_TARGETS) \
 	clean clean-progs clean-all help \
@@ -88,6 +88,7 @@ help:
 	@echo "  bench-basenc-cli   Run basenc 3x3 all-encodings CLI benchmark -> basenc/tests/bench/3x3-cli-result.txt"
 	@echo "  bench-cat          Quick best-of-$(BENCH_RUNS) cat vs GNU cat (BENCH_FILE, BENCH_RUNS)"
 	@echo "  bench-cat-hyperfine Full hyperfine cat benchmark -> cat/tools/bench-report.md (HYPERFINE_RUNS)"
+	@echo "  bench-head         head vs GNU head, to /dev/null, a file and a pipe"
 	@echo "  bench-wc           Run wc CLI benchmarks (avx512, scaling, chunk-size) on BENCH_FILE"
 	@echo "  bench-wc-avx512    wc AVX-512 vs AVX-2 benchmark"
 	@echo "  bench-wc-scaling   wc thread scaling benchmark"
@@ -282,6 +283,9 @@ bench-cat-hyperfine: build-cat $(BENCH_DATA_DEP)
 	@command -v hyperfine >/dev/null 2>&1 || { echo "Error: hyperfine not found in PATH" >&2; exit 1; }
 	OURS="$(CURDIR)/bin/cat" bash cat/tools/bench-hyperfine.sh "$(BENCH_FILE)" "$(HYPERFINE_RUNS)" > cat/tools/bench-report.md
 	@echo "Wrote cat/tools/bench-report.md"
+
+bench-head: build-head
+	$(LISP) --script head/tests/bench/benchmark.cl bin/head
 
 bench-wc-avx512: build-wc $(BENCH_DATA_DEP)
 	bash wc/tools/bench-avx512-vs-avx2.sh "$(BENCH_FILE)"
