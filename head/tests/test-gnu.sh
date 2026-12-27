@@ -129,5 +129,54 @@ printf 'abcdefgh' | { "$OURS" -c 3 > /dev/null; cat; } > ours.out
 : > gnu.err; : > ours.err; echo 0 > gnu.rc; echo 0 > ours.rc
 report "head -c 3 leaves the rest of a pipe"
 
+for size in 1b 1kB 1K 1KiB 1k 1MB 1M 1m K b +3 ' 4' 0x10 010 1bB 1B 1Q \
+            99999999999999999999 -99999999999999999999 -1K -K '' x 1x -x --1; do
+    args -c "$size" numbers
+    args -n "$size" numbers
+done
+
+for old in -1 -5 -3c -2k -1b -1m -4l -5q -5v -3z -2cq -1kl -0 -1x -10f; do
+    args $old numbers
+    args $old numbers one
+done
+
+args one
+args one nonl empty
+args -q one nonl
+args --quiet --silent one nonl
+args -v one
+args -v empty empty
+args one nope nonl
+args nope one
+args adir one
+args -n 1 adir
+args -c -1 adir
+args -v 'a b' one
+args --lines=2 numbers
+args --bytes=7 numbers
+args --lin=2 --verb numbers
+args --zero-terminated -n 1 nuls
+args numbers -n 2
+args -n 1 -n 3 numbers
+args -c 2 -n 2 numbers
+args -n -2 -n 2 numbers
+args -- -n
+args -n
+args -c
+args --lines
+args -Z one
+args --nothing one
+args -n 1 -5 one
+args -n 2 /proc/version
+args -c -3 /proc/version
+args -n -1 /proc/version
+
+piped numbers -
+piped numbers -v
+piped numbers -n 2 - one -
+piped numbers -c 3 one -
+file numbers -v
+file numbers -n 2 - -
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
