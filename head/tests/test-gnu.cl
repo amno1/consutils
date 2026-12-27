@@ -102,3 +102,64 @@ For a file that is its position, and for a pipe the unread text."
   (case kind
     (:file (sb-posix:lseek (sb-sys:fd-stream-fd stream) 0 sb-posix:seek-cur))
     (:pipe (read-all stream))))
+
+(defun open-sink (name append)
+  "Empty the file NAME and return a stream that writes to it.
+With APPEND the file is opened for appending."
+  (sb-sys:make-fd-stream
+   (sb-posix:open name
+                  (logior sb-posix:o-wronly sb-posix:o-creat sb-posix:o-trunc
+                          (if append sb-posix:o-append 0))
+                  #o644)
+   :output t))
+
+(defun make-sink (output)
+  "Return the stream for OUTPUT as RUN takes it, or nil for a pipe."
+  (case output
+    (:pipe nil)
+    ((:file :append) (open-sink (path "out") (eq output :append)))
+    (t (open-sink output nil))))
+
+(defun command-line (program args input)
+  "Return PROGRAM and ARGS as a list, closing standard input if INPUT says so."
+  (if (eq (first input) :closed)
+      (list* "/bin/sh" "-c" "exec \"$0\" \"$@\" <&-" program args)
+      (cons program args)))
+
+(defun execute (command in sink errors)
+  "Run COMMAND and return its piped output and its exit status.
+IN and ERRORS are its standard input and error.  Its output goes to SINK, or
+through a pipe when SINK is nil."
+  (let ((process (sb-ext:run-program (first command) (rest command)
+                                     :input in :output (or sink :stream)
+                                     :error errors :wait nil
+                                     :directory *dir*
+                                     :environment *environment*
+                                     :external-format :latin-1)))
+    (values (if sink "" (read-all (sb-ext:process-output process)))
+            (wait-prog process :timeout 30))))
+
+(defun run (program args &key input (output :file) rest)
+  "Run PROGRAM with ARGS and return a list of what it did.
+INPUT is nil, (:closed), or a kind and a file name for OPEN-INPUT.  OUTPUT is
+:FILE, :APPEND, :PIPE or the name of a device.  The list holds the output, the
+diagnostics, the exit status, and with REST what was left of the input."
+  (multiple-value-bind (in feeder) (open-input (first input) (second input))
+    (let ((sink (make-sink output))
+          (errors (open-sink (path "err") nil)))
+      (unwind-protect
+           (multiple-value-bind (piped status)
+               (execute (command-line program args input) in sink errors)
+             (list (case output
+                     (:pipe piped)
+                     ((:file :append) (slurp "out"))
+                     (t ""))
+                   (replace-all (slurp "err") program "head")
+                   status
+                   (and rest (left-over (first input) in))))
+        (close errors)
+        (when sink (close sink))
+        (when in (close in))
+        (when feeder
+          (sb-ext:process-wait feeder)
+          (sb-ext:process-close feeder))))))
