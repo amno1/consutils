@@ -83,6 +83,70 @@ the errno."
       (%free buffer))))
 
 
+;;; All but the last part
+
+(defvar *presume-input-pipe* nil
+  "True to read every input as if it could not be read backwards.")
+
+(defun %file-position (in)
+  "Return the position and size of IN if it is a regular file, else NIL."
+  (declare (type fixnum in))
+  ;; The status is a structure with boxed fields.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((status (fd-status in)))
+    (when (and status
+               (not *presume-input-pipe*)
+               (mode-type-p (file-status-mode status) +s-ifreg+))
+      (values (sb-posix:lseek in 0 sb-posix:seek-cur)
+              (file-status-size status)))))
+
+;; Some files, as in /proc, do not tell their size.  GNU head therefore trusts
+;; only a size larger than a block, and reads smaller files like a pipe.
+(defun %elide-in-file (in out count delim start size)
+  "Copy IN from START to where its last COUNT lines or bytes begin."
+  (declare (type fixnum in)
+           (type fixnum out)
+           (type (and fixnum unsigned-byte) count)
+           (type (and fixnum unsigned-byte) start)
+           (type (and fixnum unsigned-byte) size))
+  (multiple-value-bind (cut errno)
+      (if delim
+          (last-lines-offset in start size count delim)
+          (values (max start (- size count)) nil))
+    (if errno
+        (values :read errno)
+        (%copy in out (- (the (and fixnum unsigned-byte) cut) start)))))
+
+(defun %elide-held (in out count delim)
+  "Copy IN but for its last COUNT lines or bytes, holding those in memory.
+Returns the number of bytes copied, then NIL, or :READ or :WRITE and the errno."
+  (declare (type fixnum in out count))
+  ;; The pointer given to EMIT is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((queue (make-holdback count delim))
+        (written 0)
+        (failed nil))
+    (declare (type fixnum written))
+    (flet ((emit (sap start end)
+             (declare (type fixnum start end))
+             (unless failed
+               (setf failed (full-write out (sb-sys:sap+ sap start)
+                                        (- end start)))
+               (incf written (- end start)))))
+      (unwind-protect
+           (loop for n of-type fixnum = (holdback-read queue in)
+                 do (cond (failed
+                           (return (values written :write failed)))
+                          ((plusp n)
+                           (holdback-release queue #'emit))
+                          ((zerop n)
+                           (holdback-finish queue #'emit)
+                           (return (values written (and failed :write)
+                                           failed)))
+                          ((/= (errno) sb-posix:eintr)
+                           (return (values written :read (errno))))))
+        (holdback-free queue)))))
+
 (defun head-fd (in out count delim)
   "Write the first part of the descriptor IN to the descriptor OUT.
 
