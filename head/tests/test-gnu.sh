@@ -95,5 +95,39 @@ slow () {
     report "slow $in | head $*"
 }
 
+# When head -n -N has nothing to print, GNU head leaves a file partly read.
+for f in $FILES; do
+    for n in 0 1 2 5 10 1000 -0 -1 -2 -5 -1000 -100000; do
+        case $n in -[1-9]*) output "$f" -n "$n" ;; *) file "$f" -n "$n" ;; esac
+        piped "$f" -n "$n"
+        file "$f" ---presume-input-pipe -n "$n"
+    done
+    for c in 0 1 5 4096 65537 1000000 -0 -1 -5 -4096 -65537 -1000000; do
+        file "$f" -c "$c"
+        piped "$f" -c "$c"
+        file "$f" ---presume-input-pipe -c "$c"
+    done
+    for n in 1 3 -1 -3; do
+        output "$f" -z -n "$n"
+        piped "$f" -z -n "$n"
+    done
+done
+
+# What is left of a file when there is something to print.
+for n in -1 -5 -5000; do
+    file numbers -n "$n"
+done
+
+for n in 1 5000 -1 -5000 -90000; do
+    slow numbers -n "$n"
+    slow numbers -c "$n"
+done
+
+# The first part of a pipe must be all that is taken from it.
+printf 'abcdefgh' | { "$GNU" -c 3 > /dev/null; cat; } > gnu.out
+printf 'abcdefgh' | { "$OURS" -c 3 > /dev/null; cat; } > ours.out
+: > gnu.err; : > ours.err; echo 0 > gnu.rc; echo 0 > ours.rc
+report "head -c 3 leaves the rest of a pipe"
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
