@@ -19,8 +19,9 @@
 (defpackage #:stdbuf.api
   (:use #:cl)
   (:import-from #:character-classes
-   #:decimal-digit-char-p
    #:whitespace-char-p)
+  (:import-from #:conslib.util
+   #:parse-scaled-size)
   (:import-from #:conslib.common
    #:split-string
    #:cstring
@@ -48,8 +49,7 @@
    #:readlink-string
    #:+exit-canceled+
    #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:+ulong-max+)
+   #:+exit-enoent+)
   (:export
    #:parse-size
    #:parse-mode
