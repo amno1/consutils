@@ -128,4 +128,68 @@ LINES says whether it is a number of lines or of bytes."
     ((#\q #\v #\z) (%apply-flag config key))
     (t (program-usage-failure "invalid trailing option -- ~a" key))))
 
+
+;;; The old form
+
+(defun %old-letter (config letter)
+  "Apply LETTER of the old form to CONFIG and return its multiplier, or NIL."
+  (declare (type head-config config)
+           (type character letter))
+  (case letter
+    ((#\b #\k #\m)
+     (setf (head-config-lines config) nil)
+     letter)
+    (#\c (setf (head-config-lines config) nil) nil)
+    (#\l (setf (head-config-lines config) t) nil)
+    ((#\q #\v #\z) (%apply-flag config letter) nil)
+    (t (program-usage-failure "invalid trailing option -- ~a" letter))))
+
+(defun %old-form (config arg)
+  "Apply ARG, such as -5 or -3kq, to CONFIG."
+  (declare (type head-config config)
+           (type simple-string arg))
+  ;; The multiplier is kept as a string to join to the digits.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((end (or (position-if-not #'digit-char-p arg :start 1) (length arg)))
+         (multiplier nil))
+    (declare (type fixnum end))
+    (loop for i of-type fixnum from end below (length arg)
+          for letter = (char arg i)
+          do (let ((found (%old-letter config letter)))
+               (cond (found (setf multiplier found))
+                     ((char= letter #\c) (setf multiplier nil)))))
+    (%set-count config
+                (format nil "~a~@[~c~]" (subseq arg 1 end) multiplier)
+                (head-config-lines config))))
+
+(defun %old-form-p (arg)
+  "True if ARG is '-' and a digit, followed by anything."
+  (declare (type string arg))
+  (with-cstrings (arg)
+    (and (> (length arg) 1)
+         (char= (char arg 0) #\-)
+         (digit-char-p (char arg 1))
+         t)))
+
+(defun parse-cli-args (args)
+  "Parse ARGS, the command line without the program name, into
+(VALUES CONFIG ACTION) where ACTION is :HELP, :VERSION, or NIL.
+Exits on a usage error."
+  (declare (type list args))
+  (let ((config (make-head-config)))
+    (when (and args (%old-form-p (first args)))
+      (%old-form config (cstr (pop args))))
+    (setf (head-config-files config)
+          (with-cli-args (args :long *long-options*
+                               :short *short-options*
+                               :fail #'usage-failure
+                               :diag-long-arg-p t
+                               :key key
+                               :value value)
+            ((:help :version)
+             (return-from parse-cli-args (values config key)))
+            (t
+             (%apply-option config key value))))
+    (values config nil)))
+
 ;;; cli-options.cl ends here
