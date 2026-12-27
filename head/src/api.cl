@@ -147,17 +147,38 @@ Returns the number of bytes copied, then NIL, or :READ or :WRITE and the errno."
                            (return (values written :read (errno))))))
         (holdback-free queue)))))
 
-(defun head-fd (in out count delim)
+(defun %all-but-last (in out count delim)
+  "Copy IN to OUT but for its last COUNT lines or bytes."
+  (declare (type fixnum in out count))
+  ;; The position and size of a file are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (start size) (%file-position in)
+    (if (and start (> (the fixnum size) +page-size+))
+        (%elide-in-file in out count delim start size)
+        (multiple-value-bind (written kind errno)
+            (%elide-held in out count delim)
+          ;; A file is left right after what was copied, as GNU head does.
+          (when (and start (not kind))
+            (sb-posix:lseek in (+ (the fixnum start) written)
+                            sb-posix:seek-set))
+          (values kind errno)))))
+
+(defun head-fd (in out count delim elide)
   "Write the first part of the descriptor IN to the descriptor OUT.
 
 COUNT is a number of lines or bytes.
 DELIM is the byte that ends a line, or NIL to count bytes.
+ELIDE means to write all but the last COUNT instead of the first COUNT.
 
 Returns NIL, or :READ or :WRITE and the errno of the call that failed."
   (declare (type fixnum in out count)
            (type (or null (unsigned-byte 8)) delim))
-  (if delim
-      (%first-lines in out count delim)
-      (%copy in out count)))
+  (cond ((not elide)
+         (if delim
+             (%first-lines in out count delim)
+             (%copy in out count)))
+        ((= count most-positive-fixnum) nil)
+        ((zerop count) (%copy in out most-positive-fixnum))
+        (t (%all-but-last in out count delim))))
 
 ;;; api.cl ends here
