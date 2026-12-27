@@ -82,4 +82,50 @@ Binary prefixes can be used, too: KiB=K, MiB=M, and so on.
 (defun print-version (&optional (stream *standard-output*))
   (print-version-info "head" "David MacKenzie and Jim Meyering" stream))
 
+(defun %set-count (config string lines)
+  "Set the count of CONFIG to the number that STRING spells.
+LINES says whether it is a number of lines or of bytes."
+  (declare (type head-config config)
+           (type string string))
+  ;; The parsed size may be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (size problem)
+      (parse-scaled-size string "bkKmMGTPEZYRQ")
+    (when (member problem '(:invalid :invalid-suffix))
+      (diag "invalid number of ~a: ~a"
+            (if lines "lines" "bytes") (quote-arg string))
+      (throw 'head-exit 1))
+    (setf (head-config-lines config) lines
+          (head-config-count config)
+          (if problem
+              most-positive-fixnum
+              (min (the unsigned-byte size) most-positive-fixnum)))))
+
+(defun %count-option (config value lines)
+  "Apply -n or -c with the argument VALUE, which may start with '-'."
+  (declare (type head-config config)
+           (type string value))
+  (with-cstrings (value)
+    (let ((elide (and (plusp (length value)) (char= (char value 0) #\-))))
+      (setf (head-config-elide config) elide)
+      (%set-count config (if elide (subseq value 1) value) lines))))
+
+(defun %apply-flag (config flag)
+  "Apply FLAG, one of the option letters that take no argument."
+  (declare (type head-config config)
+           (type character flag))
+  (case flag
+    (#\q (setf (head-config-headers config) :never))
+    (#\v (setf (head-config-headers config) :always))
+    (#\z (setf (head-config-delim config) 0))))
+
+(defun %apply-option (config key value)
+  "Apply the option KEY with its argument VALUE to CONFIG."
+  (case key
+    (#\n (%count-option config value t))
+    (#\c (%count-option config value nil))
+    (:presume-pipe (setf *presume-input-pipe* t))
+    ((#\q #\v #\z) (%apply-flag config key))
+    (t (program-usage-failure "invalid trailing option -- ~a" key))))
+
 ;;; cli-options.cl ends here
