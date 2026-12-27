@@ -13,15 +13,14 @@ manual](https://www.gnu.org/software/coreutils/manual/coreutils.html#head-invoca
 ## Differences from GNU
 
 - When `head -n -N` on a file has nothing to print, because the file has no more
-  than N lines, GNU `head` still leaves the file partly read. Here nothing is
-  taken from it.
-- When a short output cannot be written, GNU `head` says `write error`. Here the
-  message is always `error writing 'standard output'`.
+  than N lines, GNU `head` still leaves the file partly read. We don't.
+- When a short output cannot be written, GNU `head` says `write error`. Our
+  message is `error writing 'standard output'`.
 
-Everything not listed here is meant to work as in GNU `head`; anything else that
-differs is a bug. As in all programs here, `--help` ends with this project's bug
-address, `--version` names this port, and messages are in English and quote with
-`'…'` in every locale.
+Everything else not listed here is meant to work as in GNU `head`; anything else
+that differs is a bug. As in all programs here, `--help` ends with this
+project's bug address, `--version` names this port, and messages are in English
+and quote with `'…'` in every locale.
 
 ## Use from the REPL
 
@@ -40,18 +39,19 @@ address, `--version` names this port, and messages are in English and quote with
 ## Implementation details
 
 Lines are found with the SIMD kernels of `cons-re`, which use AVX-512 or AVX2
-where the processor has them.
+when AVX2 or AVX-512 are available on the CPU. OBS: AVX-512 only work with
+`[sbcl-512](https://github.com/amno1/sbcl)` fork of SBCL.
 
 - The first N lines: each block that is read is searched for the Nth delimiter.
   A file is then left just after the last line that was printed.
 - The first N bytes are copied with `splice` or `copy_file_range` where the
   descriptors allow it. No more than N bytes are taken from a pipe.
 - All but the last N of a file: the file is read backwards to find where the
-  last N lines begin, and what comes before is copied.
+  last N lines begin, and the part before is copied.
 - All but the last N of a pipe: the newest data is held in memory, and what
   cannot be among the last N is printed as soon as it is read.
 
-The last two, and the parsing of sizes such as `5K`, are in `conslib`, where
+The last two, and the parsing of sizes such as `5K`, are in `conslib`, so the
 `tail` can use them too.
 
 ## Requirements
