@@ -139,7 +139,7 @@ Plain copying goes through the kernel (`copy_file_range`, `splice`); the
 formatting options (`-n -b -s -E -T -v`, `-A -e -t`) run on an AVX-512 kernel
 and, for big regular files, on several threads.
 
-### Plain copy (`copy-plain.cl` in `conslib`)
+### Plain copy (`copy.cl` in `conslib`)
 
 No option, so the data only has to move. Between two regular files:
 `copy_file_range`, and when that fails (`EXDEV` across file systems) `splice`
