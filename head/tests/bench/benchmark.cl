@@ -56,4 +56,57 @@
   '(" > /dev/null" " > out" " | /usr/bin/cat > /dev/null")
   "Where the output of each case goes.")
 
+(sb-alien:define-alien-routine "clock_gettime" sb-alien:int
+  (clock sb-alien:int)
+  (timespec (* (array sb-alien:long 2))))
+
+(defun now ()
+  "Return the nanoseconds of the monotonic clock."
+  (sb-alien:with-alien ((ts (array sb-alien:long 2)))
+    (clock-gettime 1 (sb-alien:addr ts))
+    (+ (* (sb-alien:deref ts 0) 1000000000)
+       (sb-alien:deref ts 1))))
+
+(defun shell (command &optional output)
+  "Run COMMAND in a shell, writing to OUTPUT, and fail if it does."
+  (let ((process (sb-ext:run-program "/bin/sh" (list "-c" command)
+                                     :output output)))
+    (unless (zerop (sb-ext:process-exit-code process))
+      (error "failed: ~a" command))))
+
+(defun command (program pipe options)
+  "Return the command that runs PROGRAM with OPTIONS on the data.
+PIPE says to feed it through a pipe."
+  (if pipe
+      (format nil "/usr/bin/cat big | ~a ~a" program options)
+      (format nil "~a ~a big" program options)))
+
+(defun checksum (command)
+  "Return the checksum of what COMMAND writes."
+  (with-output-to-string (out)
+    (shell (format nil "{ ~a; } | cksum" command) out)))
+
+(defun milliseconds (command)
+  "Return how long COMMAND takes."
+  (let ((start (now)))
+    (shell command)
+    (/ (- (now) start) 1d6)))
+
+(defun median (numbers)
+  "Return the middle one of NUMBERS."
+  (nth (floor (length numbers) 2) (sort (copy-list numbers) #'<)))
+
+(defun medians (one other runs)
+  "Return the median times of the commands ONE and OTHER, each run RUNS times.
+They take turns at going first."
+  (loop with ones = '()
+        with others = '()
+        for i from 0 below runs
+        do (if (evenp i)
+               (progn (push (milliseconds one) ones)
+                      (push (milliseconds other) others))
+               (progn (push (milliseconds other) others)
+                      (push (milliseconds one) ones)))
+        finally (return (values (median ones) (median others)))))
+
 ;;; benchmark.cl ends here
