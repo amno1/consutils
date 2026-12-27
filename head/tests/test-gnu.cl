@@ -314,3 +314,24 @@ LABEL names the case in a failure report.  OPTIONS are passed on to RUN."
                            :input '(:file "big") :output output :rest t))
            (check (format nil "cat big | head -c ~a | cat" c) (list "-c" c)
                   :input '(:pipe "big") :output :pipe :rest t)))
+
+(defun run-checks ()
+  "Write the input files and run every case."
+  (make-files)
+  (loop for name in *files*
+        do (check-lines name)
+           (check-bytes name)
+           (check-zero name))
+  (check-numbers)
+  (check-sizes)
+  (check-operands)
+  (check-failures)
+  (check-copies))
+
+(setf *max-fail-prints* 8)
+
+(with-temp-dir (dir "head-test-")
+  (let ((*dir* dir))
+    (run-checks)))
+
+(report-and-exit)
