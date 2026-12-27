@@ -62,7 +62,6 @@
                               :serial t
                               :components ((src "format")))
                              (src "api")
-                             (src "copy")
                              (src "stream")
                              (src "scheduler")
                              (src "driver")))))

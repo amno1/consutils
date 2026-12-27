@@ -56,40 +56,6 @@
       (cat-config-show-tabs config)))
 
 
-;;; System calls
-;;;
-;;; The data path never goes through a Lisp stream: the kernels work on
-;;; raw foreign memory and these bindings move it, just like read(2) and
-;;; full_write() in cat.c.
-
-;;; Aligned buffers
-;;;
-;;; Every buffer carries 64 bytes of slack in front (the chunk reader
-;;; puts look-behind bytes there) and 192 behind (the kernels do 64-byte
-;;; vector stores that may run past the logical end).  MAKE-BUFFER
-;;; returns the address of the first *usable* byte.
-
-(defconstant +buffer-front-slack+ 64)
-(defconstant +buffer-back-slack+ 192)
-
-(defun make-buffer (size)
-  "Allocate SIZE usable bytes, 64-byte aligned.  Release with FREE-BUFFER."
-  (declare (type fixnum size))
-  ;; The buffer is raw aligned memory.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((total
-          (logandc2 (+ size +buffer-front-slack+ +buffer-back-slack+ 63) 63))
-         (raw (%aligned-alloc 64 total)))
-    (when (zerop (sb-sys:sap-int raw))
-      (error "out of memory allocating a ~d byte buffer" size))
-    (sb-sys:sap+ raw +buffer-front-slack+)))
-
-(defun free-buffer (sap)
-  "Release the buffer at SAP; a null SAP, never allocated, is ignored."
-  (unless (zerop (sb-sys:sap-int sap))
-    (%free (sb-sys:sap+ sap (- +buffer-front-slack+)))))
-
-
 ;;; Line counter
 ;;;
 ;;; The same idea as cat.c's line_buf, widened: the decimal digits of

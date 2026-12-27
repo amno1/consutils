@@ -48,6 +48,16 @@
    #:full-pread
    #:full-write
    #:grow-pipe
+   #:make-buffer
+   #:free-buffer
+   #:+buffer-back-slack+
+   #:copy-plain
+   #:with-shared
+   #:%copy-buffer
+   #:+copy-buffer-size+
+   #:+pipe-size+
+   #:drain-pipe
+   #:empty-pipe
    #:null-sap)
   (:local-nicknames #+#.(cl:if (cl:find-package "SB-SIMD-AVX2") '(and) '(or))
                     (#:avx2 #:sb-simd-avx2)

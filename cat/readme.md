@@ -129,16 +129,17 @@ portable build and the normal one.
 ## Implementation details
 
 Structure follows the other utilities here: `packages.cl`, `common.cl` (system
-calls, buffers, line counter, name quoting), `kernels/format.cl` (the formatting
-engine), `kernels/popcount.cl`, `api.cl` (in-memory entry point), `copy.cl`
-(plain path), `stream.cl` (sequential formatting), `scheduler.cl` (parallel
-formatting), `cli-options.cl`, `driver.cl` and `main.cl`.
+calls, line counter, name quoting), `kernels/format.cl` (the formatting
+engine), `kernels/popcount.cl`, `api.cl` (in-memory entry point),
+`stream.cl` (sequential formatting), `scheduler.cl` (parallel
+formatting), `cli-options.cl`, `driver.cl` and `main.cl`. The plain copy and
+the buffers are in `conslib/io`, where `head` uses the copy too.
 
 Plain copying goes through the kernel (`copy_file_range`, `splice`); the
 formatting options (`-n -b -s -E -T -v`, `-A -e -t`) run on an AVX-512 kernel
 and, for big regular files, on several threads.
 
-### Plain copy (`copy.cl`)
+### Plain copy (`copy-plain.cl` in `conslib`)
 
 No option, so the data only has to move. Between two regular files:
 `copy_file_range`, and when that fails (`EXDEV` across file systems) `splice`
