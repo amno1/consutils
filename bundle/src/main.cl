@@ -46,6 +46,7 @@
    (cons "factor"   #'factor::main)
    (cons "false"    #'false::main)
    (cons "groups"   #'groups::main)
+   (cons "head"     #'head::main)
    (cons "hostid"   #'hostid::main)
    (cons "id"       #'id::main)
    (cons "link"     #'link::main)

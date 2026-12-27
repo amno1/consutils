@@ -15,7 +15,7 @@ CONSUTILS_DEPS := \
 # Standalone programs, each built by the makefile in its own directory
 MAKE_PROGS := \
 	arch basename basenc cat chroot cut date dirname du echo env expr factor \
-	false groups hostid id lbracket link logname nice nohup nproc pathchk \
+	false groups head hostid id lbracket link logname nice nohup nproc pathchk \
 	pinky printenv printf pwd readlink runcon seq sleep stat stdbuf stty tee \
 	timeout true tty uname unlink uptime users wc who whoami yes
 
@@ -23,7 +23,7 @@ PROGS := $(sort $(MAKE_PROGS))
 
 # Programs whose tests/test-gnu.sh takes ./<prog> from inside <prog>/
 GNU_SH_PROGS := \
-	arch chroot cut date du echo env expr factor false groups hostid id \
+	arch chroot cut date du echo env expr factor false groups head hostid id \
 	link logname nice nohup nproc pathchk pinky printenv printf \
 	readlink runcon seq sleep stat stdbuf tee timeout tty uname
 
