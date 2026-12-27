@@ -27,7 +27,7 @@
       (dolist
           (subdir '("arch" "basename" "basenc" "cat" "chroot" "cut" "date"
                     "dirname" "du" "echo" "env" "expr" "factor" "false"
-                    "groups" "hostid" "id" "lbracket" "link" "logname"
+                    "groups" "head" "hostid" "id" "lbracket" "link" "logname"
                     "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
                     "printf" "pwd" "readlink" "runcon" "seq" "sleep"
                     "stat" "stdbuf" "stty" "tee" "timeout" "true" "tty"
@@ -71,6 +71,7 @@
                "factor/api"
                "false/api"
                "groups/api"
+               "head/api"
                "hostid/api"
                "id/api"
                "lbracket/api"

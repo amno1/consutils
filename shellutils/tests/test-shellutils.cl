@@ -35,11 +35,11 @@
        (,condition-type () (setf signaled t)))
      (check ,name signaled "expected condition not signaled")))
 
-;;; 1. Isolation checks: all 46 .API packages present, zero .CLI / CLI nickname
+;;; 1. Isolation checks: all 47 .API packages present, zero .CLI / CLI nickname
 ;;; packages
 (let ((api-dirs
        '("arch" "basename" "basenc" "cat" "chroot" "cut" "date" "dirname" "du"
-         "echo" "env" "expr" "factor" "false" "groups" "hostid" "id"
+         "echo" "env" "expr" "factor" "false" "groups" "head" "hostid" "id"
          "lbracket" "link" "logname" "nice" "nohup" "nproc" "pathchk"
          "pinky" "printenv" "printf" "pwd" "readlink" "runcon" "seq"
          "sleep" "stat" "stdbuf" "stty" "tee" "timeout" "true" "tty"
@@ -54,10 +54,11 @@
              (null (find-package u)))))
   (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
 
-;;; 2. Exports check: exact 51 commands exported and fboundp
+;;; 2. Exports check: exact 52 commands exported and fboundp
 (let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
                   "cut" "cut-string" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
-                  "groups" "hostid" "id" "link" "logname" "nice" "nohup" "nproc"
+                  "groups" "head" "hostid" "id" "link" "logname" "nice" "nohup"
+                  "nproc"
                   "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
                   "runcon"
                   "seq" "sleep" "stat" "stdbuf" "stty" "tee" "test" "timeout"
@@ -67,7 +68,7 @@
   (do-external-symbols (s :shellutils)
     (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 51 exports"
+  (check-equal "exactly 52 exports"
                (sort actual #'string<)
                (sort (copy-list expected) #'string<)))
 
@@ -256,6 +257,19 @@
                                                 :terse t :stream s)
                                t))))
     (check "stat -f output non-empty" (plusp (length fs-out))))
+
+  ;; head
+  (with-open-file (out f3 :direction :output :if-exists :supersede
+                          :if-does-not-exist :create)
+    (format out "one~%two~%"))
+  (check-equal "head lines"
+               (with-output-to-string (s)
+                 (shellutils:head f3 :lines 1 :stream s))
+               (format nil "one~%"))
+  (check-equal "head all but last bytes"
+               (with-output-to-string (s)
+                 (shellutils:head f3 :bytes -4 :stream s))
+               (format nil "one~%"))
 
   ;; tee
   (let ((tout (with-output-to-string (s)

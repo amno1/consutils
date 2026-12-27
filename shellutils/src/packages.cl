@@ -43,6 +43,7 @@
    #:factor
    #:false
    #:groups
+   #:head
    #:hostid
    #:id
    #:link
