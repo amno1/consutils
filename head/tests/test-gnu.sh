@@ -54,5 +54,46 @@ report () {
     fi
 }
 
+# args ARGS...: run both with ARGS and nothing on standard input
+args () {
+    "$GNU" "$@" < /dev/null > gnu.out 2> gnu.err; echo $? > gnu.rc
+    "$OURS" "$@" < /dev/null > ours.out 2> ours.err; echo $? > ours.rc
+    report "head $*"
+}
+
+# file INPUT ARGS...: standard input is a file; also compare what is left of it
+file () {
+    in=$1; shift
+    { "$GNU" "$@" 2> gnu.err; echo $? > gnu.rc; cat; } < "$in" > gnu.out
+    { "$OURS" "$@" 2> ours.err; echo $? > ours.rc; cat; } < "$in" > ours.out
+    report "head $* < $in"
+}
+
+# output INPUT ARGS...: as file, but what is left of standard input may differ
+output () {
+    in=$1; shift
+    "$GNU" "$@" < "$in" > gnu.out 2> gnu.err; echo $? > gnu.rc
+    "$OURS" "$@" < "$in" > ours.out 2> ours.err; echo $? > ours.rc
+    report "head $* < $in"
+}
+
+# piped INPUT ARGS...: standard input is a pipe
+piped () {
+    in=$1; shift
+    cat "$in" | { "$GNU" "$@" 2> gnu.err; echo $? > gnu.rc; } > gnu.out
+    cat "$in" | { "$OURS" "$@" 2> ours.err; echo $? > ours.rc; } > ours.out
+    report "cat $in | head $*"
+}
+
+# slow INPUT ARGS...: the input comes through a pipe in two parts
+slow () {
+    in=$1; shift
+    { cat "$in"; sleep 0.1; cat "$in"; } |
+        { "$GNU" "$@" 2> gnu.err; echo $? > gnu.rc; } > gnu.out
+    { cat "$in"; sleep 0.1; cat "$in"; } |
+        { "$OURS" "$@" 2> ours.err; echo $? > ours.rc; } > ours.out
+    report "slow $in | head $*"
+}
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
