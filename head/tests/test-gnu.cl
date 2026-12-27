@@ -163,3 +163,56 @@ diagnostics, the exit status, and with REST what was left of the input."
         (when feeder
           (sb-ext:process-wait feeder)
           (sb-ext:process-close feeder))))))
+
+;;; Comparing
+
+(defun excerpt (value start)
+  "Return a short part of the string VALUE from START, or VALUE if not one."
+  (if (stringp value)
+      (subseq value start (min (length value) (+ start 60)))
+      value))
+
+(defun differences (gnu ours)
+  "Describe where the results GNU and OURS of RUN differ."
+  (loop for name in '("stdout" "stderr" "status" "input left")
+        for a in gnu
+        for b in ours
+        for at = (if (and (stringp a) (stringp b)) (or (mismatch a b) 0) 0)
+        unless (equal a b)
+          collect (format nil "~%  ~a at ~d: GNU ~s, ours ~s"
+                          name at (excerpt a at) (excerpt b at))))
+
+(defun check (label args &rest options)
+  "Run GNU head and ours with ARGS and record whether they did the same.
+LABEL names the case in a failure report.  OPTIONS are passed on to RUN."
+  (let ((gnu (apply #'run *gnu* args options))
+        (ours (apply #'run *ours* args options)))
+    (if (equal gnu ours)
+        (record-pass)
+        (record-fail label "~{~a~}" (differences gnu ours)))))
+
+(defun label (args &optional file)
+  "Return the name of the case that runs head with ARGS, reading FILE."
+  (format nil "head~{ ~a~}~@[ < ~a~]" args file))
+
+(defun check-args (&rest args)
+  "Check ARGS with nothing on standard input."
+  (check (label args) args))
+
+(defun check-file (name &rest args)
+  "Check ARGS with the file NAME as standard input, and what is left of it."
+  (check (label args name) args :input (list :file name) :rest t))
+
+(defun check-output (name &rest args)
+  "Like CHECK-FILE, but what is left of standard input may differ."
+  (check (label args name) args :input (list :file name)))
+
+(defun check-piped (name &rest args)
+  "Check ARGS with the file NAME coming through a pipe."
+  (check (format nil "cat ~a | ~a" name (label args))
+         args :input (list :pipe name)))
+
+(defun check-slow (name &rest args)
+  "Check ARGS with the file NAME coming through a pipe in two parts."
+  (check (format nil "slow ~a | ~a" name (label args))
+         args :input (list :slow name)))
