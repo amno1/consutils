@@ -52,4 +52,10 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:head/api "sb-posix" "conslib/common" "conslib/cli"))
+  :depends-on (:head/api "sb-posix" "conslib/common" "conslib/cli")
+  :build-operation program-op
+  :build-pathname "../bin/head"
+  :entry-point "head::main"
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")))))
