@@ -216,3 +216,43 @@ LABEL names the case in a failure report.  OPTIONS are passed on to RUN."
   "Check ARGS with the file NAME coming through a pipe in two parts."
   (check (format nil "slow ~a | ~a" name (label args))
          args :input (list :slow name)))
+
+;;; The cases
+
+(defun check-lines (name)
+  "Check line counts on the file NAME."
+  (loop for n in '("0" "1" "2" "5" "10" "1000"
+                   "-0" "-1" "-2" "-5" "-1000" "-100000")
+        ;; When head -n -N has nothing to print, GNU head leaves a file
+        ;; partly read, so what is left is not compared there.
+        for check = (if (and (char= (char n 0) #\-) (string/= n "-0"))
+                        #'check-output
+                        #'check-file)
+        do (funcall check name "-n" n)
+           (check-piped name "-n" n)
+           (check-file name "---presume-input-pipe" "-n" n)))
+
+(defun check-bytes (name)
+  "Check byte counts on the file NAME."
+  (loop for c in '("0" "1" "5" "4096" "65537" "1000000"
+                   "-0" "-1" "-5" "-4096" "-65537" "-1000000")
+        do (check-file name "-c" c)
+           (check-piped name "-c" c)
+           (check-file name "---presume-input-pipe" "-c" c)))
+
+(defun check-zero (name)
+  "Check counts of NUL-terminated lines on the file NAME."
+  (loop for n in '("1" "3" "-1" "-3")
+        do (check-output name "-z" "-n" n)
+           (check-piped name "-z" "-n" n)))
+
+(defun check-numbers ()
+  "Check counts that leave something to print, from a file and a slow pipe."
+  (loop for n in '("-1" "-5" "-5000")
+        do (check-file "numbers" "-n" n))
+  (loop for n in '("1" "5000" "-1" "-5000" "-90000")
+        do (check-slow "numbers" "-n" n)
+           (check-slow "numbers" "-c" n))
+  ;; Only what head needs may be taken from the first part of a pipe.
+  (check "head -c 3 leaves the rest of a pipe" '("-c" "3")
+         :input '(:pipe "letters") :output "/dev/null" :rest t))
