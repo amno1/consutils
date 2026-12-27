@@ -178,5 +178,40 @@ piped numbers -c 3 one -
 file numbers -v
 file numbers -n 2 - -
 
+# A short output fails when GNU head flushes it, with other words.
+"$GNU" -n 100000 numbers > /dev/full 2> gnu.err; echo $? > gnu.rc
+"$OURS" -n 100000 numbers > /dev/full 2> ours.err; echo $? > ours.rc
+: > gnu.out; : > ours.out
+report "head -n 100000 numbers > /dev/full"
+
+"$GNU" -c -1 numbers > /dev/full 2> gnu.err; echo $? > gnu.rc
+"$OURS" -c -1 numbers > /dev/full 2> ours.err; echo $? > ours.rc
+report "head -c -1 numbers > /dev/full"
+
+"$GNU" numbers <&- > gnu.out 2> gnu.err; echo $? > gnu.rc
+"$OURS" numbers <&- > ours.out 2> ours.err; echo $? > ours.rc
+report "head numbers with standard input closed"
+
+# The count must hold whichever way the copy is made: by splicing through a pipe
+# when appending, into a pipe, and with sendfile into /dev/null.  What is left
+# of the input shows how much was taken.
+"$GNU" -c 5000000 /dev/urandom > big
+: > gnu.err; : > ours.err; echo 0 > gnu.rc; echo 0 > ours.rc
+for c in 0 1 40000 1048576 3000001 6000000; do
+    : > gnu.out; : > ours.out
+    { "$GNU" -c $c >> gnu.out; cat >> gnu.out; } < big
+    { "$OURS" -c $c >> ours.out; cat >> ours.out; } < big
+    report "head -c $c >> out"
+    { "$GNU" -c $c | cat; cat; } < big > gnu.out
+    { "$OURS" -c $c | cat; cat; } < big > ours.out
+    report "head -c $c | cat"
+    { "$GNU" -c $c > /dev/null; cat; } < big > gnu.out
+    { "$OURS" -c $c > /dev/null; cat; } < big > ours.out
+    report "head -c $c > /dev/null"
+    cat big | { "$GNU" -c $c | cat; cat; } > gnu.out
+    cat big | { "$OURS" -c $c | cat; cat; } > ours.out
+    report "cat big | head -c $c | cat"
+done
+
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
