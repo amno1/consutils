@@ -109,4 +109,27 @@ They take turns at going first."
                       (push (milliseconds one) ones)))
         finally (return (values (median ones) (median others)))))
 
+(defun run-case (label pipe options program runs)
+  "Time one case with every sink and print its row of the table."
+  (loop with gnu = (command *gnu* pipe options)
+        with ours = (command program pipe options)
+        initially (unless (string= (checksum gnu) (checksum ours))
+                    (error "the outputs differ: ~a" label))
+                  (format t "| ~a |" label)
+        for sink in *sinks*
+        do (multiple-value-bind (theirs mine)
+               (medians (concatenate 'string gnu sink)
+                        (concatenate 'string ours sink)
+                        runs)
+             (format t " ~,1f / ~,1f |" theirs mine))
+        finally (terpri)
+                (finish-output)))
+
+(defun run-all (program runs)
+  "Print the whole table for PROGRAM."
+  (format t "| Case, GNU / ours in ms | to `/dev/null` | to a file ~
+             | to a pipe |~%|---|---|---|---|~%")
+  (loop for (label pipe options) in *cases*
+        do (run-case label pipe options program runs)))
+
 ;;; benchmark.cl ends here
