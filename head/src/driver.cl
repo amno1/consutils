@@ -72,4 +72,52 @@ diagnostic."
                   (strerror (sb-posix:syscall-errno e)))
             nil)))))
 
+(defun %head-file (config file headers first)
+  "Handle FILE.  HEADERS says to print its header and FIRST that none has been
+printed.  Returns whether all went well and whether a header is still due."
+  (declare (type head-config config)
+           (type string file))
+  (let* ((fd (%open-input file))
+         (name (if (eql fd 0) "standard input" file)))
+    (if (null fd)
+        (values nil first)
+        (unwind-protect
+             (progn
+               (when headers
+                 (%write-header name first))
+               (values (%head-open config fd name)
+                       (and first (not headers))))
+          (unless (eql fd 0)
+            (sb-posix:close fd))))))
+
+(defun %close-standard-input ()
+  "Close standard input, giving up with status 1 if that fails."
+  (handler-case (sb-posix:close 0)
+    (sb-posix:syscall-error (e)
+      (diag "-: ~a" (strerror (sb-posix:syscall-errno e)))
+      (throw 'head-exit 1))))
+
+(defun run (config &key close-stdin)
+  "Do what CONFIG says and return the exit status.
+CLOSE-STDIN closes standard input afterwards if it was read, as the program
+does."
+  (declare (type head-config config))
+  (catch 'head-exit
+    (let* ((files (or (head-config-files config) (list "-")))
+           (headers (case (head-config-headers config)
+                      (:always t)
+                      (:never nil)
+                      (t (rest files)))))
+      (loop with first = t
+            with status of-type bit = 0
+            for file in files
+            do (multiple-value-bind (ok still-first)
+                   (%head-file config file (and headers t) first)
+                 (setf first still-first)
+                 (unless ok
+                   (setf status 1)))
+            finally (when (and close-stdin (member "-" files :test #'string=))
+                      (%close-standard-input))
+                    (return status)))))
+
 ;;; driver.cl ends here
