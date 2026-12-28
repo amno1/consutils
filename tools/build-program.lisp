@@ -58,10 +58,14 @@ A step is a keyword naming an SBCL module, or the name of a compiled file."
 
 (defun saver-arguments ()
   "Return the command line of the Lisp that saves the executable.
-It gets the same core and heap size as this one."
+It gets the same core and heap size as this one, and room for 1024
+thread-local symbols."
   (list "--core" (sb-ext:native-namestring sb-ext:*core-pathname*)
         "--dynamic-space-size"
         (format nil "~dKB" (floor (sb-ext:dynamic-space-size) 1024))
+        ;; Every thread fills its whole thread-local area when it starts, so
+        ;; a smaller area starts faster.  The executable keeps this limit.
+        "--tls-limit" "1024"
         "--noinform" "--no-userinit" "--non-interactive"
         "--load" (sb-ext:native-namestring *save-script*)
         "--eval" "(save-program (read))"))
