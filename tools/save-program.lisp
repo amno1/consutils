@@ -38,12 +38,21 @@ an executable made by asdf:make does."
       (require step)
       (load step)))
 
+(defun skip-finalizer-thread ()
+  "Have the saved program start without a finalizer thread, if SBCL can."
+  ;; It saves about 0.1 ms.  Finalizers and after-GC hooks then don't run, so a
+  ;; program has to free what it allocates outside the Lisp heap itself.
+  (let ((variable (find-symbol "*START-FINALIZER-THREAD*" "SB-IMPL")))
+    (when variable
+      (setf (symbol-value variable) nil))))
+
 (defun save-program (plan)
   "Load the steps in PLAN and save the executable it describes.
 PLAN is a list of the output file, the name of the function to call, and the
 steps that load the program."
   (destructuring-bind (output entry steps) plan
     (mapc #'load-step steps)
+    (skip-finalizer-thread)
     (let ((function (fdefinition (read-from-string entry))))
       (sb-ext:save-lisp-and-die
        output
