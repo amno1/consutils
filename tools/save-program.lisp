@@ -46,6 +46,15 @@ an executable made by asdf:make does."
     (when variable
       (setf (symbol-value variable) nil))))
 
+(defun native-cpu-arguments ()
+  "Return the arguments for SAVE-LISP-AND-DIE which NATIVE_CPU=1 asks for."
+  ;; The program keeps the routines chosen for the CPU it is built on, so it
+  ;; starts a little faster, but it may not run on an older one.
+  (when (equal (sb-ext:posix-getenv "NATIVE_CPU") "1")
+    (unless (find-symbol "*NATIVE-CPU*" "SB-VM")
+      (error "NATIVE_CPU=1 needs sbcl-512."))
+    '(:native-cpu t)))
+
 (defun save-program (plan)
   "Load the steps in PLAN and save the executable it describes.
 PLAN is a list of the output file, the name of the function to call, and the
@@ -54,8 +63,9 @@ steps that load the program."
     (mapc #'load-step steps)
     (skip-finalizer-thread)
     (let ((function (fdefinition (read-from-string entry))))
-      (sb-ext:save-lisp-and-die
-       output
-       :executable t
-       :save-runtime-options t
-       :toplevel (lambda () (run-program-entry function))))))
+      (apply #'sb-ext:save-lisp-and-die
+             output
+             :executable t
+             :save-runtime-options t
+             :toplevel (lambda () (run-program-entry function))
+             (native-cpu-arguments)))))
