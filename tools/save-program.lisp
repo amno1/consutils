@@ -18,6 +18,10 @@
 
 ;;; build-program.lisp runs this in a Lisp that has never loaded ASDF.
 
+;; An SBCL built with sb-fasteval interprets source files which it loads, and
+;; the functions below are saved into the program, so they have to be compiled.
+(setf sb-ext:*evaluator-mode* :compile)
+
 (defun run-program-entry (function)
   "Run FUNCTION as the program and exit.
 A serious condition that nothing handles exits with status 99, which is what
