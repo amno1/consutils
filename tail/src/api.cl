@@ -179,3 +179,103 @@ the number of bytes that are wanted."
                 (%hold-last in out count nil)))))))
 
 
+;;; From line or byte N on
+
+(defun %input-left (in info out)
+  "Return how many bytes of IN may be copied to OUT.
+A file being copied to itself is only read up to the size it had."
+  (declare (type fixnum in out)
+           (type file-status info))
+  (let ((target (and (mode-type-p (file-status-mode info) +s-ifreg+)
+                     (fd-status out))))
+    (if (and target
+             (= (file-status-dev target) (file-status-dev info))
+             (= (file-status-ino target) (file-status-ino info)))
+        (let ((position (seek in 0 sb-posix:seek-cur)))
+          (if position
+              (max 0 (- (the index (file-status-size info)) position))
+              +largest-count+))
+        +largest-count+)))
+
+(defun %skip-loop (in out count delim sap)
+  "Do the work of %SKIP, reading into SAP."
+  (declare (type fixnum in out)
+           (type index count)
+           (type (or null (unsigned-byte 8)) delim)
+           (type sb-sys:system-area-pointer sap))
+  ;; The pointer given to FULL-WRITE is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with left of-type index = count
+        while (plusp left)
+        for n of-type fixnum = (%read in sap +buffer-size+)
+        do (cond ((> n 0)
+                  (multiple-value-bind (end missing)
+                      (if delim
+                          (simd-find-nth-u8-sap-forward sap 0 n delim left)
+                          (values (min n left) (max 0 (- left n))))
+                    (declare (type index end missing))
+                    (setf left missing)
+                    (when (and (zerop missing) (< end n))
+                      (let ((failed (full-write out (sb-sys:sap+ sap end)
+                                                (- n end))))
+                        (when failed
+                          (return (values :write failed)))))))
+                 ((= n 0) (return (values :end nil)))
+                 ((/= (errno) sb-posix:eintr)
+                  (return (values :read (errno)))))
+        finally (return (values nil nil))))
+
+(defun %skip (in out count delim)
+  "Read past the first COUNT lines or bytes of IN.
+What is read beyond them is written to OUT.  Returns NIL, or :END if IN ended
+first, or :READ or :WRITE and the errno."
+  (declare (type fixnum in out)
+           (type index count))
+  ;; The buffer address and the errno are raw words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((sap (alloc-pages +buffer-size+)))
+    (unwind-protect (%skip-loop in out count delim sap)
+      (%free sap))))
+
+(defun %skip-then-copy (in out info count delim)
+  "Skip the first COUNT lines or bytes of IN and copy the rest to OUT."
+  (declare (type fixnum in out)
+           (type file-status info)
+           (type index count))
+  (multiple-value-bind (kind errno) (%skip in out count delim)
+    (case kind
+      (:end (values nil nil))
+      ((nil) (%copy in out (%input-left in info out)))
+      (t (values kind errno)))))
+
+(defun %from-start (in out info count delim)
+  "Copy IN to OUT from after its first COUNT lines or bytes."
+  (declare (type fixnum in out)
+           (type file-status info)
+           (type index count))
+  (cond ((and delim (= count +largest-count+)
+              (seek in 0 sb-posix:seek-end))
+         (values nil nil))
+        ((and (not delim) (not *presume-input-pipe*)
+              (seek in count sb-posix:seek-cur))
+         (%copy in out (%input-left in info out)))
+        (t (%skip-then-copy in out info count delim))))
+
+(defun tail-fd (in out info count delim from-start)
+  "Write the last part of the descriptor IN to the descriptor OUT.
+
+INFO       is the status of IN.
+COUNT      is a number of lines or bytes.
+DELIM      is the byte that ends a line, or NIL to count bytes.
+FROM-START means to skip the first COUNT and write the rest.
+
+Returns NIL, or :READ or :WRITE and the errno of the call that failed."
+  (declare (type fixnum in out)
+           (type file-status info)
+           (type index count)
+           (type (or null (unsigned-byte 8)) delim))
+  (cond (from-start (%from-start in out info count delim))
+        (delim (%last-lines in out info count delim))
+        (t (%last-bytes in out info count))))
+
+;;; api.cl ends here
