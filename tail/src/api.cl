@@ -84,3 +84,98 @@ the errno."
       (%free sap))))
 
 
+;;; The last part of an input that cannot be read backwards
+
+(defun %hold-last (in out count delim)
+  "Copy the last COUNT lines or bytes of IN to OUT, holding them in memory."
+  (declare (type fixnum in out)
+           (type index count))
+  (multiple-value-bind (written kind errno)
+      (holdback-copy in out count delim t)
+    (declare (ignore written))
+    (values kind errno)))
+
+
+;;; The last lines or bytes
+
+(defun %last-lines-of-file (in out count delim start end)
+  "Copy the last COUNT lines between START and END of the file IN to OUT."
+  (declare (type fixnum in out)
+           (type index count start end)
+           (type (unsigned-byte 8) delim))
+  (multiple-value-bind (cut errno)
+      (last-lines-offset in start end count delim)
+    (if errno
+        (values :read errno)
+        (progn
+          (seek in (the index cut) sb-posix:seek-set)
+          (%copy in out (- end (the index cut)))))))
+
+(defun %last-lines (in out info count delim)
+  "Copy the last COUNT lines of IN to OUT.  INFO is the status of IN."
+  (declare (type fixnum in out)
+           (type file-status info)
+           (type index count)
+           (type (unsigned-byte 8) delim))
+  (let* ((start (and (not *presume-input-pipe*)
+                     (mode-type-p (file-status-mode info) +s-ifreg+)
+                     (seek in 0 sb-posix:seek-cur)))
+         (end (and start (seek in 0 sb-posix:seek-end))))
+    (cond ((null end) (%hold-last in out count delim))
+          ;; Some files, as in /sys, hold less than their size says.
+          ((and (< start end) (> end +page-size+))
+           (%last-lines-of-file in out count delim start end))
+          (t
+           (seek in start sb-posix:seek-set)
+           (if (< start end)
+               (%hold-last in out count delim)
+               (values nil nil))))))
+
+(defun %end-of-bytes (in info count position)
+  "Return the position of IN, now at POSITION, and where its bytes end.
+The end is NIL if it cannot be told.  INFO is the status of IN and COUNT is
+the number of bytes that are wanted."
+  (declare (type fixnum in)
+           (type file-status info)
+           (type index count position))
+  ;; The sum of an offset and a count may be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((mode (file-status-mode info)))
+    (cond ((mode-type-p mode +s-ifreg+)
+           ;; A file as in /proc does not tell its size.
+           (values position
+                   (and (> (file-status-size info) (file-status-blksize info))
+                        (file-status-size info))))
+          ((or (mode-type-p mode +s-ifchr+) (mode-type-p mode +s-ifblk+))
+           (let ((there (seek in (- count) sb-posix:seek-end)))
+             (if there
+                 (values there (+ there count))
+                 (let ((end (seek in 0 sb-posix:seek-end)))
+                   (values (or end position) end)))))
+          (t (values position nil)))))
+
+(defun %last-bytes (in out info count)
+  "Copy the last COUNT bytes of IN to OUT.  INFO is the status of IN."
+  (declare (type fixnum in out)
+           (type file-status info)
+           (type index count))
+  ;; The sum of an offset and a count may be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((initial (and (not *presume-input-pipe*)
+                      (seek in 0 sb-posix:seek-cur))))
+    (if (null initial)
+        (%hold-last in out count nil)
+        (multiple-value-bind (position end)
+            (%end-of-bytes in info count initial)
+          (let ((wanted (if (and end
+                                 (< initial end)
+                                 (< count (- end initial)))
+                            (- end count)
+                            initial)))
+            (unless (eql wanted position)
+              (seek in wanted sb-posix:seek-set))
+            (if end
+                (%copy in out count)
+                (%hold-last in out count nil)))))))
+
+
