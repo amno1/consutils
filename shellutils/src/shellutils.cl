@@ -844,30 +844,6 @@ specified USERS (string or list of strings)."
       (format *error-output* "head: ~a: ~a~%" name (strerror errno)))
     (not kind)))
 
-(defun %head-file (item out header count delim elide)
-  "Open ITEM and copy its part to OUT, after HEADER if there is one.  Returns
-true unless it failed."
-  ;; ITEM is whatever the caller passed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((name (if (pathnamep item) (namestring item) (string item)))
-         (fd (if (string= name "-")
-                 0
-                 (handler-case (sb-posix:open name sb-posix:o-rdonly)
-                   (sb-posix:syscall-error (e)
-                     (format *error-output* "head: ~a: ~a~%" name
-                             (strerror (sb-posix:syscall-errno e)))
-                     (return-from %head-file nil))))))
-    (unwind-protect
-         (progn
-           (when header
-             (conslib.common:write-string-fd
-              out (format nil "~a==> ~a <==~%" header
-                          (conslib.common:quote-name
-                           (if (eql fd 0) "standard input" name)))))
-           (%head-one name fd out count delim elide))
-      (unless (eql fd 0)
-        (sb-posix:close fd)))))
-
 (defun head (files &key lines bytes quiet verbose zero-terminated
                         (stream *standard-output*))
   "Write the first part of FILES to STREAM and return the exit status, 0 or 1.
@@ -890,10 +866,13 @@ A negative LINES or BYTES writes all but the last that many."
      stream
      (lambda (out)
        (loop for item in items
-             for header = (and headers "") then (and headers (string #\Newline))
-             unless (%head-file item out header
-                                (min (abs number) most-positive-fixnum)
-                                delim (minusp number))
+             for header = (and headers :first) then (and headers :next)
+             unless (conslib.util:call-with-input-item
+                     "head" item out header
+                     (lambda (name fd)
+                       (%head-one name fd out
+                                  (min (abs number) most-positive-fixnum)
+                                  delim (minusp number))))
                do (setf status 1))
        status))))
 
