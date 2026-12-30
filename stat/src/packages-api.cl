@@ -22,6 +22,8 @@
    #:decimal-digit-char-p
    #:hex-digit-char-p
    #:octal-digit-char-p)
+  (:import-from #:conslib.filesystems
+   #:filesystem-name)
   (:import-from #:conslib.common
    #:+at-fdcwd+
    #:+at-symlink-nofollow+

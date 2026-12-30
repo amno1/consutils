@@ -32,7 +32,7 @@
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on ("sb-posix" "character-classes" "conslib/common"
-               "conslib/selinux" "conslib/util")
+               "conslib/selinux" "conslib/util" "conslib/filesystems")
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
