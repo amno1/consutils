@@ -46,10 +46,7 @@ name that is printed."
   (ino 0 :type (unsigned-byte 64))
   (mode 0 :type (unsigned-byte 32))
   (read-pos 0 :type fixnum)
-  (unchanged 0 :type fixnum)
-  (watch -1 :type fixnum)         ; the inotify watch of the file
-  (parent-watch -1 :type fixnum)  ; and of its directory
-  (base 0 :type fixnum))          ; where the last part of NAME starts
+  (unchanged 0 :type fixnum))
 (declaim (sb-ext:unmuffle-conditions sb-ext:compiler-note))
 
 (declaim (inline %same-file-p %advance))
@@ -67,14 +64,6 @@ name that is printed."
            (type index count))
   (setf (spec-read-pos spec)
         (min +largest-count+ (+ (spec-read-pos spec) count))))
-
-(defun %restart-truncated (spec fd)
-  "Say that the file of SPEC, open on FD, shrank, and go back to its start."
-  (declare (type spec spec)
-           (type fixnum fd))
-  (diag "~a: file truncated" (quote-name (spec-pretty spec)))
-  (setf (spec-read-pos spec)
-        (or (seek fd 0 sb-posix:seek-set) 0)))
 
 (defvar *config* nil "The options of the current run.")
 (defvar *headers* nil "True to print a header before each file.")

@@ -16,10 +16,10 @@
 
 ;;; Commentary:
 
-;;; This follows tail_forever_inotify in GNU tail.  Each file is watched, and
-;;; by name its directory too, so that a file which reappears is picked up.
-;;; %TAIL-FOREVER-INOTIFY returns when inotify cannot do the job, and then the
-;;; files are polled.
+;;; This follows tail_forever_inotify in GNU tail.  The watches and the event
+;;; loop are those of sb-notify; here is what tail does about each change.
+;;; %WATCH-CHANGES returns when inotify cannot do the job, and then the files
+;;; are polled.
 
 ;;; Code:
 
@@ -27,115 +27,65 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defstruct (watcher (:copier nil)
-                    (:predicate nil)
-                    (:constructor make-watcher (fd specs)))
-  "The inotify descriptor and what its watches stand for."
-  (fd -1 :type fixnum)
-  (specs nil :type list)
-  (files (make-hash-table) :type hash-table)            ; watch to spec
-  (names (make-hash-table :test #'equal) :type hash-table) ; see %NAME-KEY
-  (mask sb-notify:+in-modify+ :type (unsigned-byte 32)))
-
 
 ;;; Reporting
-
-(declaim (inline %no-room-p))
-
-(defun %no-room-p (errno)
-  "True if ERRNO says that the kernel has no room for another watch."
-  (member errno (list sb-posix:enospc sb-posix:enomem)))
 
 (defun %diag-no-room ()
   "Report that there is no room for another watch."
   (diag "inotify resources exhausted"))
 
-(defun %diag-unwatched (spec)
-  "Report that the file of SPEC cannot be watched, and why."
-  (declare (type spec spec))
+(defun %diag-unwatched (spec errno)
+  "Report that the file of SPEC cannot be watched because of ERRNO."
+  (declare (type spec spec)
+           (type fixnum errno))
   (diag "cannot watch ~a: ~a" (quoteaf-arg (spec-name spec))
-        (strerror (errno))))
+        (strerror errno)))
+
+(defun %report-stop (why &optional errno)
+  "Report WHY watching the files cannot go on, with ERRNO for an error."
+  (case why
+    (:overflow (diag "inotify event queue overflowed"))
+    (:directory-removed
+     (diag "directory containing watched file was removed"))
+    (:no-room (%diag-no-room))
+    (:error (%die "error reading inotify event: ~a" (strerror errno)))))
 
 
 ;;; Setting up
 
-(defun %base-name (spec)
-  "Return the last part of the name of SPEC."
+(defun %watch (watcher spec)
+  "Watch the file of SPEC.  Returns :WATCHED, :UNWATCHED, or NIL if the files
+have to be polled."
   (declare (type spec spec))
-  (subseq (spec-name spec) (spec-base spec)))
+  (multiple-value-bind (state errno)
+      (sb-notify:watch-item watcher spec (spec-name spec))
+    (case state
+      (:no-directory
+       (if (eql errno sb-posix:enospc)
+           (%diag-no-room)
+           (diag "cannot watch parent directory of ~a: ~a"
+                 (quoteaf-arg (spec-name spec)) (strerror errno)))
+       nil)
+      (:no-room
+       (%diag-no-room)
+       nil)
+      (:unwatched
+       (unless (eql errno (spec-errnum spec))
+         (%diag-unwatched spec errno))
+       :unwatched)
+      (t :watched))))
 
-(defun %name-key (watch name)
-  "Return the key of the file NAME in the directory watched by WATCH."
-  (declare (type fixnum watch)
-           (type string name))
-  (cons watch name))
-
-(defun %add-watch (watcher name mask)
-  "Watch NAME for the events in MASK and return the watch, or -1."
-  (declare (type watcher watcher)
-           (type string name)
-           (type (unsigned-byte 32) mask))
-  (values (or (sb-notify:add-watch (watcher-fd watcher) name mask) -1)))
-
-(defun %watch-parent (watcher spec)
-  "Watch the directory of SPEC.  Returns false if that cannot be done."
-  (declare (type watcher watcher)
-           (type spec spec))
-  ;; The lengths of the parts of a name are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((name (spec-name spec))
-         (length (dir-len (cstr name))))
-    (setf (spec-base spec) (last-component-start (cstr name))
-          (spec-parent-watch spec)
-          (%add-watch watcher
-                      (if (zerop length) "." (subseq name 0 length))
-                      (logior sb-notify:+in-create+ sb-notify:+in-delete+
-                              sb-notify:+in-moved-to+ sb-notify:+in-attrib+
-                              sb-notify:+in-delete-self+)))
-    (cond ((minusp (spec-parent-watch spec))
-           (if (= (errno) sb-posix:enospc)
-               (%diag-no-room)
-               (diag "cannot watch parent directory of ~a: ~a"
-                     (quoteaf-arg name) (strerror (errno))))
-           nil)
-          (t
-           (let ((key (%name-key (spec-parent-watch spec) (%base-name spec))))
-             (unless (gethash key (watcher-names watcher))
-               (setf (gethash key (watcher-names watcher)) spec)))
-           t))))
-
-(defun %watch-file (watcher spec)
-  "Watch the file of SPEC.  Returns :WATCHED, :UNWATCHED or :NO-RESOURCES."
-  (declare (type watcher watcher)
-           (type spec spec))
-  (setf (spec-watch spec)
-        (%add-watch watcher (spec-name spec) (watcher-mask watcher)))
-  (cond ((>= (spec-watch spec) 0)
-         (unless (gethash (spec-watch spec) (watcher-files watcher))
-           (setf (gethash (spec-watch spec) (watcher-files watcher)) spec))
-         :watched)
-        ((%no-room-p (errno))
-         (%diag-no-room)
-         :no-resources)
-        (t
-         (unless (= (errno) (spec-errnum spec))
-           (%diag-unwatched spec))
-         :unwatched)))
-
-(defun %watch-all (watcher)
-  "Watch all files of WATCHER.  Returns false if they must be polled instead."
-  (declare (type watcher watcher))
+(defun %watch-all (watcher specs)
+  "Watch the files of SPECS.  Returns false if they must be polled instead."
+  (declare (type list specs))
   (let ((by-name (eq (tail-config-follow *config*) :name))
         (watched nil)
         (unwatched nil))
-    (loop for spec in (watcher-specs watcher)
+    (loop for spec in specs
           unless (spec-ignore spec)
-            do (setf (spec-watch spec) -1)
-               (when (and by-name (not (%watch-parent watcher spec)))
-                 (return-from %watch-all nil))
-               (case (%watch-file watcher spec)
+            do (case (%watch watcher spec)
+                 ((nil) (return-from %watch-all nil))
                  (:watched (setf watched t))
-                 (:no-resources (return-from %watch-all nil))
                  (t (when (>= (spec-fd spec) 0)
                       (setf unwatched t)))))
     (cond ((and (not by-name) unwatched) nil)
@@ -143,150 +93,21 @@
           (t t))))
 
 
-;;; Printing
+;;; Changes
 
-(defun %check-spec (spec previous)
-  "Print what was added to the file of SPEC, with a header if PREVIOUS was
-another file.  Returns the file printed last."
-  (declare (type spec spec))
-  (let ((fd (spec-fd spec)))
-    (when (minusp fd)
-      (return-from %check-spec previous))
-    (let ((info (fd-status fd))
-          (regular (mode-type-p (spec-mode spec) +s-ifreg+)))
-      (when (null info)
-        (setf (spec-errnum spec) (errno))
-        (%close-spec-fd fd spec)
-        (setf (spec-fd spec) -1)
-        (return-from %check-spec previous))
-      (cond ((and regular (< (file-status-size info) (spec-read-pos spec)))
-             (%restart-truncated spec fd))
-            ((and regular
-                  (= (file-status-size info) (spec-read-pos spec))
-                  (= (spec-mtime-sec spec) (file-status-mtime-sec info))
-                  (= (spec-mtime-nsec spec) (file-status-mtime-nsec info)))
-             (return-from %check-spec previous)))
-      (%print-added spec fd previous regular))))
-
-(defun %print-added (spec fd previous regular)
-  "Do the printing of %CHECK-SPEC, for the file of SPEC open on FD."
+(defun %changed (spec change errno)
+  "Do what CHANGE, with ERRNO if it failed, means for the file of SPEC."
   (declare (type spec spec)
-           (type fixnum fd))
-  (flet ((header ()
-           (%write-header (spec-pretty spec))))
-    (declare (dynamic-extent #'header))
-    (let ((total (%copy-added spec fd +largest-count+
-                              (and *headers* (not (eq spec previous))
-                                   #'header))))
-      (declare (type index total))
-      (if (zerop total)
-          previous
-          (progn
-            (when regular
-              (%advance spec total))
-            spec)))))
-
-
-;;; Events
-
-(defun %forget-watch (watcher spec)
-  "Drop the watch on the file of SPEC."
-  (declare (type watcher watcher)
-           (type spec spec))
-  (sb-notify:remove-watch (watcher-fd watcher) (spec-watch spec))
-  (remhash (spec-watch spec) (watcher-files watcher)))
-
-(defun %rewatch (watcher spec new)
-  "Make NEW the watch of the file of SPEC, which may have been another one."
-  (declare (type watcher watcher)
-           (type spec spec)
-           (type fixnum new))
-  (when (>= (spec-watch spec) 0)
-    (%forget-watch watcher spec))
-  (setf (spec-watch spec) new)
-  (unless (minusp new)
-    ;; A file that was moved onto the name brings its watch along, and the
-    ;; file that had it is then looked at once more and let go.
-    (let ((other (gethash new (watcher-files watcher))))
-      (remhash new (watcher-files watcher))
-      (when (and other (not (eq other spec)))
-        (when (eq (tail-config-follow *config*) :name)
-          (%recheck other 0))
-        (setf (spec-watch other) -1)
-        (%close-spec-fd (spec-fd other) other)))
-    (setf (gethash new (watcher-files watcher)) spec)))
-
-(defun %name-event (watcher watch mask name)
-  "Handle the events MASK on NAME in the directory watched by WATCH.  Returns
-the file concerned, NIL if none is, or :POLL."
-  (declare (type watcher watcher)
-           (type fixnum watch mask)
-           (type string name))
-  (let ((spec (gethash (%name-key watch name) (watcher-names watcher)))
-        (new -1))
-    (declare (type fixnum new))
-    (unless spec
-      (return-from %name-event nil))
-    (unless (logtest mask sb-notify:+in-delete+)
-      (setf new (%add-watch watcher (spec-name spec) (watcher-mask watcher)))
-      (when (minusp new)
-        (cond ((%no-room-p (errno))
-               (%diag-no-room)
-               (return-from %name-event :poll))
-              (t (%diag-unwatched spec))))
-      ;; Only the attributes changed if the watch is the same.
-      (when (or (minusp (spec-watch spec)) (/= new (spec-watch spec)))
-        (%rewatch watcher spec new)
-        (when (minusp new)
-          (return-from %name-event nil))))
-    (when (eq (tail-config-follow *config*) :name)
-      (%recheck spec 0))
-    spec))
-
-(defun %parent-removed-p (watcher watch)
-  "True if WATCH is on the directory of one of the files of WATCHER."
-  (declare (type watcher watcher)
-           (type fixnum watch))
-  (some (lambda (spec) (= watch (spec-parent-watch spec)))
-        (watcher-specs watcher)))
-
-(defun %file-event (watcher spec mask previous)
-  "Handle the events MASK on the file of SPEC.  Returns the file printed last."
-  (declare (type watcher watcher)
-           (type spec spec)
-           (type fixnum mask))
-  (cond ((logtest mask (logior sb-notify:+in-attrib+ sb-notify:+in-delete+
-                               sb-notify:+in-delete-self+
-                               sb-notify:+in-move-self+))
-         (when (or (logtest mask sb-notify:+in-delete-self+)
-                   (and (not (tail-config-retry *config*))
-                        (logtest mask sb-notify:+in-move-self+)))
-           (%forget-watch watcher spec))
-         (%recheck spec 0)
-         previous)
-        (t (%check-spec spec previous))))
-
-(defun %event (watcher watch mask name previous)
-  "Handle one event.  Returns the file printed last, or :POLL."
-  (declare (type watcher watcher)
-           (type fixnum watch mask)
-           (type (or null string) name))
-  (cond ((logtest mask sb-notify:+in-q-overflow+)
-         (diag "inotify event queue overflowed")
-         :poll)
-        ((and (logtest mask sb-notify:+in-delete-self+) (null name)
-              (%parent-removed-p watcher watch))
-         (diag "directory containing watched file was removed")
-         :poll)
-        (t
-         (let ((spec (cond ((null name)
-                            (gethash watch (watcher-files watcher)))
-                           ((eq (tail-config-follow *config*) :name)
-                            (%name-event watcher watch mask name)))))
-           (case spec
-             ((nil) previous)
-             (:poll :poll)
-             (t (%file-event watcher spec mask previous)))))))
+           (type symbol change))
+  (case change
+    (:modified (%check-spec spec))
+    ((:attributes :renamed) (%recheck spec 0))
+    (:taken
+     ;; Another name has the file now.  Look once more and let it go.
+     (when (eq (tail-config-follow *config*) :name)
+       (%recheck spec 0))
+     (%close-spec-fd (spec-fd spec) spec))
+    (:unwatchable (%diag-unwatched spec errno))))
 
 
 ;;; Waiting
@@ -304,11 +125,10 @@ the file concerned, NIL if none is, or :POLL."
 
 (defun %wait-for-events (watcher)
   "Wait until WATCHER has events to read."
-  (declare (type watcher watcher))
   ;; The output is watched too, to see its reader leave.
   (loop (multiple-value-bind (events output)
-            (poll-two (watcher-fd watcher) (if *monitor-output* 1 -1)
-                      +pollin+ 0 (%delay))
+            (poll-two (sb-notify:watcher-fd watcher)
+                      (if *monitor-output* 1 -1) +pollin+ 0 (%delay))
           (cond ((eq events :error)
                  (%die "error waiting for inotify and output events: ~a"
                        (strerror (errno))))
@@ -319,36 +139,10 @@ the file concerned, NIL if none is, or :POLL."
 
 (defun %check-files-remain (watcher)
   "Stop if WATCHER has no file left that could give an event."
-  (declare (type watcher watcher))
   (when (and (eq (tail-config-follow *config*) :name)
              (not (tail-config-retry *config*))
-             (zerop (hash-table-count (watcher-files watcher))))
+             (zerop (sb-notify:watched-count watcher)))
     (%die "no files remaining")))
-
-(defun %read-events (watcher previous)
-  "Handle the events that have arrived, after waiting for one.  Returns the
-file printed last, or :POLL."
-  (declare (type watcher watcher))
-  (%check-files-remain watcher)
-  (%wait-for-events watcher)
-  (flet ((handle (watch mask cookie name)
-           (declare (type fixnum watch)
-                    (type (unsigned-byte 32) mask)
-                    (type (or null (simple-array (unsigned-byte 8) (*))) name)
-                    (ignore cookie))
-           (%check-files-remain watcher)
-           (setf previous
-                 (%event watcher watch mask
-                         (and name (system-string name (length name)))
-                         previous))
-           (when (eq previous :poll)
-             (return-from %read-events :poll))))
-    (declare (dynamic-extent #'handle))
-    (multiple-value-bind (done errno)
-        (sb-notify:read-events (watcher-fd watcher) #'handle)
-      (unless done
-        (%die "error reading inotify event: ~a" (strerror errno)))))
-  previous)
 
 (defun %replacedp (spec)
   "True if the name of SPEC now means another file than the one that is open."
@@ -359,40 +153,33 @@ file printed last, or :POLL."
     (and now
          (not (%same-file-p spec now)))))
 
-(defun %first-look (watcher)
-  "Catch up with what happened before the watches were there.  Returns the file
-printed last, or :POLL."
-  (declare (type watcher watcher))
-  (loop with previous = (car (last (watcher-specs watcher)))
-        for spec in (watcher-specs watcher)
+(defun %first-look (specs)
+  "Catch up with what happened to the files of SPECS before they were watched.
+Returns false if they have to be polled instead."
+  (declare (type list specs))
+  (loop for spec in specs
         unless (spec-ignore spec)
           do (if (eq (tail-config-follow *config*) :name)
                  (%recheck spec 0)
-                 (when (>= (spec-fd spec) 0)
-                   (when (%replacedp spec)
-                     (diag "~a was replaced" (quoteaf-arg (spec-pretty spec)))
-                     (return :poll))))
-             (setf previous (%check-spec spec previous))
-        finally (return previous)))
+                 (when (and (>= (spec-fd spec) 0) (%replacedp spec))
+                   (diag "~a was replaced" (quoteaf-arg (spec-pretty spec)))
+                   (return nil)))
+             (%check-spec spec)
+        finally (return t)))
 
-(defun %tail-forever-inotify (fd specs)
-  "Print what is added to the files of SPECS, watched with the inotify
-descriptor FD.  Returns when they have to be polled instead."
-  (declare (type fixnum fd)
-           (type list specs))
-  (let ((watcher (make-watcher fd specs)))
-    (when (eq (tail-config-follow *config*) :name)
-      (setf (watcher-mask watcher)
-            (logior sb-notify:+in-modify+ sb-notify:+in-attrib+
-                    sb-notify:+in-delete-self+
-                    sb-notify:+in-move-self+)))
-    (unless (%watch-all watcher)
-      (return-from %tail-forever-inotify nil))
-    (let ((previous (%first-look watcher)))
-      (when (and (not (eq previous :poll))
-                 (tail-config-debug *config*))
-        (diag "using notification mode"))
-      (loop until (eq previous :poll)
-            do (setf previous (%read-events watcher previous))))))
+(defun %watch-changes (watcher specs)
+  "Print what is added to the files of SPECS as WATCHER tells of changes.
+Returns when they have to be polled instead."
+  (declare (type list specs))
+  (when (and (%watch-all watcher specs) (%first-look specs))
+    (when (tail-config-debug *config*)
+      (diag "using notification mode"))
+    (flet ((still-some () (%check-files-remain watcher)))
+      (flet ((wait ()
+               (still-some)
+               (%wait-for-events watcher)))
+        (multiple-value-call #'%report-stop
+          (sb-notify:follow-changes watcher #'%changed
+                                    :wait #'wait :before #'still-some))))))
 
 ;;; inotify.cl ends here

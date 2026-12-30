@@ -99,9 +99,6 @@
    #:%raise
    #:%open
    #:%close
-   #:dir-len
-   #:last-component-start
-   #:system-string
    #:cstr
    #:with-cstrings)
   (:import-from #:conslib.io

@@ -87,10 +87,14 @@ could be read."
 (defun %try-inotify (specs)
   "Watch the files of SPECS with inotify for as long as that works."
   (declare (type list specs))
-  (multiple-value-bind (fd errno) (sb-notify:open-notify)
-    (when fd
-      (unwind-protect (%tail-forever-inotify fd specs)
-        (sb-notify:close-notify fd)))
+  (multiple-value-bind (watcher errno)
+      (sb-notify:open-watcher
+       :names (eq (tail-config-follow *config*) :name)
+       :keep-moved (tail-config-retry *config*)
+       :external-format (conslib.common:name-external-format))
+    (when watcher
+      (unwind-protect (%watch-changes watcher specs)
+        (sb-notify:close-watcher watcher)))
     (diag "inotify cannot be used, reverting to polling~@[: ~a~]"
           (and errno (strerror errno)))))
 
@@ -103,7 +107,7 @@ them could be read."
       (%die "standard output: ~a" (strerror (errno))))
     (let ((*monitor-output* (mode-type-p (file-status-mode output) +s-ififo+))
           (*pids* (tail-config-pids *config*))
-          (*last* nil)
+          (*last* (car (last specs)))
           (*disable-inotify* (not (%inotify-usable-p specs ok))))
       (unless *disable-inotify*
         (%try-inotify specs))

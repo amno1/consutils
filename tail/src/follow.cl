@@ -332,6 +332,38 @@ BLOCKING is 0 or 1 as reads may block or not.  Returns true if it printed."
       t)))
 
 
+;;; One file which is said to have changed
+
+(defun %check-spec (spec)
+  "Print what was added to the file of SPEC, after its header if any."
+  (declare (type spec spec))
+  (let* ((fd (spec-fd spec))
+         (info (and (>= fd 0) (fd-status fd)))
+         (regular (mode-type-p (spec-mode spec) +s-ifreg+)))
+    (cond ((minusp fd))
+          ((null info)
+           (setf (spec-errnum spec) (errno))
+           (%close-spec-fd fd spec)
+           (setf (spec-fd spec) -1))
+          ((not (and regular
+                     (= (spec-read-pos spec) (file-status-size info))
+                     (%same-mtime-p spec info)))
+           (%note-change spec info)
+           (%print-under-header spec fd regular)))))
+
+(defun %print-under-header (spec fd regular)
+  "Print what FD, the file of SPEC, has to give.  REGULAR says what it is."
+  (declare (type spec spec)
+           (type fixnum fd))
+  ;; The header comes only if there is something to print.
+  (flet ((header () (%switch-to spec)))
+    (declare (dynamic-extent #'header))
+    (let ((count (%copy-added spec fd +largest-count+ #'header)))
+      (declare (type index count))
+      (when (and regular (plusp count))
+        (%advance spec count)))))
+
+
 ;;; The loop
 
 (defun %any-live-files (specs)
