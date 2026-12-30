@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -99,6 +99,30 @@
 
    ;; High-level API & driver
    #:cat
-   #:run))
+   #:run
 
-;;; packages-api.cl ends here
+   ;; For cat.driver.
+   #:+min-chunk-size+
+   #:+max-chunk-size+
+   #:+max-threads+
+   #:*invocation-name*))
+
+;;; The package CAT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:cat.driver
+  (:use #:cl #:cat.api)
+  (:import-from #:conslib.common
+   #:quote-arg
+   #:*help-header*
+   #:define-main
+   #:with-cstrings
+   #:usage-failure
+   #:with-cli-args
+   #:print-version-info)
+  (:import-from #:cat.api
+   #:+min-chunk-size+
+   #:+max-chunk-size+
+   #:+max-threads+
+   #:*invocation-name*))
+
+;;; packages-private.cl ends here

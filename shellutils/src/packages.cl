@@ -31,6 +31,9 @@
   (:import-from #:basename
    #:basename
    #:basename-string)
+  (:import-from #:cat
+   #:cat
+   #:cat-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -45,6 +48,7 @@
    #:basename-string
    #:basenc
    #:cat
+   #:cat-string
    #:chroot
    #:cut
    #:cut-string

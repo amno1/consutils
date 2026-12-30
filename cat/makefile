@@ -14,7 +14,7 @@ $(PROGRAM): cat.asd $(wildcard src/*.cl src/kernels/*.cl ../../conslib/*.asd ../
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "cat")'
+		--eval '(build-program "cat/cli")'
 
 test: test-kernels test-gnu
 
@@ -23,7 +23,7 @@ test-kernels:
 	$(LISP) $(LISPFLAGS) \
 		--eval '(require :asdf)' \
 		--eval '(push (uiop:getcwd) asdf:*central-registry*)' \
-		--eval '(asdf:load-system "cat")' \
+		--eval '(asdf:load-system "cat/api")' \
 		--load tests/test-kernels.lisp \
 		--eval '(unless (cat-test:run-tests) (sb-ext:exit :code 1))'
 

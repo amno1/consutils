@@ -116,30 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun cat (files &key number number-nonblank nonblank squeeze squeeze-blank
-                       show-ends ends show-nonprinting vmode show-tabs tabs
-                       show-all all implementation threads
-                       (chunk-size cat.api:+default-chunk-size+)
-                       (stream *standard-output*))
-  "Concatenate FILES to STREAM according to GNU cat options, using cat's
-zero-copy/streaming/parallel SIMD path. Returns exit status (0 or 1)."
-  (call-with-output-fd
-   stream
-   (lambda (fd)
-     (cat.api:cat (%ensure-list files)
-                  :number number
-                  :number-nonblank number-nonblank :nonblank nonblank
-                  :squeeze squeeze :squeeze-blank squeeze-blank
-                  :show-ends show-ends :ends ends
-                  :show-nonprinting show-nonprinting :vmode vmode
-                  :show-tabs show-tabs :tabs tabs
-                  :show-all show-all :all all
-                  :implementation implementation
-                  :threads threads
-                  :chunk-size chunk-size
-                  :out-fd fd))
-   (%ensure-list files)))
-
 (defun chroot (newroot &key command userspec groups skip-chdir program-path)
   "Run COMMAND (default \"$SHELL -i\") with root directory set to NEWROOT
 in a child process. USERSPEC specifies USER[:GROUP], GROUPS specifies

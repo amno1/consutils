@@ -59,7 +59,7 @@
                "arch"
                "basename"
                "basenc/api"
-               "cat/api"
+               "cat"
                "chroot/api"
                "cut/api"
                "date/api"

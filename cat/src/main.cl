@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :cat)
+(in-package #:cat.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

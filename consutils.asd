@@ -61,7 +61,7 @@
                "base32"
                "base64"
                "basenc"
-               "cat"
+               "cat/cli"
                "chroot"
                "cut"
                "date"

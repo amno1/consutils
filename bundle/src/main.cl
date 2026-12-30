@@ -34,7 +34,7 @@
    (cons "base64"   #'base64::main)
    (cons "basename" #'basename.cli::main)
    (cons "basenc"   #'basenc::main)
-   (cons "cat"      #'cat::main)
+   (cons "cat"      #'cat.cli::main)
    (cons "chroot"   #'chroot::main)
    (cons "cut"      #'cut::main)
    (cons "date"     #'date::main)

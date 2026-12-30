@@ -56,7 +56,7 @@
                           "conslib/io")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (:module "kernels"
                               :serial t
@@ -66,17 +66,35 @@
                              (src "scheduler")
                              (src "driver")))))
 
+(defsystem :cat/repl
+  :description "cat program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :cat/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :cat
+  :description "cat program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:cat/repl))
+
+(defsystem :cat/cli
   :description "cat program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:cat/api "conslib/common" "conslib/cli")
+  :depends-on (:cat "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/cat"
-  :entry-point "cat::main"
+  :entry-point "cat.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
-                             (src "main")))))
+                :components ((src "cli-options")
+                             (src "main")
+                             (src "packages-cli")))))
