@@ -85,7 +85,7 @@
                "pathchk/cli"
                "pinky/cli"
                "printenv/cli"
-               "printf"
+               "printf/cli"
                "pwd"
                "readlink"
                "runcon"

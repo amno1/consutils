@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of printf for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,35 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:printf.cli
-  (:nicknames #:printf)
-  (:use #:cl #:printf.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:cstr
-   #:define-main
-   #:%setlocale
-   #:print-version-info
-   #:*invocation-name*
-   #:program-usage-failure
-   #:with-help-and-version
-   #:+lc-all+)
+;;; The package PRINTF holds what a Lisp program needs, nothing else.
+(defpackage #:printf
+  (:use)
   (:export
-   #:parse-integer-argument
-   #:parse-long-double
-   #:long-double
-   #:make-long-double
-   #:long-double-kind
-   #:long-double-sign
-   #:long-double-mantissa
-   #:long-double-exponent
-   #:format-float
-   #:format-integer
-   #:print-formatted
-   #:print-help
-   #:print-version
-   #:parse-cli-args
-   #:run
-   #:main))
+   #:printf
+   #:printf-string))
 
 ;;; packages.cl ends here

@@ -83,7 +83,7 @@
                "pathchk"
                "pinky"
                "printenv"
-               "printf/api"
+               "printf"
                "pwd/api"
                "readlink/api"
                "runcon/api"

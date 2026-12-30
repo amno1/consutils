@@ -57,7 +57,7 @@
    (cons "pathchk"  #'pathchk.cli::main)
    (cons "pinky"    #'pinky.cli::main)
    (cons "printenv" #'printenv.cli::main)
-   (cons "printf"   #'printf::main)
+   (cons "printf"   #'printf.cli::main)
    (cons "pwd"      #'pwd::main)
    (cons "readlink" #'readlink::main)
    (cons "runcon"   #'runcon::main)

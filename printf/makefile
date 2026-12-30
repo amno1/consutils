@@ -10,7 +10,7 @@ all: ../bin/printf
 	@mkdir -p ../bin
 	rm -f ../bin/printf
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "printf")'
+		--eval '(build-program "printf/cli")'
 
 clean:
 	rm -f ../bin/printf src/*.fasl

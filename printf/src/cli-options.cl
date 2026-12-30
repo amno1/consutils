@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :printf)
+(in-package #:printf.driver)
 
 (defun %print-help-usage (stream)
   "Write the usage lines and the escapes to STREAM."

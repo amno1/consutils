@@ -95,6 +95,9 @@
   (:import-from #:printenv
    #:printenv
    #:printenv-string)
+  (:import-from #:printf
+   #:printf
+   #:printf-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -150,6 +153,7 @@
    #:printenv
    #:printenv-string
    #:printf
+   #:printf-string
    #:pwd
    #:readlink
    #:runcon

@@ -34,24 +34,42 @@
   :depends-on ("sb-posix" "character-classes" "conslib/common")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "numbers")
                              (src "float")
                              (src "api")
                              (src "driver")))))
 
+(defsystem :printf/repl
+  :description "printf program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :printf/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :printf
+  :description "printf program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:printf/repl))
+
+(defsystem :printf/cli
   :description "printf program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:printf/api "conslib/common" "conslib/cli")
+  :depends-on (:printf "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/printf"
-  :entry-point "printf::main"
+  :entry-point "printf.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
-                             (src "main")))))
+                :components ((src "cli-options")
+                             (src "main")
+                             (src "packages-cli")))))

@@ -116,46 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun %printf-stream (arguments)
-  "ARGUMENTS may end with :STREAM and a stream.  Return that stream and the
-arguments before it."
-  (declare (type list arguments))
-  ;; The arguments are of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((n (length arguments)))
-    (if (and (>= n 2)
-             (eq (nth (- n 2) arguments) :stream)
-             (typep (car (last arguments)) '(or null stream)))
-        (values (car (last arguments)) (butlast arguments 2))
-        (values *standard-output* arguments))))
-
-(defun printf (format-string &rest arguments)
-  "Format and print ARGUMENTS according to C/POSIX printf FORMAT-STRING.
-ARGUMENTS may end in :STREAM and a stream to write to in place of
-*STANDARD-OUTPUT*, or NIL to write nowhere. Returns the formatted string."
-  ;; Public Lisp API: arguments are of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (stream arguments) (%printf-stream arguments)
-    (let* ((strings (mapcar #'princ-to-string arguments))
-           (format (apply #'%text-format format-string strings)))
-      (flet ((as-name (string)
-               ;; Where names are bytes, give wider text to printf as UTF-8.
-               (if (eq format (conslib.common:name-external-format))
-                   string
-                   (%decode (%encode string format) :latin-1))))
-        (let* ((bytes (with-output-to-string (out)
-                        (let ((printf.api:*out-stream* out))
-                          (printf.api:run (as-name format-string)
-                                          (mapcar #'as-name strings)))))
-               ;; a stream of characters has taken wide text already decoded
-               (text (if (some (lambda (char) (> (char-code char) 255)) bytes)
-                         bytes
-                         (%decode (conslib.common:string-bytes bytes)
-                                  format))))
-          (when stream
-            (write-string text stream))
-          text)))))
-
 (defun pwd (&key logical physical stream)
   "Return the current working directory string. If LOGICAL is true (and
 PHYSICAL is false), respects a valid $PWD."

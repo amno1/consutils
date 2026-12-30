@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -70,4 +70,19 @@
    #:flush-output-buffer
    #:*out-stream*))
 
-;;; packages-api.cl ends here
+;;; The package PRINTF.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:printf.driver
+  (:use #:cl #:printf.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:cstr
+   #:define-main
+   #:%setlocale
+   #:print-version-info
+   #:*invocation-name*
+   #:program-usage-failure
+   #:with-help-and-version
+   #:+lc-all+))
+
+;;; packages-private.cl ends here

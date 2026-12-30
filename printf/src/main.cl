@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :printf)
+(in-package #:printf.driver)
 
 (define-main ("printf")
   (%setlocale +lc-all+ "")
