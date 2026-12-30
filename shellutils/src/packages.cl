@@ -114,6 +114,8 @@
   (:import-from #:stat
    #:stat
    #:stat-string)
+  (:import-from #:stdbuf
+   #:stdbuf)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

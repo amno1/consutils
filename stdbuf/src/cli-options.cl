@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :stdbuf)
+(in-package #:stdbuf.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

@@ -90,7 +90,7 @@
                "seq"
                "sleep"
                "stat"
-               "stdbuf/api"
+               "stdbuf"
                "stty/api"
                "tail/api"
                "tee/api"

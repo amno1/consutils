@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of stdbuf for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,55 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:stdbuf.cli
-  (:nicknames #:stdbuf)
-  (:use #:cl #:stdbuf.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:*usage-exit-code*
-   #:usage-failure
-   #:system-octets
-   #:write-all
-   #:with-cli-args
-   #:quote-arg
-   #:print-version-info
-   #:usage-fail
-   #:use-byte-output
-   #:with-help-and-version)
-  (:import-from #:stdbuf.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*lib-name*
-   #:*program-name*
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:diag
-   #:diag-errno)
+;;; The package STDBUF holds what a Lisp program needs, nothing else.
+(defpackage #:stdbuf
+  (:use)
   (:export
-   #:parse-size
-   #:parse-mode
-   #:dir-name
-   #:find-program-path
-   #:locate-libstdbuf
-   #:set-libstdbuf-options
-   #:set-ld-preload
-   #:exec-command
-   #:spawn-stdbuf
-   #:stdbuf-config
-   #:make-stdbuf-config
-   #:stdbuf-config-action
-   #:stdbuf-config-input-mode
-   #:stdbuf-config-output-mode
-   #:stdbuf-config-error-mode
-   #:stdbuf-config-command
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:stdbuf))
 
 ;;; packages.cl ends here

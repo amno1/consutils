@@ -92,7 +92,7 @@
                "seq/cli"
                "sleep/cli"
                "stat/cli"
-               "stdbuf"
+               "stdbuf/cli"
                "stty"
                "tail"
                "tee"

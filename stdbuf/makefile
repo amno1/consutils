@@ -12,7 +12,7 @@ all: ../bin/stdbuf ../bin/libstdbuf.so
 	@mkdir -p ../bin
 	rm -f ../bin/stdbuf
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "stdbuf")'
+		--eval '(build-program "stdbuf/cli")'
 
 ../bin/libstdbuf.so: libstdbuf.so
 	@mkdir -p ../bin

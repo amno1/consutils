@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -59,6 +59,48 @@
    #:set-libstdbuf-options
    #:set-ld-preload
    #:exec-command
-   #:spawn-stdbuf))
+   #:spawn-stdbuf
 
-;;; packages-api.cl ends here
+   ;; For stdbuf.driver.
+   #:cstr
+   #:cstring
+   #:with-cstrings
+   #:*lib-name*
+   #:*program-name*
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:diag
+   #:diag-errno))
+
+;;; The package STDBUF.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:stdbuf.driver
+  (:use #:cl #:stdbuf.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:*usage-exit-code*
+   #:usage-failure
+   #:system-octets
+   #:write-all
+   #:with-cli-args
+   #:quote-arg
+   #:print-version-info
+   #:usage-fail
+   #:use-byte-output
+   #:with-help-and-version)
+  (:import-from #:stdbuf.api
+   #:cstr
+   #:cstring
+   #:with-cstrings
+   #:*lib-name*
+   #:*program-name*
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:diag
+   #:diag-errno))
+
+;;; packages-private.cl ends here
