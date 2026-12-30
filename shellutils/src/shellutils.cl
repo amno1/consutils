@@ -116,42 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun groups (&key users (stream *standard-output*))
-  "Return and optionally print group memberships for the current process or
-specified USERS (string or list of strings)."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (flet ((for-user (username)
-           (multiple-value-bind (rgid egid)
-               (if username
-                   (multiple-value-bind (uid gid)
-                       (groups.api:lookup-user username)
-                     (unless uid
-                       (error "groups: ~s: no such user" username))
-                     (values gid gid))
-                   (values (sb-posix:getgid) (sb-posix:getegid)))
-             (let ((gids (groups.api:group-ids username rgid egid)))
-               (when (eq gids :error)
-                 (error "groups: failed to get groups"))
-               (mapcar #'groups.api:group-label gids)))))
-    (cond
-      ((null users)
-       (let ((gs (for-user nil)))
-         (when stream
-           (format stream "~{~a~^ ~}~%" gs))
-         gs))
-      ((stringp users)
-       (let ((gs (for-user users)))
-         (when stream
-           (format stream "~a : ~{~a~^ ~}~%" users gs))
-         gs))
-      (t
-       (loop for u in users
-             for gs = (for-user u)
-             do (when stream (format stream "~a : ~{~a~^ ~}~%" u gs))
-             collect (cons u gs))))))
-
 (defun hostid (&key stream)
   "Return the hexadecimal numeric identifier for the current host."
   (%emit-text (hostid.api:format-host-id (hostid.api:host-id)) stream t))

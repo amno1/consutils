@@ -62,6 +62,9 @@
    #:factor-string)
   (:import-from #:false
    #:false)
+  (:import-from #:groups
+   #:groups
+   #:groups-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -96,6 +99,7 @@
    #:factor-string
    #:false
    #:groups
+   #:groups-string
    #:head
    #:head-string
    #:hostid

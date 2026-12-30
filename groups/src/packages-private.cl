@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -43,4 +43,25 @@
    #:flush-output-buffer
    #:*out-stream*))
 
-;;; packages-api.cl ends here
+;;; The package GROUPS.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:groups.driver
+  (:use #:cl #:groups.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:define-main
+   #:parse-standard-args
+   #:cstr
+   #:diag
+   #:diag-errno
+   #:quote-arg
+   #:lookup-pwuid
+   #:user-entry-gid
+   #:order-group-ids
+   #:*out*
+   #:out-name
+   #:print-version-info
+   #:with-help-and-version))
+
+;;; packages-private.cl ends here

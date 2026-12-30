@@ -10,7 +10,7 @@ all: ../bin/groups
 	@mkdir -p ../bin
 	rm -f ../bin/groups
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "groups")'
+		--eval '(build-program "groups/cli")'
 
 clean:
 	rm -f ../bin/groups

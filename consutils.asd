@@ -72,7 +72,7 @@
                "expr/cli"
                "factor/cli"
                "false/cli"
-               "groups"
+               "groups/cli"
                "head"
                "hostid"
                "id"

@@ -70,7 +70,7 @@
                "expr"
                "factor"
                "false"
-               "groups/api"
+               "groups"
                "head/api"
                "hostid/api"
                "id/api"

@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of groups for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,35 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:groups.cli
-  (:nicknames #:groups)
-  (:use #:cl #:groups.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:parse-standard-args
-   #:cstr
-   #:diag
-   #:diag-errno
-   #:quote-arg
-   #:lookup-pwuid
-   #:user-entry-gid
-   #:order-group-ids
-   #:*out*
-   #:out-name
-   #:print-version-info
-   #:with-help-and-version)
+;;; The package GROUPS holds what a Lisp program needs, nothing else.
+(defpackage #:groups
+  (:use)
   (:export
-   #:group-name
-   #:group-label
-   #:group-ids
-   #:lookup-user
-   #:process-groups
-   #:user-groups
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:groups
+   #:groups-string))
 
 ;;; packages.cl ends here
