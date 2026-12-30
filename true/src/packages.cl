@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of true for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,26 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:true.cli
-  (:nicknames #:true)
-  (:use #:cl #:true.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:print-version-info
-   #:define-main
-   #:error-text
-   #:*invocation-name*
-   #:*program-name*)
+;;; The package TRUE holds what a Lisp program needs, nothing else.
+(defpackage #:true
+  (:use)
   (:export
-   #:+true-status+
-   #:+false-status+
-   #:mode-exit-status
-   #:mode-program-name
-   #:classify-args
-   #:run
-   #:print-help
-   #:print-version
-   #:main-true
-   #:main-false))
+   #:true))
 
 ;;; packages.cl ends here

@@ -116,9 +116,4 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun true (&rest args)
-  "Do nothing, successfully; always returns T."
-  (declare (ignore args))
-  t)
-
 ;;; shellutils.cl ends here

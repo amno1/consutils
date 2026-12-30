@@ -70,7 +70,7 @@
    (cons "tee"      #'tee.cli::main)
    (cons "test"     #'lbracket.cli::main)
    (cons "timeout"  #'timeout.cli::main)
-   (cons "true"     #'true::main-true)
+   (cons "true"     #'true.cli::main-true)
    (cons "tty"      #'tty.cli::main)
    (cons "uname"    #'uname.cli::main)
    (cons "unlink"   #'unlink.cli::main)

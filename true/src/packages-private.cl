@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -25,4 +25,16 @@
    #:mode-program-name
    #:classify-args))
 
-;;; packages-api.cl ends here
+;;; The package TRUE.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:true.driver
+  (:use #:cl #:true.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:print-version-info
+   #:define-main
+   #:error-text
+   #:*invocation-name*
+   #:*program-name*))
+
+;;; packages-private.cl ends here

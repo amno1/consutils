@@ -97,7 +97,7 @@
                "tail/cli"
                "tee/cli"
                "timeout/cli"
-               "true"
+               "true/cli"
                "tty/cli"
                "uname/cli"
                "unlink/cli"

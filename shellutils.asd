@@ -95,7 +95,7 @@
                "tail"
                "tee"
                "timeout"
-               "true/api"
+               "true"
                "tty"
                "uname"
                "unlink"

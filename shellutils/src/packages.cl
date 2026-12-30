@@ -150,6 +150,8 @@
   (:import-from #:wc
    #:wc
    #:wc-string)
+  (:import-from #:true
+   #:true)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

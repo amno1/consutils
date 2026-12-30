@@ -11,7 +11,7 @@ all: ../bin/true
 	@mkdir -p ../bin
 	rm -f ../bin/true
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "true")'
+		--eval '(build-program "true/cli")'
 
 clean:
 	rm -f ../bin/true *.fasl src/*.fasl
