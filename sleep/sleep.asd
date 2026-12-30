@@ -24,9 +24,7 @@
   :depends-on ("sb-posix" "conslib/common" "conslib/duration")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
-                             (src "common")
-                             (src "api")))))
+                :components ((src "packages-api")))))
 
 (defsystem :sleep
   :description "sleep program"
