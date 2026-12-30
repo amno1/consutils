@@ -42,7 +42,7 @@
    (cons "du"       #'du.cli::main)
    (cons "echo"     #'echo.cli::main)
    (cons "env"      #'env.cli::main)
-   (cons "expr"     #'expr::main)
+   (cons "expr"     #'expr.cli::main)
    (cons "factor"   #'factor::main)
    (cons "false"    #'false::main)
    (cons "groups"   #'groups::main)

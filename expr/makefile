@@ -10,7 +10,7 @@ all: ../bin/expr
 	@mkdir -p ../bin
 	rm -f ../bin/expr
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "expr")'
+		--eval '(build-program "expr/cli")'
 
 clean:
 	rm -f ../bin/expr

@@ -54,6 +54,9 @@
   (:import-from #:env
    #:env
    #:env-string)
+  (:import-from #:expr
+   #:expr
+   #:expr-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -83,6 +86,7 @@
    #:env
    #:env-string
    #:expr
+   #:expr-string
    #:factor
    #:false
    #:groups

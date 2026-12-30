@@ -67,7 +67,7 @@
                "du"
                "echo"
                "env"
-               "expr/api"
+               "expr"
                "factor/api"
                "false/api"
                "groups/api"

@@ -69,7 +69,7 @@
                "du/cli"
                "echo/cli"
                "env/cli"
-               "expr"
+               "expr/cli"
                "factor"
                "false"
                "groups"

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of expr's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,39 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:expr.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p)
-  (:import-from #:conslib.common
-   #:%strcoll
-   #:system-octets
-   #:system-string
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:clear-errno
-   #:quote-arg
-   #:%free
-   #:diag
-   #:diag-errno
-   #:*exit-on-error*
-   #:exit-error
-   #:exit-error-code
-   #:maybe-exit)
+;;; The package EXPR.CLI is for a program that runs the command line, as
+;;; the program expr does.
+(defpackage #:expr.cli
+  (:use)
+  (:import-from #:expr.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:expr-value
-   #:make-int-value
-   #:make-str-value
-   #:expr-value-type
-   #:expr-value-int
-   #:expr-value-str
-   #:expr-value-null-p
-   #:expr-value-to-string
-   #:expr-value-to-int
-   #:evaluate-expr
-   #:*exit-on-error*
-   #:exit-error
-   #:exit-error-code))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

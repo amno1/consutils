@@ -116,17 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun expr (&rest tokens)
-  "Evaluate an expression given as TOKENS (atoms are coerced to strings; a
-single list argument is also accepted). Returns an integer or string."
-  (let* ((conslib.common:*program-name* "expr")
-         (expr.api:*exit-on-error* nil)
-         (strs (mapcar #'princ-to-string (%operands tokens)))
-         (val (expr.api:evaluate-expr strs)))
-    (ecase (expr.api:expr-value-type val)
-      (:int (expr.api:expr-value-int val))
-      (:str (expr.api:expr-value-str val)))))
-
 (defun %expand-factors (factor-alist)
   (loop for (p . e) in factor-alist
         nconc (make-list e :initial-element p)))
