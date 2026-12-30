@@ -66,4 +66,5 @@
                              (src "common")
                              (src "cli-options")
                              (src "files")
-                             (src "follow")))))
+                             (src "follow")
+                             (src "inotify")))))
