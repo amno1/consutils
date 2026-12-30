@@ -44,7 +44,7 @@
    (cons "env"      #'env.cli::main)
    (cons "expr"     #'expr.cli::main)
    (cons "factor"   #'factor.cli::main)
-   (cons "false"    #'false::main)
+   (cons "false"    #'false.cli::main)
    (cons "groups"   #'groups::main)
    (cons "head"     #'head.cli::main)
    (cons "hostid"   #'hostid::main)

@@ -71,7 +71,7 @@
                "env/cli"
                "expr/cli"
                "factor/cli"
-               "false"
+               "false/cli"
                "groups"
                "head"
                "hostid"

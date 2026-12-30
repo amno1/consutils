@@ -116,11 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun false (&rest args)
-  "Do nothing, unsuccessfully; always returns NIL."
-  (declare (ignore args))
-  nil)
-
 (defun groups (&key users (stream *standard-output*))
   "Return and optionally print group memberships for the current process or
 specified USERS (string or list of strings)."

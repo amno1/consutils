@@ -60,6 +60,8 @@
   (:import-from #:factor
    #:factor
    #:factor-string)
+  (:import-from #:false
+   #:false)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

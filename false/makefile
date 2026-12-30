@@ -10,7 +10,7 @@ all: ../bin/false
 	@mkdir -p ../bin
 	rm -f ../bin/false
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "false")'
+		--eval '(build-program "false/cli")'
 
 clean:
 	rm -f ../bin/false

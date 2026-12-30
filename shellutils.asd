@@ -69,7 +69,7 @@
                "env"
                "expr"
                "factor"
-               "false/api"
+               "false"
                "groups/api"
                "head/api"
                "hostid/api"

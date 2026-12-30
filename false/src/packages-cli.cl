@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of false's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,12 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:false.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:+exit-failure+)
+;;; The package FALSE.CLI is for a program that runs the command line, as
+;;; the program false does.
+(defpackage #:false.cli
+  (:use)
+  (:import-from #:false.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:+exit-failure+
-   #:classify-args))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

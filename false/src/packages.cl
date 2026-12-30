@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of false for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,26 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:false.cli
-  (:nicknames #:false)
-  (:use #:cl #:false.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:diag-errno
-   #:print-version-info
-   #:system-octets
-   #:write-all)
+;;; The package FALSE holds what a Lisp program needs, nothing else.
+(defpackage #:false
+  (:use)
   (:export
-   #:+exit-failure+
-   #:classify-args
-   #:false-config
-   #:make-false-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:false))
 
 ;;; packages.cl ends here
