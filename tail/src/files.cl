@@ -131,3 +131,122 @@ BLOCKING is 0 or 1 as FD is non-blocking or not, and -1 if not known."
       (mode-type-p mode +s-ifchr+)))
 
 
+;;; The first pass over a file
+
+(defun %print-tail (spec fd info)
+  "Print the last part of FD, the file of SPEC.  Returns true if it could be
+read."
+  (declare (type spec spec)
+           (type fixnum fd)
+           (type file-status info))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (kind errno)
+      (tail-fd fd 1 info (tail-config-count *config*)
+               (and (tail-config-lines *config*) (tail-config-delim *config*))
+               (tail-config-from-start *config*))
+    (case kind
+      (:write (%write-failed errno))
+      (:read (diag "error reading ~a: ~a" (quoteaf-arg (spec-pretty spec))
+                   (strerror errno))
+             (setf (spec-errnum spec) errno)
+             nil)
+      (t (setf (spec-errnum spec) 0)
+         t))))
+
+(defun %check-type (spec info ok)
+  "Note whether the file of SPEC, with status INFO, can be followed.
+OK is whether it could be read, and the value is whether it still counts."
+  (declare (type spec spec)
+           (type file-status info))
+  (cond ((%tailable-type-p (file-status-mode info))
+         (setf (spec-tailable spec) t)
+         ok)
+        ((tail-config-follow *config*)
+         (setf (spec-errnum spec) -1)
+         (diag "~a: cannot follow end of this type of file~a"
+               (quote-name (spec-pretty spec))
+               (if (tail-config-retry *config*)
+                   ""
+                   "; giving up on this name"))
+         nil)
+        (t ok)))
+
+(defun %print-open-file (spec fd)
+  "Print the header and the last part of FD, the file of SPEC.
+Returns whether all went well, and the status of the file if there is one."
+  (declare (type spec spec)
+           (type fixnum fd))
+  (when *headers*
+    (%write-header (spec-pretty spec)))
+  (let ((info (fd-status fd)))
+    (cond ((null info)
+           (setf (spec-errnum spec) (errno))
+           (diag "cannot fstat ~a: ~a" (quoteaf-arg (spec-pretty spec))
+                 (strerror (errno)))
+           (values nil nil))
+          (t
+           (values (%check-type spec info (%print-tail spec fd info))
+                   info)))))
+
+(defun %keep-open (spec fd info ok stdin)
+  "Get SPEC ready to be followed on FD, or give it up unless OK."
+  (declare (type spec spec)
+           (type fixnum fd))
+  (cond (ok
+         (%record-open spec fd info (if stdin -1 1))
+         (setf (spec-remote spec) (%remotep fd spec)))
+        (t
+         (setf (spec-ignore spec) (not (tail-config-retry *config*)))
+         (%close-spec-fd fd spec)
+         (setf (spec-fd spec) -1))))
+
+(defun %open-failed (spec)
+  "Report that the file of SPEC cannot be opened."
+  (declare (type spec spec))
+  (let ((errno (errno)))
+    (when (tail-config-follow *config*)
+      (setf (spec-fd spec) -1
+            (spec-errnum spec) errno
+            (spec-ignore spec) (not (tail-config-retry *config*))
+            (spec-dev spec) 0
+            (spec-ino spec) 0))
+    (diag "cannot open ~a for reading: ~a" (quoteaf-arg (spec-pretty spec))
+          (strerror errno))))
+
+(defun %stdin-name-p (name)
+  "True if the file operand NAME means standard input."
+  (declare (type string name))
+  (with-cstrings (name)
+    (string= name "-")))
+
+(defun %tail-file (spec several)
+  "Print the last part of the file of SPEC.  SEVERAL says there are more
+files.  Returns true if all went well."
+  (declare (type spec spec))
+  (let* ((follow (tail-config-follow *config*))
+         (stdin (%stdin-name-p (spec-name spec)))
+         ;; A read must not block when other things are waited for too.
+         (flags (if (and follow
+                         (or several
+                             (tail-config-pids *config*)))
+                    sb-posix:o-nonblock
+                    0))
+         (fd (if stdin
+                 0
+                 (%open (spec-name spec) flags 0))))
+    (declare (type fixnum fd))
+    (setf (spec-tailable spec) nil)
+    (if (minusp fd)
+        (progn (%open-failed spec) nil)
+        (multiple-value-bind (ok info) (%print-open-file spec fd)
+          (cond (follow
+                 (%keep-open spec fd info ok stdin))
+                ((and (not stdin) (minusp (%close fd)))
+                 (diag "error reading ~a: ~a"
+                       (quoteaf-arg (spec-pretty spec))
+                       (strerror (errno)))
+                 (setf ok nil)))
+          ok))))
+
+;;; files.cl ends here
