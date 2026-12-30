@@ -135,10 +135,11 @@ has to shadow it.
 For both variants of the function, the command line long options are turned into
 keyword arguments. If you need to know which arguments a say `sed`or `grep` take,
 look at the manual page or the GNU manual for the program in question, and simply
-replace '--' with ':'. In case that an argument does not take a value, for example
-`--help` or `--version`, provide 't'. Example:
+replace '--' with ':'. In case that an argument does not take a value, provide
+'t'. There are no `:help` or `:version`, since those belong to the command line.
+Example:
 
-CL-USER> (sed :version t)
+CL-USER> (cat "readme.md" :number t)
 
 ## Requirements
 
