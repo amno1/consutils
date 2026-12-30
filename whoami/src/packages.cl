@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of whoami for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,32 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:whoami.cli
-  (:nicknames #:whoami)
-  (:use #:cl #:whoami.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:*program-name*
-   #:strerror
-   #:write-names
-   #:program-usage-failure
-   #:quote-arg
-   #:usage-failure
-   #:parse-standard-args
-   #:print-version-info
-   #:write-try-help
-   #:with-help-and-version)
+;;; The package WHOAMI holds what a Lisp program needs, nothing else.
+(defpackage #:whoami
+  (:use)
   (:export
-   #:current-user-name
-   #:effective-uid
-   #:user-name-by-uid
-   #:run
-   #:try-help
-   #:print-help
-   #:print-version
-   #:usage-failure
-   #:main))
+   #:whoami
+   #:whoami-string))
 
 ;;; packages.cl ends here

@@ -11,7 +11,7 @@ all: ../bin/whoami
 	@mkdir -p ../bin
 	rm -f ../bin/whoami
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "whoami")'
+		--eval '(build-program "whoami/cli")'
 
 clean:
 	rm -f ../bin/whoami *.fasl src/*.fasl

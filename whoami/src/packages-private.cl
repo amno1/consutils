@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -27,4 +27,23 @@
    #:effective-uid
    #:user-name-by-uid))
 
-;;; packages-api.cl ends here
+;;; The package WHOAMI.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:whoami.driver
+  (:use #:cl #:whoami.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:*program-name*
+   #:strerror
+   #:write-names
+   #:program-usage-failure
+   #:quote-arg
+   #:usage-failure
+   #:parse-standard-args
+   #:print-version-info
+   #:write-try-help
+   #:with-help-and-version))
+
+;;; packages-private.cl ends here

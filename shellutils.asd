@@ -103,7 +103,7 @@
                "users"
                "wordcount/api"
                "who"
-               "whoami/api"
+               "whoami"
                "yes/api")
   :components ((:module "shellutils/src"
                 :serial t

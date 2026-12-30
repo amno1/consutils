@@ -159,17 +159,6 @@ formatted lines to STREAM when non-nil."
                     counts (and path (plusp (length path)) path)))))
       (values results any-errors))))
 
-(defun whoami (&key stream)
-  "Return the effective username of the current user, writing to STREAM if
-non-nil."
-  ;; Public Lisp API: the stream is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (name errno uid) (whoami.api:current-user-name)
-    (unless name
-      (error "whoami: cannot find name for user ID ~d~@[: ~a~]"
-             uid (and (plusp errno) (strerror errno))))
-    (%emit-text name stream t)))
-
 (defun %yes-lines (line count stream)
   "Write LINE to STREAM COUNT times, or without end when COUNT is NIL."
   ;; Public Lisp API: the count and stream are of any kind.

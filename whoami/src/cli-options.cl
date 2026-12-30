@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :whoami)
+(in-package #:whoami.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

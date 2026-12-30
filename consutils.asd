@@ -104,7 +104,7 @@
                "uptime/cli"
                "users/cli"
                "who/cli"
-               "whoami"
+               "whoami/cli"
                "wordcount"
                "yes")
   :build-operation program-op

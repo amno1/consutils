@@ -141,6 +141,9 @@
   (:import-from #:who
    #:who
    #:who-string)
+  (:import-from #:whoami
+   #:whoami
+   #:whoami-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -232,6 +235,7 @@
    #:who
    #:who-string
    #:whoami
+   #:whoami-string
    #:yes
    #:[))
 

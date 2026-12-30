@@ -78,7 +78,7 @@
    (cons "users"    #'users.cli::main)
    (cons "wc"       #'wordcount::main)
    (cons "who"      #'who.cli::main)
-   (cons "whoami"   #'whoami::main)
+   (cons "whoami"   #'whoami.cli::main)
    (cons "yes"      #'yes::main))
   "Alist mapping applet names to their CLI entry-point functions.")
 
