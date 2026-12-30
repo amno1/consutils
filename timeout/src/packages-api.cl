@@ -40,6 +40,7 @@
    #:%execvp
    #:%close
    #:%poll
+   #:+pollin+
    #:%nanosleep
    #:%pidfd-open
    #:%pidfd-send-signal

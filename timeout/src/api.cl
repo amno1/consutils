@@ -557,8 +557,6 @@ its exit status."
 
 ;;; Host-safe supervision via spawn-process + pidfd/poll
 
-(defconstant +pollin+ 1)
-
 (declaim (inline %monotonic-ns))
 (defun %monotonic-ns ()
   "Return the current time of SBCL's internal real time clock in nanoseconds."
