@@ -241,3 +241,135 @@ WHAT names the value in the diagnostic for a bad one."
        (throw 'tail-exit 1))))
 
 
+;;; The old form
+
+(defun %posix-version ()
+  "Return the POSIX version the environment asks for, as GNU programs do."
+  (let ((value (sb-ext:posix-getenv "_POSIX2_VERSION")))
+    (or (and value (ignore-errors (parse-integer value)))
+        200809)))
+
+(defun %old-form-shape-p (args)
+  "True if ARGS has room for one old option and at most one file."
+  (declare (type list args))
+  (case (length args)
+    (1 t)
+    (2 (let ((second (cstr (second args))))
+         (or (string= second "--")
+             (not (and (> (length second) 1) (char= (char second 0) #\-))))))
+    (3 (string= (cstr (second args)) "--"))
+    (t nil)))
+
+(defun %old-start-p (arg)
+  "True if ARG may be an old option, given what POSIX version is asked for."
+  (declare (type simple-string arg))
+  ;; The environment may name any number as the version.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((version (%posix-version)))
+    (and (plusp (length arg))
+         (case (char arg 0)
+           (#\+ (or (< version 200112) (<= 200809 version)))
+           ;; "-" and "-c" mean something else in the new form.
+           (#\- (or (< version 200112)
+                    (let ((p (if (and (> (length arg) 1)
+                                      (char= (char arg 1) #\c))
+                                 2
+                                 1)))
+                      (< p (length arg)))))
+           (t nil)))))
+
+(defun %old-number (arg)
+  "Return the number that ARG starts with after its sign, and where it ends."
+  (declare (type simple-string arg))
+  ;; The number may be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((end (or (position-if-not (lambda (c) (char<= #\0 c #\9)) arg :start 1)
+                 (length arg))))
+    (values (if (= end 1)
+                10
+                (min (parse-integer arg :start 1 :end end) +largest-count+))
+            end)))
+
+(defun %old-form (config arg)
+  "Apply ARG, such as -5 or +3cf, to CONFIG.  Returns false if it is not one."
+  (declare (type tail-config config)
+           (type simple-string arg))
+  ;; The number may be a bignum before it is clamped.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (number i) (%old-number arg)
+    (declare (type fixnum number i))
+    (let ((lines t)
+          (follow nil)
+          (unit (if (< i (length arg)) (char arg i) #\Space)))
+      (case unit
+        (#\b (setf number (min (* number 512) +largest-count+)
+                   lines nil)
+             (incf i))
+        (#\c (setf lines nil)
+             (incf i))
+        (#\l (incf i)))
+      (when (and (< i (length arg)) (char= (char arg i) #\f))
+        (setf follow :descriptor)
+        (incf i))
+      (when (= i (length arg))
+        (setf (tail-config-count config) number
+              (tail-config-lines config) lines
+              (tail-config-follow config) follow
+              (tail-config-from-start config) (char= (char arg 0) #\+))
+        t))))
+
+(defun %take-old-form (config args)
+  "Apply an old option at the start of ARGS to CONFIG and return the rest."
+  (declare (type tail-config config)
+           (type list args))
+  (if (and args
+           (%old-form-shape-p args)
+           (let ((first (cstr (first args))))
+             (and (%old-start-p first)
+                  (%old-form config first))))
+      (rest args)
+      args))
+
+
+;;; The whole command line
+
+(defun %check-follow-options (config)
+  "Warn about options of CONFIG that only matter when following."
+  (declare (type tail-config config))
+  (when (tail-config-retry config)
+    (cond ((null (tail-config-follow config))
+           (setf (tail-config-retry config) nil)
+           (diag "warning: --retry ignored; --retry is useful only when ~
+                  following"))
+          ((eq (tail-config-follow config) :descriptor)
+           (diag "warning: --retry only effective for the initial open"))))
+  (when (and (tail-config-pids config) (null (tail-config-follow config)))
+    (diag "warning: PID ignored; --pid=PID is useful only when following")
+    (setf (tail-config-pids config) nil)))
+
+(defun parse-cli-args (args)
+  "Parse ARGS, the command line without the program name, into
+(VALUES CONFIG ACTION) where ACTION is :HELP, :VERSION, or NIL.
+Exits on a usage error."
+  (declare (type list args))
+  (let ((config (make-tail-config)))
+    (setf (tail-config-files config)
+          (with-cli-args ((%take-old-form config args)
+                          :long *long-options*
+                          :short *short-options*
+                          :fail #'usage-failure
+                          :diag-long-arg-p t
+                          :key key
+                          :value value)
+            ((:help :version)
+             (return-from parse-cli-args (values config key)))
+            (t
+             (%apply-option config key value))))
+    (%check-follow-options config)
+    ;; -n +N starts at line N, so N - 1 lines are skipped.
+    (when (and (tail-config-from-start config)
+               (< 0 (tail-config-count config) +largest-count+))
+      (decf (tail-config-count config)))
+    (values config nil)))
+
+;;; cli-options.cl ends here
