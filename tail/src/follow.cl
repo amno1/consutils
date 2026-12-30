@@ -174,8 +174,7 @@ was PREVIOUS.  Closes what is not needed and returns true if it is new."
           ((minusp (spec-fd spec))
            (diag "~a has appeared;  following new file" name)
            t)
-          ((not (and (= (spec-dev spec) (file-status-dev info))
-                     (= (spec-ino spec) (file-status-ino info))))
+          ((not (%same-file-p spec info))
            (diag "~a has been replaced;  following new file" name)
            (%close-spec-fd (spec-fd spec) spec)
            t)
@@ -248,9 +247,7 @@ another file was printed last."
       (setf (spec-unchanged spec) 0))
     ;; A file that shrank is taken to have been emptied.
     (when (and regular (< (file-status-size info) (spec-read-pos spec)))
-      (diag "~a: file truncated" (quote-name (spec-pretty spec)))
-      (setf (spec-read-pos spec)
-            (or (seek (spec-fd spec) 0 sb-posix:seek-set) 0)))
+      (%restart-truncated spec (spec-fd spec)))
     (unless (eq spec *last*)
       (when *headers*
         (%write-header (spec-pretty spec)))
@@ -317,8 +314,7 @@ BLOCKING is 0 or 1 as reads may block or not.  Returns true if it printed."
         (setf count (%read-one-buffer spec fd)))
     (when (plusp count)
       (when (mode-type-p (spec-mode spec) +s-ifreg+)
-        (setf (spec-read-pos spec)
-              (min +largest-count+ (+ (spec-read-pos spec) count))))
+        (%advance spec count))
       (when read-unchanged
         (setf (spec-unchanged spec) 0))
       t)))

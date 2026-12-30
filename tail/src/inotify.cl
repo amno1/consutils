@@ -38,6 +38,25 @@
   (mask sb-notify:+in-modify+ :type (unsigned-byte 32)))
 
 
+;;; Reporting
+
+(declaim (inline %no-room-p))
+
+(defun %no-room-p (errno)
+  "True if ERRNO says that the kernel has no room for another watch."
+  (member errno (list sb-posix:enospc sb-posix:enomem)))
+
+(defun %diag-no-room ()
+  "Report that there is no room for another watch."
+  (diag "inotify resources exhausted"))
+
+(defun %diag-unwatched (spec)
+  "Report that the file of SPEC cannot be watched, and why."
+  (declare (type spec spec))
+  (diag "cannot watch ~a: ~a" (quoteaf-arg (spec-name spec))
+        (strerror (errno))))
+
+
 ;;; Setting up
 
 (defun %base-name (spec)
@@ -75,7 +94,7 @@
                               sb-notify:+in-delete-self+)))
     (cond ((minusp (spec-parent-watch spec))
            (if (= (errno) sb-posix:enospc)
-               (diag "inotify resources exhausted")
+               (%diag-no-room)
                (diag "cannot watch parent directory of ~a: ~a"
                      (quoteaf-arg name) (strerror (errno))))
            nil)
@@ -95,13 +114,12 @@
          (unless (gethash (spec-watch spec) (watcher-files watcher))
            (setf (gethash (spec-watch spec) (watcher-files watcher)) spec))
          :watched)
-        ((member (errno) (list sb-posix:enospc sb-posix:enomem))
-         (diag "inotify resources exhausted")
+        ((%no-room-p (errno))
+         (%diag-no-room)
          :no-resources)
         (t
          (unless (= (errno) (spec-errnum spec))
-           (diag "cannot watch ~a: ~a" (quoteaf-arg (spec-name spec))
-                 (strerror (errno))))
+           (%diag-unwatched spec))
          :unwatched)))
 
 (defun %watch-all (watcher)
@@ -142,9 +160,7 @@ another file.  Returns the file printed last."
         (setf (spec-fd spec) -1)
         (return-from %check-spec previous))
       (cond ((and regular (< (file-status-size info) (spec-read-pos spec)))
-             (diag "~a: file truncated" (quote-name (spec-pretty spec)))
-             (setf (spec-read-pos spec)
-                   (or (seek fd 0 sb-posix:seek-set) 0)))
+             (%restart-truncated spec fd))
             ((and regular
                   (= (file-status-size info) (spec-read-pos spec))
                   (= (spec-mtime-sec spec) (file-status-mtime-sec info))
@@ -167,8 +183,7 @@ another file.  Returns the file printed last."
           previous
           (progn
             (when regular
-              (setf (spec-read-pos spec)
-                    (min +largest-count+ (+ (spec-read-pos spec) total))))
+              (%advance spec total))
             spec)))))
 
 
@@ -215,11 +230,10 @@ the file concerned, NIL if none is, or :POLL."
     (unless (logtest mask sb-notify:+in-delete+)
       (setf new (%add-watch watcher (spec-name spec) (watcher-mask watcher)))
       (when (minusp new)
-        (cond ((member (errno) (list sb-posix:enospc sb-posix:enomem))
-               (diag "inotify resources exhausted")
+        (cond ((%no-room-p (errno))
+               (%diag-no-room)
                (return-from %name-event :poll))
-              (t (diag "cannot watch ~a: ~a" (quoteaf-arg (spec-name spec))
-                       (strerror (errno))))))
+              (t (%diag-unwatched spec))))
       ;; Only the attributes changed if the watch is the same.
       (when (or (minusp (spec-watch spec)) (/= new (spec-watch spec)))
         (%rewatch watcher spec new)
@@ -343,8 +357,7 @@ file printed last, or :POLL."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((now (path-status (spec-name spec))))
     (and now
-         (not (and (= (file-status-dev now) (spec-dev spec))
-                   (= (file-status-ino now) (spec-ino spec)))))))
+         (not (%same-file-p spec now)))))
 
 (defun %first-look (watcher)
   "Catch up with what happened before the watches were there.  Returns the file

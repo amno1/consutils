@@ -52,6 +52,30 @@ name that is printed."
   (base 0 :type fixnum))          ; where the last part of NAME starts
 (declaim (sb-ext:unmuffle-conditions sb-ext:compiler-note))
 
+(declaim (inline %same-file-p %advance))
+
+(defun %same-file-p (spec info)
+  "True if INFO is the status of the file that SPEC has open."
+  (declare (type spec spec)
+           (type file-status info))
+  (and (= (spec-dev spec) (file-status-dev info))
+       (= (spec-ino spec) (file-status-ino info))))
+
+(defun %advance (spec count)
+  "Move the read position of SPEC past the COUNT bytes that were printed."
+  (declare (type spec spec)
+           (type index count))
+  (setf (spec-read-pos spec)
+        (min +largest-count+ (+ (spec-read-pos spec) count))))
+
+(defun %restart-truncated (spec fd)
+  "Say that the file of SPEC, open on FD, shrank, and go back to its start."
+  (declare (type spec spec)
+           (type fixnum fd))
+  (diag "~a: file truncated" (quote-name (spec-pretty spec)))
+  (setf (spec-read-pos spec)
+        (or (seek fd 0 sb-posix:seek-set) 0)))
+
 (defvar *config* nil "The options of the current run.")
 (defvar *headers* nil "True to print a header before each file.")
 (defvar *first-header* t "True until a header has been printed.")
