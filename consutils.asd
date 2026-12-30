@@ -76,7 +76,7 @@
                "head"
                "hostid/cli"
                "id/cli"
-               "lbracket"
+               "lbracket/cli"
                "link"
                "logname"
                "nice"

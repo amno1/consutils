@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of lbracket for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,37 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:lbracket.cli
-  (:nicknames #:lbracket)
-  (:use #:cl #:lbracket.api)
-  (:import-from #:conslib.common
-   #:cstr
-   #:cstring
-   #:*program-name*
-   #:diag
-   #:*help-header*
-   #:define-main
-   #:quote-arg
-   #:print-version-info
-   #:with-help-and-version
-   #:use-byte-output
-   #:%setlocale
-   #:+lc-all+
-   #:maybe-exit)
+;;; The package LBRACKET holds what a Lisp program needs, nothing else.
+(defpackage #:lbracket
+  (:use)
   (:export
-   #:+exit-true+
-   #:+exit-false+
-   #:+exit-failure+
-   #:eval-test-args
-   #:test-config
-   #:make-test-config
-   #:test-config-mode
-   #:test-config-action
-   #:test-config-args
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:test
+   #:[))
 
 ;;; packages.cl ends here

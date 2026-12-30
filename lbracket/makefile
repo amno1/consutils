@@ -16,7 +16,7 @@ all: ../bin/[ ../bin/test
 	@mkdir -p ../bin
 	rm -f ../bin/lbracket
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "lbracket")'
+		--eval '(build-program "lbracket/cli")'
 
 clean:
 	rm -f '../bin/[' ../bin/test ../bin/lbracket

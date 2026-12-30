@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -68,4 +68,23 @@
    #:exit-error
    #:exit-error-code))
 
-;;; packages-api.cl ends here
+;;; The package LBRACKET.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:lbracket.driver
+  (:use #:cl #:lbracket.api)
+  (:import-from #:conslib.common
+   #:cstr
+   #:cstring
+   #:*program-name*
+   #:diag
+   #:*help-header*
+   #:define-main
+   #:quote-arg
+   #:print-version-info
+   #:with-help-and-version
+   #:use-byte-output
+   #:%setlocale
+   #:+lc-all+
+   #:maybe-exit))
+
+;;; packages-private.cl ends here

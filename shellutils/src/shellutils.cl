@@ -717,26 +717,6 @@ T when everything was written."
            (mapc #'close outputs)))))
     ok))
 
-(defun test (&rest args)
-  "Evaluate a POSIX test expression passed as ARGS. Returns T or NIL."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((lbracket.api:*exit-on-error* nil)
-         (vec (map 'vector #'princ-to-string (%operands args))))
-    (lbracket.api:eval-test-args vec)))
-
-(defun [ (&rest args)
-  "Synonym for `test' requiring a trailing \"]\" token."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((lbracket.api:*exit-on-error* nil)
-         (strs (mapcar #'princ-to-string (%operands args))))
-    (when (or (null strs) (string/= (car (last strs)) "]"))
-      (error "[: missing `]'"))
-    (lbracket.api:eval-test-args (coerce (butlast strs) 'vector))))
-
 (defun timeout (duration command &key foreground kill-after preserve-status
                                       signal verbose)
   "Start COMMAND and send SIGNAL (default SIGTERM) if still running after

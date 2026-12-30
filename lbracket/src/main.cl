@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :lbracket)
+(in-package #:lbracket.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

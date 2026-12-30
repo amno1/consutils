@@ -71,6 +71,9 @@
   (:import-from #:id
    #:id
    #:id-string)
+  (:import-from #:lbracket
+   #:test
+   #:[)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -133,6 +136,7 @@
    #:tail-string
    #:tee
    #:test
+   #:[
    #:timeout
    #:true
    #:tty

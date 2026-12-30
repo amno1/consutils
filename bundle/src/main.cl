@@ -28,7 +28,7 @@
 
 (defparameter *applets*
   (list
-   (cons "["        #'lbracket::main)
+   (cons "["        #'lbracket.cli::main)
    (cons "arch"     #'arch.cli::main)
    (cons "base32"   #'base32::main)
    (cons "base64"   #'base64::main)
@@ -68,7 +68,7 @@
    (cons "stty"     #'stty::main)
    (cons "tail"     #'tail.cli::main)
    (cons "tee"      #'tee::main)
-   (cons "test"     #'lbracket::main)
+   (cons "test"     #'lbracket.cli::main)
    (cons "timeout"  #'timeout::main)
    (cons "true"     #'true::main-true)
    (cons "tty"      #'tty::main)
