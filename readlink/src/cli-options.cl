@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :readlink)
+(in-package #:readlink.driver)
 
 (defstruct (readlink-config (:copier nil))
   (action :run :type (member :run :help :version))

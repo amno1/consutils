@@ -10,7 +10,7 @@ all: ../bin/readlink
 	@mkdir -p ../bin
 	rm -f ../bin/readlink
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "readlink")'
+		--eval '(build-program "readlink/cli")'
 
 clean:
 	rm -f ../bin/readlink src/*.fasl

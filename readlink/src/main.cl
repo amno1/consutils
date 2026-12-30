@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :readlink)
+(in-package #:readlink.driver)
 
 (define-main ("readlink")
   (%setlocale +lc-all+ "")

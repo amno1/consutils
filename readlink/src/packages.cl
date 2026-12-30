@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of readlink for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,50 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:readlink.cli
-  (:nicknames #:readlink)
-  (:use #:cl #:readlink.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:out-name
-   #:listing-quoting-style
-   #:define-main
-   #:with-cli-args
-   #:print-version-info
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+
-   #:+exit-failure+
-   #:*invocation-name*
-   #:program-usage-failure
-   #:diag
-   #:diag-errno
-   #:quotef-arg
-   #:out-byte
-   #:flush-output-buffer
-   #:*out*)
+;;; The package READLINK holds what a Lisp program needs, nothing else.
+(defpackage #:readlink
+  (:use)
   (:export
-   #:quote-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:canonicalize-mode
-   #:read-symlink
-   #:canonicalize-path
-   #:+can-existing+
-   #:+can-all-but-last+
-   #:+can-missing+
-   #:readlink-config
-   #:make-readlink-config
-   #:readlink-config-action
-   #:readlink-config-canonicalize
-   #:readlink-config-no-newline
-   #:readlink-config-verbose
-   #:readlink-config-zero
-   #:readlink-config-files
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:readlink
+   #:readlink-string))
 
 ;;; packages.cl ends here

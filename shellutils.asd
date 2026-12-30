@@ -85,7 +85,7 @@
                "printenv"
                "printf"
                "pwd"
-               "readlink/api"
+               "readlink"
                "runcon/api"
                "seq/api"
                "sleep/api"

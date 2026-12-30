@@ -101,6 +101,9 @@
   (:import-from #:pwd
    #:pwd
    #:pwd-string)
+  (:import-from #:readlink
+   #:readlink
+   #:readlink-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -160,6 +163,7 @@
    #:pwd
    #:pwd-string
    #:readlink
+   #:readlink-string
    #:runcon
    #:seq
    #:sleep

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of readlink's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,37 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:readlink.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:split-string
-   #:errno
-   #:clear-errno
-   #:cstr
-   #:to-octets
-   #:byte-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:quote-string
-   #:name-external-format
-   #:system-octets
-   #:system-string
-   #:string-bytes
-   #:st-dev
-   #:st-ino
-   #:st-mode
-   #:+s-ifmt+
-   #:+s-ifdir+)
+;;; The package READLINK.CLI is for a program that runs the command line, as
+;;; the program readlink does.
+(defpackage #:readlink.cli
+  (:use)
+  (:import-from #:readlink.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   ;; Re-exported for shellutils callers.
-   #:quote-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:canonicalize-mode
-   #:read-symlink
-   #:canonicalize-path
-   #:+can-existing+
-   #:+can-all-but-last+
-   #:+can-missing+))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

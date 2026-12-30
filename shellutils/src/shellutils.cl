@@ -116,44 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun readlink (files &key canonicalize canonicalize-existing
-                            canonicalize-missing no-newline zero verbose
-                            quoting-style stream)
-  "Read symlink value or canonicalized path for FILES (string or list). Returns
-the resolved string (or list of strings, or signals an error on failure)."
-  (declare (ignore verbose))
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((mode (cond (canonicalize-missing readlink.api:+can-missing+)
-                    (canonicalize-existing readlink.api:+can-existing+)
-                    (canonicalize readlink.api:+can-all-but-last+)
-                    (t nil)))
-        (qs (%quoting-style "readlink" quoting-style
-                            #'readlink.api:match-quoting-style))
-        (single-p (stringp files)))
-    (labels ((resolve-one (file emit-term)
-               (multiple-value-bind (val err)
-                   (if mode
-                       (readlink.api:canonicalize-path file mode)
-                       (readlink.api:read-symlink file))
-                 (when err
-                   (error "readlink: ~a: ~a" file (strerror err)))
-                 (when stream
-                   (write-string
-                  (if qs
-                      (%quoted-text
-                       val (lambda (octets)
-                             (readlink.api:quote-string octets qs)))
-                      val)
-                  stream)
-                 (when emit-term
-                     (write-char (if zero #\Nul #\Newline) stream)))
-                 val)))
-      (if single-p
-          (resolve-one files (not no-newline))
-          (mapcar (lambda (f) (resolve-one f t)) (%ensure-list files))))))
-
 (defun runcon (&key context command role type user range compute)
   "Print current SELinux context (when called with no arguments), or run
 COMMAND with a modified or explicit SELinux security context in a

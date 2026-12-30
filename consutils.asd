@@ -87,7 +87,7 @@
                "printenv/cli"
                "printf/cli"
                "pwd/cli"
-               "readlink"
+               "readlink/cli"
                "runcon"
                "seq"
                "sleep"

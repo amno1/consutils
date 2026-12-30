@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :readlink)
+(in-package #:readlink.driver)
 
 (defun run (config &key (out-fd 1))
   "Execute readlink on CONFIG; returns the exit status (0 on success, 1 on

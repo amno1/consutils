@@ -59,7 +59,7 @@
    (cons "printenv" #'printenv.cli::main)
    (cons "printf"   #'printf.cli::main)
    (cons "pwd"      #'pwd.cli::main)
-   (cons "readlink" #'readlink::main)
+   (cons "readlink" #'readlink.cli::main)
    (cons "runcon"   #'runcon::main)
    (cons "seq"      #'seq::main)
    (cons "sleep"    #'sleep::main)
