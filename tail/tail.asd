@@ -45,4 +45,5 @@
                "conslib/lastn")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")))))
+                :components ((src "packages-api")
+                             (src "api")))))
