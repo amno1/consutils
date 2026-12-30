@@ -43,7 +43,7 @@
    (cons "echo"     #'echo.cli::main)
    (cons "env"      #'env.cli::main)
    (cons "expr"     #'expr.cli::main)
-   (cons "factor"   #'factor::main)
+   (cons "factor"   #'factor.cli::main)
    (cons "false"    #'false::main)
    (cons "groups"   #'groups::main)
    (cons "head"     #'head.cli::main)

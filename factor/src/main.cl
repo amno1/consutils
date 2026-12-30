@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :factor)
+(in-package #:factor.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

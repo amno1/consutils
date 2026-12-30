@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of factor for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,45 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:factor.cli
-  (:nicknames #:factor)
-  (:use #:cl #:factor.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:*invocation-name*
-   #:maybe-exit
-   #:quote-arg
-   #:print-version-info
-   #:with-help-and-version
-   #:with-cstrings
-   #:byte-string
-   #:%isatty
-   #:%read
-   #:diag
-   #:diag-errno
-   #:errno
-   #:write-string-fd)
-  (:import-from #:factor.api
-   #:*lbuf*
-   #:*lbuf-len*
-   #:+factor-pipe-buf+)
+;;; The package FACTOR holds what a Lisp program needs, nothing else.
+(defpackage #:factor
+  (:use)
   (:export
-   #:parse-positive-integer
-   #:primep
-   #:factorize
-   #:format-factors-line
-   #:factor-config
-   #:make-factor-config
-   #:factor-config-action
-   #:factor-config-exponents-p
-   #:factor-config-debug-p
-   #:factor-config-operands
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:factor
+   #:factor-string))
 
 ;;; packages.cl ends here

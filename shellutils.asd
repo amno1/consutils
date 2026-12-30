@@ -68,7 +68,7 @@
                "echo"
                "env"
                "expr"
-               "factor/api"
+               "factor"
                "false/api"
                "groups/api"
                "head/api"

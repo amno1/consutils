@@ -57,6 +57,9 @@
   (:import-from #:expr
    #:expr
    #:expr-string)
+  (:import-from #:factor
+   #:factor
+   #:factor-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -88,6 +91,7 @@
    #:expr
    #:expr-string
    #:factor
+   #:factor-string
    #:false
    #:groups
    #:head

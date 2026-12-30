@@ -10,7 +10,7 @@ all: ../bin/factor
 	@mkdir -p ../bin
 	rm -f ../bin/factor
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "factor")'
+		--eval '(build-program "factor/cli")'
 
 clean:
 	rm -f ../bin/factor

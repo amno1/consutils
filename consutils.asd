@@ -70,7 +70,7 @@
                "echo/cli"
                "env/cli"
                "expr/cli"
-               "factor"
+               "factor/cli"
                "false"
                "groups"
                "head"
