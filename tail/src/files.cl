@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -114,7 +114,8 @@ BLOCKING is 0 or 1 as FD is non-blocking or not, and -1 if not known."
   (sb-alien:with-alien ((buffer (array sb-alien:unsigned-char 256)))
     (let ((sap (sb-alien:alien-sap buffer)))
       (cond ((zerop (%fstatfs fd sap))
-             (not (local-filesystem-p (sb-sys:sap-ref-64 sap 0))))
+             (not (conslib.filesystems:local-filesystem-p
+                   (sb-sys:sap-ref-64 sap 0))))
             (t
              (unless (= (errno) sb-posix:enosys)
                (diag "cannot determine location of ~a. ~

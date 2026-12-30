@@ -94,7 +94,7 @@
                "stat/cli"
                "stdbuf/cli"
                "stty/cli"
-               "tail"
+               "tail/cli"
                "tee/cli"
                "timeout/cli"
                "true"

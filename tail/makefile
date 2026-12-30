@@ -11,7 +11,7 @@ all: ../bin/tail
 	@mkdir -p ../bin
 	rm -f ../bin/tail
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "tail")'
+		--eval '(build-program "tail/cli")'
 
 clean:
 	rm -f ../bin/tail src/*.fasl

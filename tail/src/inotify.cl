@@ -23,7 +23,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -35,7 +35,7 @@
   (specs nil :type list)
   (files (make-hash-table) :type hash-table)            ; watch to spec
   (names (make-hash-table :test #'equal) :type hash-table) ; see %NAME-KEY
-  (mask +in-modify+ :type (unsigned-byte 32)))
+  (mask sb-notify:+in-modify+ :type (unsigned-byte 32)))
 
 
 ;;; Setting up
@@ -56,7 +56,7 @@
   (declare (type watcher watcher)
            (type string name)
            (type (unsigned-byte 32) mask))
-  (values (or (add-watch (watcher-fd watcher) name mask) -1)))
+  (values (or (sb-notify:add-watch (watcher-fd watcher) name mask) -1)))
 
 (defun %watch-parent (watcher spec)
   "Watch the directory of SPEC.  Returns false if that cannot be done."
@@ -70,8 +70,9 @@
           (spec-parent-watch spec)
           (%add-watch watcher
                       (if (zerop length) "." (subseq name 0 length))
-                      (logior +in-create+ +in-delete+ +in-moved-to+
-                              +in-attrib+ +in-delete-self+)))
+                      (logior sb-notify:+in-create+ sb-notify:+in-delete+
+                              sb-notify:+in-moved-to+ sb-notify:+in-attrib+
+                              sb-notify:+in-delete-self+)))
     (cond ((minusp (spec-parent-watch spec))
            (if (= (errno) sb-posix:enospc)
                (diag "inotify resources exhausted")
@@ -177,7 +178,7 @@ another file.  Returns the file printed last."
   "Drop the watch on the file of SPEC."
   (declare (type watcher watcher)
            (type spec spec))
-  (remove-watch (watcher-fd watcher) (spec-watch spec))
+  (sb-notify:remove-watch (watcher-fd watcher) (spec-watch spec))
   (remhash (spec-watch spec) (watcher-files watcher)))
 
 (defun %rewatch (watcher spec new)
@@ -211,7 +212,7 @@ the file concerned, NIL if none is, or :POLL."
     (declare (type fixnum new))
     (unless spec
       (return-from %name-event nil))
-    (unless (logtest mask +in-delete+)
+    (unless (logtest mask sb-notify:+in-delete+)
       (setf new (%add-watch watcher (spec-name spec) (watcher-mask watcher)))
       (when (minusp new)
         (cond ((member (errno) (list sb-posix:enospc sb-posix:enomem))
@@ -240,11 +241,12 @@ the file concerned, NIL if none is, or :POLL."
   (declare (type watcher watcher)
            (type spec spec)
            (type fixnum mask))
-  (cond ((logtest mask (logior +in-attrib+ +in-delete+ +in-delete-self+
-                               +in-move-self+))
-         (when (or (logtest mask +in-delete-self+)
+  (cond ((logtest mask (logior sb-notify:+in-attrib+ sb-notify:+in-delete+
+                               sb-notify:+in-delete-self+
+                               sb-notify:+in-move-self+))
+         (when (or (logtest mask sb-notify:+in-delete-self+)
                    (and (not (tail-config-retry *config*))
-                        (logtest mask +in-move-self+)))
+                        (logtest mask sb-notify:+in-move-self+)))
            (%forget-watch watcher spec))
          (%recheck spec 0)
          previous)
@@ -255,10 +257,10 @@ the file concerned, NIL if none is, or :POLL."
   (declare (type watcher watcher)
            (type fixnum watch mask)
            (type (or null string) name))
-  (cond ((logtest mask +in-q-overflow+)
+  (cond ((logtest mask sb-notify:+in-q-overflow+)
          (diag "inotify event queue overflowed")
          :poll)
-        ((and (logtest mask +in-delete-self+) (null name)
+        ((and (logtest mask sb-notify:+in-delete-self+) (null name)
               (%parent-removed-p watcher watch))
          (diag "directory containing watched file was removed")
          :poll)
@@ -329,7 +331,7 @@ file printed last, or :POLL."
              (return-from %read-events :poll))))
     (declare (dynamic-extent #'handle))
     (multiple-value-bind (done errno)
-        (read-events (watcher-fd watcher) #'handle)
+        (sb-notify:read-events (watcher-fd watcher) #'handle)
       (unless done
         (%die "error reading inotify event: ~a" (strerror errno)))))
   previous)
@@ -368,8 +370,9 @@ descriptor FD.  Returns when they have to be polled instead."
   (let ((watcher (make-watcher fd specs)))
     (when (eq (tail-config-follow *config*) :name)
       (setf (watcher-mask watcher)
-            (logior +in-modify+ +in-attrib+ +in-delete-self+
-                    +in-move-self+)))
+            (logior sb-notify:+in-modify+ sb-notify:+in-attrib+
+                    sb-notify:+in-delete-self+
+                    sb-notify:+in-move-self+)))
     (unless (%watch-all watcher)
       (return-from %tail-forever-inotify nil))
     (let ((previous (%first-look watcher)))

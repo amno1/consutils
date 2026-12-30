@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -56,7 +56,7 @@
   "Sleep for as long as is asked between two looks at the files."
   ;; The seconds are boxed for the call.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((errno (xnanosleep (tail-config-sleep *config*))))
+  (let ((errno (conslib.duration:xnanosleep (tail-config-sleep *config*))))
     (when errno
       (%die "cannot read realtime clock: ~a" (strerror errno)))))
 

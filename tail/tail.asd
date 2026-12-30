@@ -45,16 +45,33 @@
                "conslib/lastn")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
-                             (src "api")
-                             (src "lisp")))))
+                :components ((src "packages-private")
+                             (src "api")))))
+
+(defsystem :tail/repl
+  :description "tail program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :tail/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
 
 (defsystem :tail
+  :description "tail program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:tail/repl))
+
+(defsystem :tail/cli
   :description "tail program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:tail/api "sb-posix" "conslib/common" "conslib/cli"
+  :depends-on (:tail "conslib/cli" "sb-posix" "conslib/common"
                "conslib/duration" "conslib/filesystems" "conslib/util"
                "sb-notify")
   :build-operation program-op
@@ -62,11 +79,11 @@
   :entry-point "tail.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "common")
+                :components ((src "common")
                              (src "cli-options")
                              (src "files")
                              (src "follow")
                              (src "inotify")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

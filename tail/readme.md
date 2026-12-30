@@ -27,7 +27,7 @@ The package `tail` has two functions, `tail` and `tail-string`, so it can be
 
 ```lisp
 (asdf:load-asd #p"/path/to/consutils/tail/tail.asd")
-(asdf:load-system :tail/api)
+(asdf:load-system :tail)
 (use-package :tail)
 
 ;; The last two lines of a file

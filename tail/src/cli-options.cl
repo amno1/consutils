@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -173,7 +173,7 @@ WHAT names the value in the diagnostic for a bad one."
   (declare (type string string))
   ;; The number is returned boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (number used) (cl-strtod string)
+  (multiple-value-bind (number used) (conslib.duration:cl-strtod string)
     (unless (and (plusp used) (= used (length string)) (>= number 0d0))
       (%bad-value "number of seconds" string))
     number))

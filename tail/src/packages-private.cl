@@ -1,4 +1,4 @@
-;;; packages-api.cl -- the package of the code that prints the last part
+;;; packages-private.cl -- the package of the code that prints the last part
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -52,26 +52,63 @@
    #:+largest-count+
    #:*presume-input-pipe*))
 
-;; What Lisp programs and the REPL use.
-(defpackage #:tail
-  (:use #:cl)
+;;; The package TAIL.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:tail.driver
+  (:use #:cl #:tail.api)
   (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:define-main
+   #:usage-failure
+   #:with-help-and-version
+   #:with-cli-args
+   #:print-version-info
+   #:ignored-at-start-p
+   #:argmatch
+   #:argmatch-message
+   #:program-usage-failure
+   #:quote-arg
+   #:quote-name
+   #:quoteaf-arg
+   #:diag
+   #:strerror
    #:errno
    #:index
-   #:strerror
-   #:fd-status)
+   #:seek
+   #:fd-status
+   #:path-status
+   #:file-status
+   #:file-status-dev
+   #:file-status-ino
+   #:file-status-mode
+   #:file-status-size
+   #:file-status-mtime-sec
+   #:file-status-mtime-nsec
+   #:file-type-p
+   #:process-exists-p
+   #:%isatty
+   #:mode-type-p
+   #:+s-ifreg+
+   #:+s-ififo+
+   #:+s-ifsock+
+   #:+s-ifchr+
+   #:+s-iflnk+
+   #:poll-two
+   #:+pollin+
+   #:%raise
+   #:%open
+   #:%close
+   #:dir-len
+   #:last-component-start
+   #:system-string
+   #:cstr
+   #:with-cstrings)
   (:import-from #:conslib.io
-   #:call-with-output-fd)
+   #:full-write)
   (:import-from #:conslib.util
-   #:call-with-input-item)
-  (:import-from #:conslib.lastn
-   #:skip-units
-   #:count-units
-   #:input-part)
-  (:import-from #:tail.api
-   #:tail-fd)
-  (:export
-   #:tail
-   #:tail-string))
+   #:parse-scaled-size
+   #:parse-count
+   #:write-file-header))
 
-;;; packages-api.cl ends here
+;;; packages-private.cl ends here

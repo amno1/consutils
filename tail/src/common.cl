@@ -16,7 +16,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

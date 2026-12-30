@@ -1,4 +1,4 @@
-;;; lisp.cl -- tail as Lisp functions
+;;; repl.cl -- tail as Lisp functions
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,12 +16,12 @@
 
 ;;; Commentary:
 
-;;; TAIL writes the last part of files to a stream and TAIL-STRING returns the
-;;; last part of a string or of octets.  Neither follows a file.
+;;; TAIL writes the first or last part of files to a stream, and
+;;; TAIL-STRING returns that part of a string or of octets.
 
 ;;; Code:
 
-(in-package #:tail)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -30,19 +30,21 @@
 
 (defun %tail-one (name fd out count delim from-start)
   "Copy the asked-for part of FD to OUT.  Returns true unless it failed."
-  ;; The errno is boxed.
+  ;; The conslib.common:errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((info (fd-status fd)))
-    (multiple-value-bind (kind errno)
+  (let ((info (conslib.common:fd-status fd)))
+    (multiple-value-bind (kind conslib.common:errno)
         (if info
-            (tail-fd fd out info count delim from-start)
-            (values :read (errno)))
+            (tail.api:tail-fd fd out info count delim from-start)
+            (values :read (conslib.common:errno)))
       (when kind
-        (format *error-output* "tail: ~a: ~a~%" name (strerror errno)))
+        (format *error-output* "tail: ~a: ~a~%" name
+                (conslib.common:strerror conslib.common:errno)))
       (not kind))))
 
-(defun tail (files &key lines bytes from-start quiet verbose zero-terminated
-                        (stream *standard-output*))
+(defun tail:tail (files &key lines bytes from-start quiet verbose
+                             zero-terminated
+                             (stream *standard-output*))
   "Write the last part of FILES to STREAM and return the exit status, 0 or 1.
 
 FILES           is a path, a list of paths, or NIL or \"-\" for standard input.
@@ -59,12 +61,12 @@ ZERO-TERMINATED means that lines end in NUL."
          (delim (and (not bytes) (if zero-terminated 0 10)))
          (headers (or verbose (and (not quiet) (rest items))))
          (status 0))
-    (call-with-output-fd
+    (conslib.io:call-with-output-fd
      stream
      (lambda (out)
        (loop for item in items
              for header = (and headers :first) then (and headers :next)
-             unless (call-with-input-item
+             unless (conslib.util:call-with-input-item
                      "tail" item out header
                      (lambda (name fd)
                        (%tail-one name fd out count delim from-start)))
@@ -77,15 +79,15 @@ ZERO-TERMINATED means that lines end in NUL."
 (defun %tail-start (octets count delim from-start)
   "Return where the part of OCTETS that is asked for begins."
   (declare (type (simple-array (unsigned-byte 8) (*)) octets)
-           (type index count)
+           (type conslib.common:index count)
            (type (or null (unsigned-byte 8)) delim))
   (if from-start
-      (skip-units octets count delim)
-      (let ((units (count-units octets delim)))
-        (declare (type index units))
-        (skip-units octets (max 0 (- units count)) delim))))
+      (conslib.lastn:skip-units octets count delim)
+      (let ((units (conslib.lastn:count-units octets delim)))
+        (declare (type conslib.common:index units))
+        (conslib.lastn:skip-units octets (max 0 (- units count)) delim))))
 
-(defun tail-string (input &key lines bytes from-start zero-terminated)
+(defun tail:tail-string (input &key lines bytes from-start zero-terminated)
   "Return the last part of INPUT, a string or a vector of octets.
 
 LINES           is how many lines to return, 10 if neither it nor BYTES is set.
@@ -100,9 +102,9 @@ character that is cut in two becomes a question mark."
   (let* ((number (min (or bytes lines 10) most-positive-fixnum))
          (count (if from-start (max 0 (1- number)) number))
          (delim (and (not bytes) (if zero-terminated 0 10))))
-    (input-part input
-                (lambda (octets)
-                  (values (%tail-start octets count delim from-start)
-                          (length octets))))))
-
-;;; lisp.cl ends here
+    (conslib.lastn:input-part input
+                              (lambda (octets)
+                                (values
+                                 (%tail-start octets count delim from-start)
+                                 (length octets))))))
+;;; repl.cl ends here

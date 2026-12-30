@@ -92,7 +92,7 @@
                "stat"
                "stdbuf"
                "stty"
-               "tail/api"
+               "tail"
                "tee"
                "timeout"
                "true/api"

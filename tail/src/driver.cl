@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :tail.cli)
+(in-package #:tail.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -87,10 +87,10 @@ could be read."
 (defun %try-inotify (specs)
   "Watch the files of SPECS with inotify for as long as that works."
   (declare (type list specs))
-  (multiple-value-bind (fd errno) (open-notify)
+  (multiple-value-bind (fd errno) (sb-notify:open-notify)
     (when fd
       (unwind-protect (%tail-forever-inotify fd specs)
-        (close-notify fd)))
+        (sb-notify:close-notify fd)))
     (diag "inotify cannot be used, reverting to polling~@[: ~a~]"
           (and errno (strerror errno)))))
 
