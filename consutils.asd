@@ -63,7 +63,7 @@
                "basenc"
                "cat/cli"
                "chroot/cli"
-               "cut"
+               "cut/cli"
                "date"
                "dirname"
                "du"

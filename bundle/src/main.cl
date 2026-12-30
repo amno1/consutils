@@ -36,7 +36,7 @@
    (cons "basenc"   #'basenc::main)
    (cons "cat"      #'cat.cli::main)
    (cons "chroot"   #'chroot.cli::main)
-   (cons "cut"      #'cut::main)
+   (cons "cut"      #'cut.cli::main)
    (cons "date"     #'date::main)
    (cons "dirname"  #'dirname::main)
    (cons "du"       #'du::main)

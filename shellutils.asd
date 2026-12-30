@@ -61,7 +61,7 @@
                "basenc/api"
                "cat"
                "chroot"
-               "cut/api"
+               "cut"
                "date/api"
                "dirname/api"
                "du/api"

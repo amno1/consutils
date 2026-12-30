@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -62,4 +62,28 @@
    #:cut-fd-parallel
    #:cut-octets))
 
-;;; packages-api.cl ends here
+;;; The package CUT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:cut.driver
+  (:use #:cl #:cut.api)
+  (:import-from #:conslib.common
+   #:cstring
+   #:cstr
+   #:string-bytes
+   #:to-octets
+   #:utf8-locale-p
+   #:program-usage-failure
+   #:argmatch
+   #:argmatch-message
+   #:*help-header*
+   #:define-main
+   #:usage-failure
+   #:with-help-and-version
+   #:quote-name
+   #:diag
+   #:strerror
+   #:*invocation-name*
+   #:with-cli-args
+   #:print-version-info))
+
+;;; packages-private.cl ends here

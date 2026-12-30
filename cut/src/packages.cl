@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of cut for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,35 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:cut.cli
-  (:nicknames #:cut)
-  (:use #:cl #:cut.api)
-  (:import-from #:conslib.common
-   #:cstring
-   #:cstr
-   #:string-bytes
-   #:to-octets
-   #:utf8-locale-p
-   #:program-usage-failure
-   #:argmatch
-   #:argmatch-message
-   #:*help-header*
-   #:define-main
-   #:usage-failure
-   #:with-help-and-version
-   #:quote-name
-   #:diag
-   #:strerror
-   #:*invocation-name*
-   #:with-cli-args
-   #:print-version-info)
+;;; The package CUT holds what a Lisp program needs, nothing else.
+(defpackage #:cut
+  (:use)
   (:export
-   #:cut-config
-   #:make-cut-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:cut
+   #:cut-string))
 
 ;;; packages.cl ends here

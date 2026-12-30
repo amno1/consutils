@@ -20,7 +20,7 @@
 ;;; startup overhead).
 ;;;
 ;;; Usage from REPL:
-;;;   (asdf:load-system "cut")
+;;;   (asdf:load-system "cut/cli")
 ;;;   (asdf:load-system "trivial-benchmark")
 ;;;   (load "cut/tests/bench/benchmark.cl")
 ;;;   (cut-benchmark:cut-suite :iterations 20)
@@ -101,10 +101,10 @@
         (* 0.5d0 (+ (nth (1- mid) sorted) (nth mid sorted))))))
 
 (defun %make-plan (flags &key (scanner :default))
-  (multiple-value-bind (config action) (cut:parse-cli-args flags)
+  (multiple-value-bind (config action) (cut.cli:parse-cli-args flags)
     (when action
       (error "Unexpected CLI action ~a for flags ~s" action flags))
-    (let ((plan (cut::%config-plan config)))
+    (let ((plan (cut.driver::%config-plan config)))
       (when (null scanner)
         (setf (cut.api::cut-plan-scanner plan) nil))
       plan)))

@@ -36,6 +36,9 @@
    #:cat-string)
   (:import-from #:chroot
    #:chroot)
+  (:import-from #:cut
+   #:cut
+   #:cut-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :cut)
+(in-package #:cut.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

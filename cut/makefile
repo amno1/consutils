@@ -9,7 +9,7 @@ all: ../bin/cut
 	@mkdir -p ../bin
 	rm -f ../bin/cut
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "cut")'
+		--eval '(build-program "cut/cli")'
 
 # The mask kernels and the scanner against the scalar code.
 test-masks:
