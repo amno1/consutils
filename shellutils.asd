@@ -30,7 +30,7 @@
                     "groups" "head" "hostid" "id" "lbracket" "link" "logname"
                     "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
                     "printf" "pwd" "readlink" "runcon" "seq" "sleep"
-                    "stat" "stdbuf" "stty" "tee" "timeout" "true" "tty"
+                    "stat" "stdbuf" "stty" "tail" "tee" "timeout" "true" "tty"
                     "uname" "unlink" "uptime" "users" "wc" "who" "whoami"
                     "yes"))
         (let ((dir (merge-pathnames
@@ -92,6 +92,7 @@
                "stat/api"
                "stdbuf/api"
                "stty/api"
+               "tail/api"
                "tee/api"
                "timeout/api"
                "true/api"

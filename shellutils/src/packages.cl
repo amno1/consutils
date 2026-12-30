@@ -19,6 +19,9 @@
 (defpackage #:shellutils
   (:use #:cl)
   (:shadow #:sleep)
+  (:import-from #:tail
+   #:tail
+   #:tail-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -63,6 +66,8 @@
    #:stat
    #:stdbuf
    #:stty
+   #:tail
+   #:tail-string
    #:tee
    #:test
    #:timeout

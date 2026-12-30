@@ -42,7 +42,7 @@
          "echo" "env" "expr" "factor" "false" "groups" "head" "hostid" "id"
          "lbracket" "link" "logname" "nice" "nohup" "nproc" "pathchk"
          "pinky" "printenv" "printf" "pwd" "readlink" "runcon" "seq"
-         "sleep" "stat" "stdbuf" "stty" "tee" "timeout" "true" "tty"
+         "sleep" "stat" "stdbuf" "stty" "tail" "tee" "timeout" "true" "tty"
          "uname" "unlink" "uptime" "users" "wordcount" "who" "whoami" "yes")))
   (dolist (d api-dirs)
     (let ((u (string-upcase d)))
@@ -50,25 +50,33 @@
              (find-package (format nil "~a.API" u)))
       (check (format nil "pkg ~a.cli not loaded" d)
              (null (find-package (format nil "~a.CLI" u))))
-      (check (format nil "pkg ~a CLI nickname not loaded" d)
-             (null (find-package u)))))
+      ;; The package TAIL is tail's Lisp package, checked below.
+      (unless (string= d "tail")
+        (check (format nil "pkg ~a CLI nickname not loaded" d)
+               (null (find-package u))))))
+  (let ((names '()))
+    (do-external-symbols (s "TAIL")
+      (push (symbol-name s) names))
+    (check "tail exports only tail and tail-string"
+           (equal (sort names #'string<) '("TAIL" "TAIL-STRING"))))
   (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
 
-;;; 2. Exports check: exact 52 commands exported and fboundp
+;;; 2. Exports check: exact 54 functions exported and fboundp
 (let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
                   "cut" "cut-string" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
                   "groups" "head" "hostid" "id" "link" "logname" "nice" "nohup"
                   "nproc"
                   "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
                   "runcon"
-                  "seq" "sleep" "stat" "stdbuf" "stty" "tee" "test" "timeout"
+                  "seq" "sleep" "stat" "stdbuf" "stty" "tail" "tail-string"
+                  "tee" "test" "timeout"
                   "true" "tty" "uname" "unlink" "uptime" "users" "wc" "who"
                   "whoami" "yes" "["))
       (actual nil))
   (do-external-symbols (s :shellutils)
     (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 52 exports"
+  (check-equal "exactly 54 exports"
                (sort actual #'string<)
                (sort (copy-list expected) #'string<)))
 
@@ -270,6 +278,65 @@
                (with-output-to-string (s)
                  (shellutils:head f3 :bytes -4 :stream s))
                (format nil "one~%"))
+
+  ;; tail
+  (check-equal "tail lines"
+               (with-output-to-string (s)
+                 (shellutils:tail f3 :lines 1 :stream s))
+               (format nil "two~%"))
+  (check-equal "tail from the second line"
+               (with-output-to-string (s)
+                 (shellutils:tail f3 :lines 2 :from-start t :stream s))
+               (format nil "two~%"))
+  (check-equal "tail bytes"
+               (with-output-to-string (s)
+                 (shellutils:tail f3 :bytes 2 :stream s))
+               (format nil "o~%"))
+
+  ;; tail-string
+  (let ((text (format nil "one~%two~%three")))
+    (check-equal "tail-string last line"
+                 (shellutils:tail-string text :lines 1)
+                 "three")
+    (check-equal "tail-string from the second line"
+                 (shellutils:tail-string text :lines 2 :from-start t)
+                 (format nil "two~%three"))
+    (check-equal "tail-string bytes"
+                 (shellutils:tail-string text :bytes 3)
+                 "ree")
+    (check-equal "tail-string no lines"
+                 (shellutils:tail-string text :lines 0)
+                 "")
+    (check-equal "tail-string more lines than there are"
+                 (shellutils:tail-string text :lines 9)
+                 text)
+    (check-equal "tail-string of nothing"
+                 (shellutils:tail-string "" :lines 3)
+                 "")
+    (check-equal "tail-string cut character"
+                 (shellutils:tail-string "aå" :bytes 1)
+                 "?")
+    (check "tail-string octets"
+           (equalp (shellutils:tail-string
+                    (coerce #(1 10 2 10) '(vector (unsigned-byte 8))) :lines 1)
+                   #(2 10))))
+  ;; It must give what TAIL gives for a file with the same text.
+  (dolist (text (list "" "a" (format nil "a~%") (format nil "~%~%")
+                      (format nil "one~%two~%three")
+                      (format nil "one~%two~%three~%")
+                      (format nil "a~cb~cc" #\Nul #\Nul)))
+    (with-open-file (out f3 :direction :output :if-exists :supersede)
+      (write-string text out))
+    (dolist (count '(0 1 2 3 9))
+      (dolist (options (list (list :lines count)
+                             (list :lines count :from-start t)
+                             (list :bytes count)
+                             (list :bytes count :from-start t)
+                             (list :lines count :zero-terminated t)))
+        (check-equal (format nil "tail-string as tail ~s ~s" text options)
+                     (apply #'shellutils:tail-string text options)
+                     (with-output-to-string (s)
+                       (apply #'shellutils:tail f3 :stream s options))))))
 
   ;; tee
   (let ((tout (with-output-to-string (s)
