@@ -48,3 +48,18 @@
                 :components ((src "packages-api")
                              (src "api")
                              (src "lisp")))))
+
+(defsystem :tail
+  :description "tail program"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:tail/api "sb-posix" "conslib/common" "conslib/cli"
+               "conslib/duration" "conslib/filesystems" "conslib/util"
+               "sb-notify")
+  :build-operation program-op
+  :build-pathname "../bin/tail"
+  :entry-point "tail.cli::main"
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")))))
