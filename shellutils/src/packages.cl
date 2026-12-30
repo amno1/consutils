@@ -132,6 +132,9 @@
    #:uname-string)
   (:import-from #:unlink
    #:unlink)
+  (:import-from #:uptime
+   #:uptime
+   #:uptime-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -216,6 +219,7 @@
    #:uname-string
    #:unlink
    #:uptime
+   #:uptime-string
    #:users
    #:wc
    #:who

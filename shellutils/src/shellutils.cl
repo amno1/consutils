@@ -121,12 +121,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun uptime (&key (utmp-file uptime.api:+utmp-file+) check-pids
-                    (stream *standard-output*))
-  "Report system uptime, logged-in user count, and load averages to STREAM.
-Returns the exit status (0 on success)."
-  (uptime.api:uptime-driver utmp-file check-pids :stream stream))
-
 (defun users (&key (utmp-file users.api:+utmp-file+) check-pids
                    (stream *standard-output*))
   "Return a sorted list of login names of currently logged-in users and

@@ -99,7 +99,7 @@
                "tty"
                "uname"
                "unlink"
-               "uptime/api"
+               "uptime"
                "users/api"
                "wordcount/api"
                "who/api"

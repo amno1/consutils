@@ -11,7 +11,7 @@ all: ../bin/uptime
 	@mkdir -p ../bin
 	rm -f ../bin/uptime
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "uptime")'
+		--eval '(build-program "uptime/cli")'
 
 clean:
 	rm -f ../bin/uptime *.fasl src/*.fasl

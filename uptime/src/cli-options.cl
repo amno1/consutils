@@ -14,7 +14,7 @@
 
 ;;; Code:
 
-(in-package :uptime)
+(in-package #:uptime.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

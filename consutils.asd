@@ -101,7 +101,7 @@
                "tty/cli"
                "uname/cli"
                "unlink/cli"
-               "uptime"
+               "uptime/cli"
                "users"
                "who"
                "whoami"

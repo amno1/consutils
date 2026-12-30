@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -48,4 +48,18 @@
    #:print-uptime
    #:uptime-driver))
 
-;;; packages-api.cl ends here
+;;; The package UPTIME.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:uptime.driver
+  (:use #:cl #:uptime.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version)
+  (:import-from #:conslib.utmp
+   #:run-with-utmp-operand))
+
+;;; packages-private.cl ends here

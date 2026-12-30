@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of uptime for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,33 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:uptime.cli
-  (:nicknames #:uptime)
-  (:use #:cl #:uptime.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:parse-standard-args
-   #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:conslib.utmp
-   #:run-with-utmp-operand)
+;;; The package UPTIME holds what a Lisp program needs, nothing else.
+(defpackage #:uptime
+  (:use)
   (:export
-   #:utmp-entry
-   #:+user-process+
-   #:+boot-time+
-   #:+utmp-file+
-   #:+wtmp-file+
-   #:read-utmp
-   #:get-loadavg
-   #:user-process-count
-   #:last-boot-time
-   #:compute-uptime
-   #:print-uptime
-   #:uptime-driver
-   #:print-help
-   #:print-version
-   #:main))
+   #:uptime
+   #:uptime-string))
 
 ;;; packages.cl ends here
