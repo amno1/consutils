@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -21,4 +21,23 @@
   (:export
    #:link-file))
 
-;;; packages-api.cl ends here
+;;; The package LINK.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:link.driver
+  (:use #:cl #:link.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:+exit-failure+
+   #:+lc-all+
+   #:%setlocale
+   #:define-main
+   #:diag-errno
+   #:parse-standard-args
+   #:program-usage-failure
+   #:quote-arg
+   #:quoteaf-arg
+   #:print-version-info
+   #:with-help-and-version))
+
+;;; packages-private.cl ends here

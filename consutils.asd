@@ -77,7 +77,7 @@
                "hostid/cli"
                "id/cli"
                "lbracket/cli"
-               "link"
+               "link/cli"
                "logname"
                "nice"
                "nohup"

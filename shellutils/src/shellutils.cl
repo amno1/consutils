@@ -116,14 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun link (file1 file2)
-  "Create a hard link FILE2 pointing to FILE1. Returns T."
-  (let ((errno (link.api:link-file file1 file2)))
-    (when errno
-      (error "link: cannot create link ~a to ~a: ~a"
-             file2 file1 (strerror errno))))
-  t)
-
 (defun logname (&key stream)
   "Return the current user's login name (via getlogin())."
   (let ((name (logname.api:login-name)))

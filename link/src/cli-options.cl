@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :link)
+(in-package #:link.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

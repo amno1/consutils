@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of link for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,29 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:link.cli
-  (:nicknames #:link)
-  (:use #:cl #:link.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:+exit-failure+
-   #:+lc-all+
-   #:%setlocale
-   #:define-main
-   #:diag-errno
-   #:parse-standard-args
-   #:program-usage-failure
-   #:quote-arg
-   #:quoteaf-arg
-   #:print-version-info
-   #:with-help-and-version)
+;;; The package LINK holds what a Lisp program needs, nothing else.
+(defpackage #:link
+  (:use)
   (:export
-   #:link-file
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:link))
 
 ;;; packages.cl ends here

@@ -75,7 +75,7 @@
                "hostid"
                "id"
                "lbracket"
-               "link/api"
+               "link"
                "logname/api"
                "nice/api"
                "nohup/api"

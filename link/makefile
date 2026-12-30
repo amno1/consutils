@@ -10,7 +10,7 @@ all: ../bin/link
 	@mkdir -p ../bin
 	rm -f ../bin/link
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "link")'
+		--eval '(build-program "link/cli")'
 
 clean:
 	rm -f ../bin/link

@@ -74,6 +74,8 @@
   (:import-from #:lbracket
    #:test
    #:[)
+  (:import-from #:link
+   #:link)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
