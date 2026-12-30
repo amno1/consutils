@@ -10,7 +10,7 @@ all: ../bin/nproc
 	@mkdir -p ../bin
 	rm -f ../bin/nproc
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "nproc")'
+		--eval '(build-program "nproc/cli")'
 
 clean:
 	rm -f ../bin/nproc src/*.fasl

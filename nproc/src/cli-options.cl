@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :nproc)
+(in-package #:nproc.driver)
 
 (defstruct (nproc-config (:copier nil))
   (action :run :type (member :run :help :version))

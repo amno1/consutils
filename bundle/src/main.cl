@@ -53,7 +53,7 @@
    (cons "logname"  #'logname.cli::main)
    (cons "nice"     #'nice.cli::main)
    (cons "nohup"    #'nohup.cli::main)
-   (cons "nproc"    #'nproc::main)
+   (cons "nproc"    #'nproc.cli::main)
    (cons "pathchk"  #'pathchk::main)
    (cons "pinky"    #'pinky::main)
    (cons "printenv" #'printenv::main)

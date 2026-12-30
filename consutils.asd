@@ -81,7 +81,7 @@
                "logname/cli"
                "nice/cli"
                "nohup/cli"
-               "nproc"
+               "nproc/cli"
                "pathchk"
                "pinky"
                "printenv"

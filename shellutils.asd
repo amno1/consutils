@@ -79,7 +79,7 @@
                "logname"
                "nice"
                "nohup"
-               "nproc/api"
+               "nproc"
                "pathchk/api"
                "pinky/api"
                "printenv/api"

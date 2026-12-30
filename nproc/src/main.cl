@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :nproc)
+(in-package #:nproc.driver)
 
 (define-main ("nproc")
   (%setlocale +lc-all+ "")

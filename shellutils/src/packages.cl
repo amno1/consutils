@@ -84,6 +84,9 @@
    #:nice-string)
   (:import-from #:nohup
    #:nohup)
+  (:import-from #:nproc
+   #:nproc
+   #:nproc-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -132,6 +135,7 @@
    #:nice-string
    #:nohup
    #:nproc
+   #:nproc-string
    #:pathchk
    #:pinky
    #:printenv

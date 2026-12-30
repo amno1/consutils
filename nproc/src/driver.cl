@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :nproc)
+(in-package #:nproc.driver)
 
 (defun run (config &key (out-fd 1))
   "Print the number of processing units; returns the exit status."

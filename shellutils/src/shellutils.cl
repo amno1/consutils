@@ -116,19 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun nproc (&key all (ignore 0) (environment #'sb-ext:posix-getenv) stream)
-  "Return the number of installed (when ALL) or available processing units,
-minus IGNORE (clamped to at least 1)."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((count (nproc.api:num-processors (if all :all :current)
-                                         :environment environment)))
-    (setf count (max 1 (- count ignore)))
-    (when stream
-      (format stream "~d~%" count))
-    count))
-
 (defun pathchk (names &key portability extra-portability)
   "Validate filename(s) NAMES for validity and optional POSIX (-p) and
 leading-hyphen/empty (-P) portability. Returns (VALUES OK-P INVALID-NAMES)."

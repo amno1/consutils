@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of nproc for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,46 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nproc.cli
-  (:nicknames #:nproc)
-  (:use #:cl #:nproc.api)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:with-cstrings
-   #:quote-arg
-   #:print-version-info
-   #:*invocation-name*
-   #:program-usage-failure
-   #:maybe-exit
-   #:+exit-failure+
-   #:+lc-all+
-   #:%setlocale
-   #:with-help-and-version
-   #:diag
-   #:diag-errno
-   #:integer-octets
-   #:*out*
-   #:out-byte
-   #:out-octets
-   #:flush-output-buffer)
+;;; The package NPROC holds what a Lisp program needs, nothing else.
+(defpackage #:nproc
+  (:use)
   (:export
-   #:num-processors
-   #:affinity-count
-   #:cgroup-cpu-quota
-   #:parse-omp-threads
-   #:parse-cli-args
-   #:nproc-config
-   #:make-nproc-config
-   #:nproc-config-action
-   #:nproc-config-mode
-   #:nproc-config-ignore
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:nproc
+   #:nproc-string))
 
 ;;; packages.cl ends here

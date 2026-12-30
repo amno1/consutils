@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of nproc's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,28 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nproc.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p
-   #:whitespace-char-p)
-  (:import-from #:conslib.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:%sysconf
-   #:%sched-getaffinity
-   #:%sched-getscheduler
-   #:online-processors
-   #:parse-mount-line
-   #:+ulong-max+)
+;;; The package NPROC.CLI is for a program that runs the command line, as
+;;; the program nproc does.
+(defpackage #:nproc.cli
+  (:use)
+  (:import-from #:nproc.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:num-processors
-   #:affinity-count
-   #:cgroup-cpu-quota
-   #:parse-omp-threads
-   #:skip-ascii-whitespace
-   #:parse-clamped-ulong))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

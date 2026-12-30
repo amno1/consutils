@@ -34,22 +34,40 @@
   :depends-on ("sb-posix" "character-classes" "conslib/common")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "api")))))
 
+(defsystem :nproc/repl
+  :description "nproc program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :nproc/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :nproc
+  :description "nproc program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:nproc/repl))
+
+(defsystem :nproc/cli
   :description "nproc program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:nproc/api "character-classes" "conslib/common" "conslib/cli")
+  :depends-on (:nproc "conslib/cli" "character-classes" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/nproc"
-  :entry-point "nproc::main"
+  :entry-point "nproc.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))
