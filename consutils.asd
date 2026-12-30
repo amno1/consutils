@@ -106,7 +106,7 @@
                "who/cli"
                "whoami/cli"
                "wordcount"
-               "yes")
+               "yes/cli")
   :build-operation program-op
   :build-pathname "bin/consutils"
   :entry-point "consutils::main"

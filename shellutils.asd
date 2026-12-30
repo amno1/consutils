@@ -104,7 +104,7 @@
                "wordcount/api"
                "who"
                "whoami"
-               "yes/api")
+               "yes")
   :components ((:module "shellutils/src"
                 :serial t
                 :components ((src "packages")

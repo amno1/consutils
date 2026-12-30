@@ -144,6 +144,9 @@
   (:import-from #:whoami
    #:whoami
    #:whoami-string)
+  (:import-from #:yes
+   #:yes
+   #:yes-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -237,6 +240,7 @@
    #:whoami
    #:whoami-string
    #:yes
+   #:yes-string
    #:[))
 
 ;;; packages.cl ends here

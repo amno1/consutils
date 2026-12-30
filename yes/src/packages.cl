@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of yes for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,27 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:yes.cli
-  (:nicknames #:yes)
-  (:use #:cl #:yes.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:*program-name*
-   #:define-main
-   #:strerror
-   #:system-octets
-   #:usage-failure
-   #:parse-standard-args
-   #:print-version-info
-   #:with-help-and-version)
+;;; The package YES holds what a Lisp program needs, nothing else.
+(defpackage #:yes
+  (:use)
   (:export
-   #:build-yes-pattern
-   #:build-filled-buffer
-   #:run
-   #:print-help
-   #:print-version
-   #:usage-failure
-   #:main))
+   #:yes
+   #:yes-string))
 
 ;;; packages.cl ends here

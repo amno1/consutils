@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -41,4 +41,20 @@
    #:build-filled-buffer
    #:write-forever))
 
-;;; packages-api.cl ends here
+;;; The package YES.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:yes.driver
+  (:use #:cl #:yes.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:*program-name*
+   #:define-main
+   #:strerror
+   #:system-octets
+   #:usage-failure
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version))
+
+;;; packages-private.cl ends here

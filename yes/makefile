@@ -10,7 +10,7 @@ all: ../bin/yes
 	@mkdir -p ../bin
 	rm -f ../bin/yes
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "yes")'
+		--eval '(build-program "yes/cli")'
 
 clean:
 	rm -f ../bin/yes src/*.fasl

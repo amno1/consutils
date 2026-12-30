@@ -79,7 +79,7 @@
    (cons "wc"       #'wordcount::main)
    (cons "who"      #'who.cli::main)
    (cons "whoami"   #'whoami.cli::main)
-   (cons "yes"      #'yes::main))
+   (cons "yes"      #'yes.cli::main))
   "Alist mapping applet names to their CLI entry-point functions.")
 
 (defun %print-usage (prog)

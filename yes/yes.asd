@@ -24,22 +24,40 @@
   :depends-on ("sb-posix" "conslib/common" "conslib/io")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "api")
                              (src "fastio")))))
 
-(defsystem :yes
-  :description "Yes program"
+(defsystem :yes/repl
+  :description "yes program, as a function; no command line"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:yes/api "sb-posix" "conslib/common" "conslib/cli")
-  :build-operation program-op
-  :build-pathname "../bin/yes"
-  :entry-point "yes::main"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :yes/api)
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")
-                             (src "cli-options")
+                             (src "repl")))))
+
+(defsystem :yes
+  :description "yes program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:yes/repl))
+
+(defsystem :yes/cli
+  :description "yes program"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:yes "conslib/cli" "sb-posix" "conslib/common")
+  :build-operation program-op
+  :build-pathname "../bin/yes"
+  :entry-point "yes.cli::main"
+  :components ((:module "src"
+                :serial t
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

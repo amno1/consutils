@@ -159,39 +159,4 @@ formatted lines to STREAM when non-nil."
                     counts (and path (plusp (length path)) path)))))
       (values results any-errors))))
 
-(defun %yes-lines (line count stream)
-  "Write LINE to STREAM COUNT times, or without end when COUNT is NIL."
-  ;; Public Lisp API: the count and stream are of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((filled (yes.api:build-filled-buffer line))
-         (per-write (floor (length filled) (length line))))
-    (if count
-        (multiple-value-bind (writes rest) (floor (max 0 count) per-write)
-          (dotimes (i writes)
-            (write-string filled stream))
-          (write-string filled stream :end (* rest (length line)))
-          t)
-        (loop (write-string filled stream)))))
-
-(defun yes (&key (operands '("y")) count (stream *standard-output*))
-  "Output OPERANDS (default \"y\") repeatedly (COUNT times when COUNT is given,
-otherwise indefinitely) to STREAM. Without COUNT, writing to standard output
-ends only when it fails, and returns the errno."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (unless stream
-    (return-from yes nil))
-  (let ((line (yes.api:build-yes-pattern
-               (or (mapcar #'princ-to-string (%ensure-list operands))
-                   '("y"))))
-        (target (resolve-stream stream)))
-    (if (and (null count)
-             (typep target 'sb-sys:fd-stream)
-             (eql (sb-sys:fd-stream-fd target) 1))
-        (progn
-          (finish-output target)
-          (yes.api:write-forever (%encode line (%text-format line))))
-        (%yes-lines line count stream))))
-
 ;;; shellutils.cl ends here
