@@ -58,7 +58,7 @@
    (cons "pinky"    #'pinky.cli::main)
    (cons "printenv" #'printenv.cli::main)
    (cons "printf"   #'printf.cli::main)
-   (cons "pwd"      #'pwd::main)
+   (cons "pwd"      #'pwd.cli::main)
    (cons "readlink" #'readlink::main)
    (cons "runcon"   #'runcon::main)
    (cons "seq"      #'seq::main)

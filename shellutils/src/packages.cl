@@ -98,6 +98,9 @@
   (:import-from #:printf
    #:printf
    #:printf-string)
+  (:import-from #:pwd
+   #:pwd
+   #:pwd-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -155,6 +158,7 @@
    #:printf
    #:printf-string
    #:pwd
+   #:pwd-string
    #:readlink
    #:runcon
    #:seq

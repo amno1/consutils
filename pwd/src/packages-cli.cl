@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of pwd's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,30 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:pwd.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:with-cstrings
-   #:clear-errno
-   #:errno
-   #:strerror
-   #:quote-arg
-   #:quoteaf-arg
-   #:st-dev
-   #:st-ino
-   #:sap-byte-string
-   #:byte-string
-   #:system-string
-   #:string-bytes
-   #:name-external-format
-   #:%close
-   #:%readdir
-   #:%closedir)
+;;; The package PWD.CLI is for a program that runs the command line, as
+;;; the program pwd does.
+(defpackage #:pwd.cli
+  (:use)
+  (:import-from #:pwd.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:logical-getcwd
-   #:valid-logical-path-p
-   #:physical-getcwd
-   #:robust-getcwd
-   #:current-directory))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

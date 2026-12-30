@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :pwd)
+(in-package #:pwd.driver)
 
 (defun run (config)
   "Print the current working directory according to CONFIG; return the exit

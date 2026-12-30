@@ -84,7 +84,7 @@
                "pinky"
                "printenv"
                "printf"
-               "pwd/api"
+               "pwd"
                "readlink/api"
                "runcon/api"
                "seq/api"

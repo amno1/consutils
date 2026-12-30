@@ -11,7 +11,7 @@ all: ../bin/pwd
 	@mkdir -p ../bin
 	rm -f ../bin/pwd
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "pwd")'
+		--eval '(build-program "pwd/cli")'
 
 clean:
 	rm -f ../bin/pwd *.fasl src/*.fasl

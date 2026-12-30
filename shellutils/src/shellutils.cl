@@ -116,13 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun pwd (&key logical physical stream)
-  "Return the current working directory string. If LOGICAL is true (and
-PHYSICAL is false), respects a valid $PWD."
-  (let* ((use-logical (and logical (not physical)))
-         (path (pwd.api:current-directory :logical use-logical)))
-    (%emit-text path stream t)))
-
 (defun readlink (files &key canonicalize canonicalize-existing
                             canonicalize-missing no-newline zero verbose
                             quoting-style stream)

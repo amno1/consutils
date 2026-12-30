@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of pwd for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,37 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:pwd.cli
-  (:nicknames #:pwd)
-  (:use #:cl #:pwd.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:print-version-info
-   #:define-main
-   #:write-names
-   #:diag
-   #:usage-failure
-   #:with-cli-args
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+
-   #:+exit-failure+)
+;;; The package PWD holds what a Lisp program needs, nothing else.
+(defpackage #:pwd
+  (:use)
   (:export
-   #:logical-getcwd
-   #:valid-logical-path-p
-   #:physical-getcwd
-   #:robust-getcwd
-   #:current-directory
-   #:run
-   #:print-help
-   #:print-version
-   #:pwd-config
-   #:make-pwd-config
-   #:pwd-config-action
-   #:pwd-config-logical
-   #:pwd-config-extra-args
-   #:parse-cli-args
-   #:main))
+   #:pwd
+   #:pwd-string))
 
 ;;; packages.cl ends here

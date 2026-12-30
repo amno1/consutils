@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :pwd)
+(in-package #:pwd.driver)
 
 (define-main ("pwd")
   (%setlocale +lc-all+ "")

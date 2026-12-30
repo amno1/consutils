@@ -86,7 +86,7 @@
                "pinky/cli"
                "printenv/cli"
                "printf/cli"
-               "pwd"
+               "pwd/cli"
                "readlink"
                "runcon"
                "seq"

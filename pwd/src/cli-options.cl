@@ -23,7 +23,7 @@
 
 ;;; Code:
 
-(in-package :pwd)
+(in-package #:pwd.driver)
 
 (defstruct (pwd-config (:copier nil))
   (action :run :type (member :run :help :version))
