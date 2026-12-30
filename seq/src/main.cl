@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :seq)
+(in-package #:seq.driver)
 
 (define-main ("seq")
   (setf *locale-ok* (not (null (%setlocale +lc-all+ ""))))

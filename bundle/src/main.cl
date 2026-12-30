@@ -61,7 +61,7 @@
    (cons "pwd"      #'pwd.cli::main)
    (cons "readlink" #'readlink.cli::main)
    (cons "runcon"   #'runcon.cli::main)
-   (cons "seq"      #'seq::main)
+   (cons "seq"      #'seq.cli::main)
    (cons "sleep"    #'sleep::main)
    (cons "stat"     #'stat::main)
    (cons "stdbuf"   #'stdbuf::main)

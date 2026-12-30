@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :seq)
+(in-package #:seq.driver)
 
 (defun %parse-or-die (arg)
   (declare (type string arg))

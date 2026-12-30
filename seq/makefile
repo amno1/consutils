@@ -10,7 +10,7 @@ all: ../bin/seq
 	@mkdir -p ../bin
 	rm -f ../bin/seq
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "seq")'
+		--eval '(build-program "seq/cli")'
 
 clean:
 	rm -f ../bin/seq src/*.fasl

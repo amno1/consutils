@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :seq)
+(in-package #:seq.driver)
 
 (defstruct (seq-config (:copier nil))
   (action :seq :type (member :seq :help :version))

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -68,6 +68,36 @@
    #:*out-stream*
    #:*exit-on-error*
    #:exit-error
-   #:exit-error-code))
+   #:exit-error-code
 
-;;; packages-api.cl ends here
+   ;; For seq.driver.
+   #:with-cstrings
+   #:%setlocale
+   #:*locale-ok*
+   #:+exit-failure+
+   #:+lc-all+))
+
+;;; The package SEQ.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:seq.driver
+  (:use #:cl #:seq.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:with-cli-args
+   #:*invocation-name*
+   #:program-usage-failure
+   #:quote-arg
+   #:print-version-info
+   #:string-bytes
+   #:with-help-and-version)
+  (:import-from #:seq.api
+   #:with-cstrings
+   #:%setlocale
+   #:*locale-ok*
+   #:+exit-failure+
+   #:+lc-all+))
+
+;;; packages-private.cl ends here

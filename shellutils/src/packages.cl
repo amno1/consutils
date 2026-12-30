@@ -107,6 +107,9 @@
   (:import-from #:runcon
    #:runcon
    #:runcon-string)
+  (:import-from #:seq
+   #:seq
+   #:seq-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -170,6 +173,7 @@
    #:runcon
    #:runcon-string
    #:seq
+   #:seq-string
    #:sleep
    #:stat
    #:stdbuf

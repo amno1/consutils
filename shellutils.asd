@@ -87,7 +87,7 @@
                "pwd"
                "readlink"
                "runcon"
-               "seq/api"
+               "seq"
                "sleep/api"
                "stat/api"
                "stdbuf/api"

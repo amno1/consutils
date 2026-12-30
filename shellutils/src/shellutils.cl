@@ -116,54 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun seq (last-or-args &key first increment format equal-width
-                              (separator (string #\Newline))
-                              (stream *standard-output*))
-  "Print numbers from FIRST to LAST in steps of INCREMENT to STREAM.
-LAST-OR-ARGS may be LAST (number or string) or a list (FIRST LAST) or
-(FIRST INCREMENT LAST). Returns T."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((seq.api:*exit-on-error* nil)
-         (seq.api:*out-stream* stream)
-         (args
-          (cond ((listp last-or-args) (mapcar #'princ-to-string last-or-args))
-                (increment (list (princ-to-string (or first 1))
-                                 (princ-to-string increment)
-                                 (princ-to-string last-or-args)))
-                (first (list (princ-to-string first)
-                             (princ-to-string last-or-args)))
-                (t (list (princ-to-string last-or-args)))))
-         (nargs (length args)))
-    (multiple-value-bind (first-str step-str last-str)
-        (case nargs
-          (1 (values "1" "1" (first args)))
-          (2 (values (first args) "1" (second args)))
-          (3 (values (first args) (second args) (third args)))
-          (t (error "seq: expected 1..3 operands, got ~d" nargs)))
-      (let* ((fmt (when format (seq.api:validate-format format)))
-             (first-op (seq.api:scan-arg first-str))
-             (step-op (seq.api:scan-arg step-str))
-             (last-op (seq.api:scan-arg last-str)))
-        (when (zerop (seq.api:seq-operand-value step-op))
-          (error "seq: invalid zero increment value: ~s" step-str))
-        (cond
-          ((and (null fmt)
-                (not equal-width)
-                (string= step-str "1")
-                (seq.api:all-digits-p first-str)
-                (or (string-equal last-str "inf")
-                    (seq.api:all-digits-p last-str))
-                (= (length separator) 1)
-                (< (char-code (char separator 0)) 128))
-           (seq.api:seq-fast first-str last-str 1
-                             (char-code (char separator 0))))
-          (t
-           (seq.api:print-numbers first-op step-op last-op
-                                  fmt equal-width separator)))))
-    t))
-
 (defun sleep (&rest intervals)
   "Pause execution for the sum of INTERVALS (numbers or GNU duration strings
 like \"0.5s\", \"2m\", \"1h\"). Returns T."

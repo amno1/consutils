@@ -89,7 +89,7 @@
                "pwd/cli"
                "readlink/cli"
                "runcon/cli"
-               "seq"
+               "seq/cli"
                "sleep"
                "stat"
                "stdbuf"
