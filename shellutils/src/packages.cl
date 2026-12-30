@@ -111,6 +111,9 @@
   (:import-from #:seq
    #:seq
    #:seq-string)
+  (:import-from #:stat
+   #:stat
+   #:stat-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -177,6 +180,7 @@
    #:seq-string
    #:sleep
    #:stat
+   #:stat-string
    #:stdbuf
    #:stty
    #:tail

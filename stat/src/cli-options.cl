@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :stat)
+(in-package #:stat.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

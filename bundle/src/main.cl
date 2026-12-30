@@ -63,7 +63,7 @@
    (cons "runcon"   #'runcon.cli::main)
    (cons "seq"      #'seq.cli::main)
    (cons "sleep"    #'sleep.cli::main)
-   (cons "stat"     #'stat::main)
+   (cons "stat"     #'stat.cli::main)
    (cons "stdbuf"   #'stdbuf::main)
    (cons "stty"     #'stty::main)
    (cons "tail"     #'tail.cli::main)

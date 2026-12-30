@@ -91,7 +91,7 @@
                "runcon/cli"
                "seq/cli"
                "sleep/cli"
-               "stat"
+               "stat/cli"
                "stdbuf"
                "stty"
                "tail"

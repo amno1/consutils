@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -111,6 +111,59 @@
    #:*out-stream*
    #:*exit-on-error*
    #:exit-error
-   #:exit-error-code))
+   #:exit-error-code
 
-;;; packages-api.cl ends here
+   ;; For stat.driver.
+   #:with-cstrings
+   #:%setlocale
+   #:%tzset
+   #:+lc-all+
+   #:diag
+   #:diag-errno
+   #:make-stat-config
+   #:stat-config-action
+   #:stat-config-cached-mode
+   #:stat-config-file-system-p
+   #:stat-config-files
+   #:stat-config-follow-links-p
+   #:stat-config-format-str
+   #:stat-config-interpret-escapes-p
+   #:stat-config-terse-p
+   #:stat-config-trailing-delim))
+
+;;; The package STAT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:stat.driver
+  (:use #:cl #:stat.api)
+  (:import-from #:conslib.common
+   #:argmatch-message
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:program-usage-failure
+   #:with-cli-args
+   #:quoteaf-arg
+   #:print-version-info
+   #:argmatch
+   #:with-help-and-version)
+  (:import-from #:conslib.selinux
+   #:selinux-enabled-p)
+  (:import-from #:stat.api
+   #:with-cstrings
+   #:%setlocale
+   #:%tzset
+   #:+lc-all+
+   #:diag
+   #:diag-errno
+   #:make-stat-config
+   #:stat-config-action
+   #:stat-config-cached-mode
+   #:stat-config-file-system-p
+   #:stat-config-files
+   #:stat-config-follow-links-p
+   #:stat-config-format-str
+   #:stat-config-interpret-escapes-p
+   #:stat-config-terse-p
+   #:stat-config-trailing-delim))
+
+;;; packages-private.cl ends here

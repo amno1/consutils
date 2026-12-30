@@ -35,23 +35,41 @@
                "conslib/selinux" "conslib/util" "conslib/filesystems")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "printf")
                              (src "api")))))
 
+(defsystem :stat/repl
+  :description "stat program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :stat/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :stat
+  :description "stat program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:stat/repl))
+
+(defsystem :stat/cli
   :description "stat program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:stat/api "conslib/common" "conslib/cli" "conslib/selinux")
+  :depends-on (:stat "conslib/cli" "conslib/common" "conslib/selinux")
   :build-operation program-op
   :build-pathname "../bin/stat"
-  :entry-point "stat::main"
+  :entry-point "stat.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

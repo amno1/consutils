@@ -10,7 +10,7 @@ all: ../bin/stat
 	@mkdir -p ../bin
 	rm -f ../bin/stat
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "stat")'
+		--eval '(build-program "stat/cli")'
 
 clean:
 	rm -f ../bin/stat src/*.fasl

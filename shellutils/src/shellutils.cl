@@ -116,63 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun %stat-one-fs (file format escapes-p delim dereference)
-  "Print the status of the file system of FILE; return true on success."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((info (stat.api:query-statfs file)))
-    (and info
-         (not (stat.api:print-formatted
-               format t escapes-p delim file info dereference)))))
-
-(defun %stat-one-file (file formats mask escapes-p delim dereference cached)
-  "Print the status of FILE; return true on success.
-
-FORMATS is a cons of the format for most files and the one for devices."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((info (stat.api:query-statx file dereference (or cached :default)
-                                    mask)))
-    (and info
-         (let ((type (stat.api:mode-type (stat.api:statx-info-mode info))))
-           (not (stat.api:print-formatted
-                 (if (or (= type stat.api:+s-ifblk+)
-                         (= type stat.api:+s-ifchr+))
-                     (cdr formats)
-                     (car formats))
-                 nil escapes-p delim file info dereference))))))
-
-(defun stat (files &key dereference file-system format printf terse cached
-                        (stream *standard-output*))
-  "Display file or file system status for FILES (string or list of strings) to
-STREAM. Supports -L DEREFERENCE, -f FILE-SYSTEM, -c FORMAT, --printf PRINTF,
--t TERSE, and --cached. Returns T if all files succeeded."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((stat.api:*exit-on-error* nil)
-        (stat.api:*out-stream* stream)
-        (chosen (or printf format))
-        ;; The default formats end their own lines.
-        (delim (if (and format (not printf)) (string #\Newline) ""))
-        (ok t))
-    (stat.api:with-run-caches
-      (let* ((plain (or chosen
-                        (stat.api:default-format file-system terse nil)))
-             (formats (cons plain
-                            (or chosen
-                                (stat.api:default-format
-                                 file-system terse t))))
-             (mask (stat.api:format-to-mask plain)))
-        (dolist (file (%ensure-list files))
-          (unless (if file-system
-                      (%stat-one-fs file plain (not (null printf)) delim
-                                    dereference)
-                      (%stat-one-file file formats mask (not (null printf))
-                                      delim dereference cached))
-            (setf ok nil)))))
-    (stat.api:out-flush)
-    ok))
-
 (defun %stdbuf-mode (stream value)
   "Return the buffering mode that VALUE asks for on STREAM, or NIL when VALUE
 is NIL."

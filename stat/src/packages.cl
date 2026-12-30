@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of stat for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,64 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:stat.cli
-  (:nicknames #:stat)
-  (:use #:cl #:stat.api)
-  (:import-from #:conslib.common
-   #:argmatch-message
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:program-usage-failure
-   #:with-cli-args
-   #:quoteaf-arg
-   #:print-version-info
-   #:argmatch
-   #:with-help-and-version)
-  (:import-from #:conslib.selinux
-   #:selinux-enabled-p)
-  (:import-from #:stat.api
-   #:with-cstrings
-   #:%setlocale
-   #:%tzset
-   #:+lc-all+
-   #:diag
-   #:diag-errno
-   #:make-stat-config
-   #:stat-config-action
-   #:stat-config-cached-mode
-   #:stat-config-file-system-p
-   #:stat-config-files
-   #:stat-config-follow-links-p
-   #:stat-config-format-str
-   #:stat-config-interpret-escapes-p
-   #:stat-config-terse-p
-   #:stat-config-trailing-delim)
+;;; The package STAT holds what a Lisp program needs, nothing else.
+(defpackage #:stat
+  (:use)
   (:export
-   #:statx-info
-   #:statx-info-mode
-   #:statfs-info
-   #:query-statx
-   #:query-statfs
-   #:human-access
-   #:file-type-string
-   #:human-fstype
-   #:human-time
-   #:stat-config
-   #:make-stat-config
-   #:stat-config-action
-   #:stat-config-follow-links-p
-   #:stat-config-file-system-p
-   #:stat-config-terse-p
-   #:stat-config-interpret-escapes-p
-   #:stat-config-format-str
-   #:stat-config-trailing-delim
-   #:stat-config-cached-mode
-   #:stat-config-files
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:stat
+   #:stat-string))
 
 ;;; packages.cl ends here

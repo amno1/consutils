@@ -89,7 +89,7 @@
                "runcon"
                "seq"
                "sleep"
-               "stat/api"
+               "stat"
                "stdbuf/api"
                "stty/api"
                "tail/api"
