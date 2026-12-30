@@ -50,21 +50,24 @@
              (find-package (format nil "~a.API" u)))
       (check (format nil "pkg ~a.cli not loaded" d)
              (null (find-package (format nil "~a.CLI" u))))
-      ;; The package TAIL is tail's Lisp package, checked below.
-      (unless (string= d "tail")
+      ;; HEAD and TAIL are Lisp packages of their own, checked below.
+      (unless (member d '("head" "tail") :test #'string=)
         (check (format nil "pkg ~a CLI nickname not loaded" d)
                (null (find-package u))))))
-  (let ((names '()))
-    (do-external-symbols (s "TAIL")
-      (push (symbol-name s) names))
-    (check "tail exports only tail and tail-string"
-           (equal (sort names #'string<) '("TAIL" "TAIL-STRING"))))
+  (dolist (package '("HEAD" "TAIL"))
+    (let ((names '()))
+      (do-external-symbols (s package)
+        (push (symbol-name s) names))
+      (check (format nil "~(~a~) exports only its two functions" package)
+             (equal (sort names #'string<)
+                    (list package (format nil "~a-STRING" package))))))
   (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
 
-;;; 2. Exports check: exact 54 functions exported and fboundp
+;;; 2. Exports check: exact 55 functions exported and fboundp
 (let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
                   "cut" "cut-string" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
-                  "groups" "head" "hostid" "id" "link" "logname" "nice" "nohup"
+                  "groups" "head" "head-string" "hostid" "id"
+                  "link" "logname" "nice" "nohup"
                   "nproc"
                   "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
                   "runcon"
@@ -76,7 +79,7 @@
   (do-external-symbols (s :shellutils)
     (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 54 exports"
+  (check-equal "exactly 55 exports"
                (sort actual #'string<)
                (sort (copy-list expected) #'string<)))
 
@@ -292,6 +295,40 @@
                (with-output-to-string (s)
                  (shellutils:tail f3 :bytes 2 :stream s))
                (format nil "o~%"))
+
+  ;; head-string
+  (let ((text (format nil "one~%two~%three")))
+    (check-equal "head-string first line"
+                 (shellutils:head-string text :lines 1)
+                 (format nil "one~%"))
+    (check-equal "head-string all but the last line"
+                 (shellutils:head-string text :lines -1)
+                 (format nil "one~%two~%"))
+    (check-equal "head-string bytes"
+                 (shellutils:head-string text :bytes 2)
+                 "on")
+    (check-equal "head-string cut character"
+                 (shellutils:head-string "åa" :bytes 1)
+                 "?")
+    (check "head-string octets"
+           (equalp (shellutils:head-string
+                    (coerce #(1 10 2 10) '(vector (unsigned-byte 8))) :lines 1)
+                   #(1 10))))
+  ;; It must give what HEAD gives for a file with the same text.
+  (dolist (text (list "" "a" (format nil "a~%") (format nil "~%~%")
+                      (format nil "one~%two~%three")
+                      (format nil "one~%two~%three~%")
+                      (format nil "a~cb~cc" #\Nul #\Nul)))
+    (with-open-file (out f3 :direction :output :if-exists :supersede)
+      (write-string text out))
+    (dolist (count '(-9 -2 -1 0 1 2 9))
+      (dolist (options (list (list :lines count)
+                             (list :bytes count)
+                             (list :lines count :zero-terminated t)))
+        (check-equal (format nil "head-string as head ~s ~s" text options)
+                     (apply #'shellutils:head-string text options)
+                     (with-output-to-string (s)
+                       (apply #'shellutils:head f3 :stream s options))))))
 
   ;; tail-string
   (let ((text (format nil "one~%two~%three")))

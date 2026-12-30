@@ -19,6 +19,9 @@
 (defpackage #:shellutils
   (:use #:cl)
   (:shadow #:sleep)
+  (:import-from #:head
+   #:head
+   #:head-string)
   (:import-from #:tail
    #:tail
    #:tail-string)
@@ -47,6 +50,7 @@
    #:false
    #:groups
    #:head
+   #:head-string
    #:hostid
    #:id
    #:link
