@@ -124,3 +124,152 @@
           (t t))))
 
 
+;;; Printing
+
+(defun %check-spec (spec previous)
+  "Print what was added to the file of SPEC, with a header if PREVIOUS was
+another file.  Returns the file printed last."
+  (declare (type spec spec))
+  (let ((fd (spec-fd spec)))
+    (when (minusp fd)
+      (return-from %check-spec previous))
+    (let ((info (fd-status fd))
+          (regular (mode-type-p (spec-mode spec) +s-ifreg+)))
+      (when (null info)
+        (setf (spec-errnum spec) (errno))
+        (%close-spec-fd fd spec)
+        (setf (spec-fd spec) -1)
+        (return-from %check-spec previous))
+      (cond ((and regular (< (file-status-size info) (spec-read-pos spec)))
+             (diag "~a: file truncated" (quote-name (spec-pretty spec)))
+             (setf (spec-read-pos spec)
+                   (or (seek fd 0 sb-posix:seek-set) 0)))
+            ((and regular
+                  (= (file-status-size info) (spec-read-pos spec))
+                  (= (spec-mtime-sec spec) (file-status-mtime-sec info))
+                  (= (spec-mtime-nsec spec) (file-status-mtime-nsec info)))
+             (return-from %check-spec previous)))
+      (%print-added spec fd previous regular))))
+
+(defun %print-added (spec fd previous regular)
+  "Do the printing of %CHECK-SPEC, for the file of SPEC open on FD."
+  (declare (type spec spec)
+           (type fixnum fd))
+  (flet ((header ()
+           (%write-header (spec-pretty spec))))
+    (declare (dynamic-extent #'header))
+    (let ((total (%copy-added spec fd +largest-count+
+                              (and *headers* (not (eq spec previous))
+                                   #'header))))
+      (declare (type index total))
+      (if (zerop total)
+          previous
+          (progn
+            (when regular
+              (setf (spec-read-pos spec)
+                    (min +largest-count+ (+ (spec-read-pos spec) total))))
+            spec)))))
+
+
+;;; Events
+
+(defun %forget-watch (watcher spec)
+  "Drop the watch on the file of SPEC."
+  (declare (type watcher watcher)
+           (type spec spec))
+  (remove-watch (watcher-fd watcher) (spec-watch spec))
+  (remhash (spec-watch spec) (watcher-files watcher)))
+
+(defun %rewatch (watcher spec new)
+  "Make NEW the watch of the file of SPEC, which may have been another one."
+  (declare (type watcher watcher)
+           (type spec spec)
+           (type fixnum new))
+  (when (>= (spec-watch spec) 0)
+    (%forget-watch watcher spec))
+  (setf (spec-watch spec) new)
+  (unless (minusp new)
+    ;; A file that was moved onto the name brings its watch along, and the
+    ;; file that had it is then looked at once more and let go.
+    (let ((other (gethash new (watcher-files watcher))))
+      (remhash new (watcher-files watcher))
+      (when (and other (not (eq other spec)))
+        (when (eq (tail-config-follow *config*) :name)
+          (%recheck other 0))
+        (setf (spec-watch other) -1)
+        (%close-spec-fd (spec-fd other) other)))
+    (setf (gethash new (watcher-files watcher)) spec)))
+
+(defun %name-event (watcher watch mask name)
+  "Handle the events MASK on NAME in the directory watched by WATCH.  Returns
+the file concerned, NIL if none is, or :POLL."
+  (declare (type watcher watcher)
+           (type fixnum watch mask)
+           (type string name))
+  (let ((spec (gethash (%name-key watch name) (watcher-names watcher)))
+        (new -1))
+    (declare (type fixnum new))
+    (unless spec
+      (return-from %name-event nil))
+    (unless (logtest mask +in-delete+)
+      (setf new (%add-watch watcher (spec-name spec) (watcher-mask watcher)))
+      (when (minusp new)
+        (cond ((member (errno) (list sb-posix:enospc sb-posix:enomem))
+               (diag "inotify resources exhausted")
+               (return-from %name-event :poll))
+              (t (diag "cannot watch ~a: ~a" (quoteaf-arg (spec-name spec))
+                       (strerror (errno))))))
+      ;; Only the attributes changed if the watch is the same.
+      (when (or (minusp (spec-watch spec)) (/= new (spec-watch spec)))
+        (%rewatch watcher spec new)
+        (when (minusp new)
+          (return-from %name-event nil))))
+    (when (eq (tail-config-follow *config*) :name)
+      (%recheck spec 0))
+    spec))
+
+(defun %parent-removed-p (watcher watch)
+  "True if WATCH is on the directory of one of the files of WATCHER."
+  (declare (type watcher watcher)
+           (type fixnum watch))
+  (some (lambda (spec) (= watch (spec-parent-watch spec)))
+        (watcher-specs watcher)))
+
+(defun %file-event (watcher spec mask previous)
+  "Handle the events MASK on the file of SPEC.  Returns the file printed last."
+  (declare (type watcher watcher)
+           (type spec spec)
+           (type fixnum mask))
+  (cond ((logtest mask (logior +in-attrib+ +in-delete+ +in-delete-self+
+                               +in-move-self+))
+         (when (or (logtest mask +in-delete-self+)
+                   (and (not (tail-config-retry *config*))
+                        (logtest mask +in-move-self+)))
+           (%forget-watch watcher spec))
+         (%recheck spec 0)
+         previous)
+        (t (%check-spec spec previous))))
+
+(defun %event (watcher watch mask name previous)
+  "Handle one event.  Returns the file printed last, or :POLL."
+  (declare (type watcher watcher)
+           (type fixnum watch mask)
+           (type (or null string) name))
+  (cond ((logtest mask +in-q-overflow+)
+         (diag "inotify event queue overflowed")
+         :poll)
+        ((and (logtest mask +in-delete-self+) (null name)
+              (%parent-removed-p watcher watch))
+         (diag "directory containing watched file was removed")
+         :poll)
+        (t
+         (let ((spec (cond ((null name)
+                            (gethash watch (watcher-files watcher)))
+                           ((eq (tail-config-follow *config*) :name)
+                            (%name-event watcher watch mask name)))))
+           (case spec
+             ((nil) previous)
+             (:poll :poll)
+             (t (%file-event watcher spec mask previous)))))))
+
+
