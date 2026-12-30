@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -90,4 +90,25 @@
    #:base32
    #:run))
 
-;;; packages-api.cl ends here
+;;; The package BASENC.DRIVER is private: the code behind the Lisp functions
+;;; and the commands.  Nothing is exported from it.
+(defpackage #:basenc.driver
+  (:use #:cl #:basenc.api)
+  (:import-from #:character-classes
+   #:decimal-digit-char-p
+   #:whitespace-char-p)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:diag
+   #:cstring
+   #:with-cstrings
+   #:+lc-all+
+   #:%setlocale
+   #:program-usage-failure
+   #:usage-failure
+   #:with-cli-args
+   #:quote-arg
+   #:print-version-info))
+
+;;; packages-private.cl ends here

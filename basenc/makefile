@@ -16,7 +16,7 @@ $(PROGRAMS): ../bin/%: $(SOURCES)
 	@mkdir -p ../bin
 	rm -f $@
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "$*")'
+		--eval '(build-program "$*/cli")'
 
 clean:
 	rm -f $(PROGRAMS) tests/bench/basenc-generic *.fasl src/*.fasl \

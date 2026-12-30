@@ -20,9 +20,9 @@
 
 ;;; Code:
 
-(in-package :base32)
+(in-package #:base32.cli)
 
 (defun main ()
-  (basenc.cli:run-cli-main :base32 "base32"))
+  (run-cli-main :base32 "base32"))
 
 ;;; main-base32.cl ends here

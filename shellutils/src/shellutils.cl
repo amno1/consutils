@@ -70,50 +70,4 @@ MATCHER looks up the name of a style for PROGRAM."
 
 ;;; Utilities (A-Z + [)
 
-(defun basenc (infile &key (encoding :base64)
-                           base64 base64url base32 base32hex base16
-                           base2msbf base2lsbf z85 base58
-                           decode ignore-garbage (wrap 76)
-                           (stream *standard-output*)
-                        (error-stream *error-output*))
-  "Encode or decode INFILE (path or \"-\") according to GNU basenc options,
-writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
-  (call-with-output-fd
-   stream
-   (lambda (fd)
-     (basenc.api:basenc (or infile "-")
-                        :encoding encoding
-                        :base64 base64 :base64url base64url
-                        :base32 base32 :base32hex base32hex
-                        :base16 base16
-                        :base2msbf base2msbf :base2lsbf base2lsbf
-                        :z85 z85 :base58 base58
-                        :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))
-   (list infile)))
-
-(defun base64 (infile &key decode ignore-garbage (wrap 76)
-                           (stream *standard-output*)
-                        (error-stream *error-output*))
-  "Base64 encode or decode INFILE (path or \"-\") to STREAM. Returns 0 or 1."
-  (call-with-output-fd
-   stream
-   (lambda (fd)
-     (basenc.api:base64 (or infile "-")
-                        :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))
-   (list infile)))
-
-(defun base32 (infile &key decode ignore-garbage (wrap 76)
-                           (stream *standard-output*)
-                        (error-stream *error-output*))
-  "Base32 encode or decode INFILE (path or \"-\") to STREAM. Returns 0 or 1."
-  (call-with-output-fd
-   stream
-   (lambda (fd)
-     (basenc.api:base32 (or infile "-")
-                        :decode decode :ignore-garbage ignore-garbage
-                        :wrap wrap :out-fd fd :error-stream error-stream))
-   (list infile)))
-
 ;;; shellutils.cl ends here

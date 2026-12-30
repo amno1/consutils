@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :basenc.cli)
+(in-package #:basenc.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

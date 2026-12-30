@@ -17,12 +17,12 @@
 ;;; Commentary:
 
 ;;; Shared entry point for the base64, base32 and basenc applets.  Each
-;;; applet package (see packages-applets.cl) defines a one-line MAIN that
+;;; applet package (see packages-cli.cl) defines a one-line MAIN that
 ;;; calls RUN-CLI-MAIN with its mode.
 
 ;;; Code:
 
-(in-package :basenc.cli)
+(in-package #:basenc.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

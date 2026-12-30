@@ -1,84 +1,40 @@
-;;; packages.cl
+;;; packages.cl -- the packages of basenc, base64 and base32 for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
 ;;; it under the terms of the GNU General Public License as published by
 ;;; the Free Software Foundation, either version 3 of the License, or
 ;;; (at your option) any later version.
-
+;;;
 ;;; This program is distributed in the hope that it will be useful,
 ;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
 ;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 ;;; GNU General Public License for more details.
-
+;;;
 ;;; You should have received a copy of the GNU General Public License
 ;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-;;; Code:
-
 (in-package #:cl-user)
 
-(defpackage #:basenc.cli
-  (:use #:cl #:basenc.api)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p
-   #:whitespace-char-p)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:diag
-   #:cstring
-   #:with-cstrings
-   #:+lc-all+
-   #:%setlocale
-   #:program-usage-failure
-   #:usage-failure
-   #:with-cli-args
-   #:quote-arg
-   #:print-version-info)
+;;; The package BASENC holds what a Lisp program needs, nothing else.
+(defpackage #:basenc
+  (:use)
   (:export
-   ;; Re-exported from basenc.api
-   #:encode-base64 #:encode-base64url #:encode-base64-into
-   #:encode-base64-sap #:encode-base64-lines-sap
-   #:encode-base32-sap #:encode-base32-lines-sap
-   #:encode-base16-sap #:encode-base2-sap #:encode-z85-sap
-   #:wrap-lines-sap
-   #:resolve-implementation
-   #:encode-base32 #:encode-base32hex
-   #:encode-base16
-   #:encode-base2msbf #:encode-base2lsbf
-   #:encode-z85 #:encode-base58
-   #:decode-base64 #:decode-base64url
-   #:decode-base32 #:decode-base32hex
-   #:decode-base16
-   #:decode-base2msbf #:decode-base2lsbf
-   #:decode-z85 #:decode-base58
-   #:decode-octets
-   #:invalid-input #:invalid-input-message
-   #:encoder-for #:decoder-for
-   #:encoding-has-padding-p
-   #:+all-encodings+
-   #:basenc-config
-   #:make-basenc-config
-   #:basenc-config-action
-   #:basenc-config-mode
-   #:basenc-config-decode
-   #:basenc-config-ignore-garbage
-   #:basenc-config-wrap-column
-   #:basenc-config-encoding-type
-   #:basenc-config-infile
-   #:mode-default-encoding
    #:basenc
+   #:basenc-string))
+
+;;; The package BASE64 holds what a Lisp program needs, nothing else.
+(defpackage #:base64
+  (:use)
+  (:export
    #:base64
+   #:base64-string))
+
+;;; The package BASE32 holds what a Lisp program needs, nothing else.
+(defpackage #:base32
+  (:use)
+  (:export
    #:base32
-   #:run
-
-   ;; CLI
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-
-   ;; Shared entry point used by the base64/base32/basenc applets
-   #:run-cli-main))
+   #:base32-string))
 
 ;;; packages.cl ends here

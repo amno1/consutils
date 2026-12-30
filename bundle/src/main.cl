@@ -30,10 +30,10 @@
   (list
    (cons "["        #'lbracket.cli::main)
    (cons "arch"     #'arch.cli::main)
-   (cons "base32"   #'base32::main)
-   (cons "base64"   #'base64::main)
+   (cons "base32"   #'base32.cli::main)
+   (cons "base64"   #'base64.cli::main)
    (cons "basename" #'basename.cli::main)
-   (cons "basenc"   #'basenc::main)
+   (cons "basenc"   #'basenc.cli::main)
    (cons "cat"      #'cat.cli::main)
    (cons "chroot"   #'chroot.cli::main)
    (cons "cut"      #'cut.cli::main)

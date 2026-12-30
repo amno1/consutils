@@ -20,9 +20,9 @@
 
 ;;; Code:
 
-(in-package :base64)
+(in-package #:base64.cli)
 
 (defun main ()
-  (basenc.cli:run-cli-main :base64 "base64"))
+  (run-cli-main :base64 "base64"))
 
 ;;; main-base64.cl ends here

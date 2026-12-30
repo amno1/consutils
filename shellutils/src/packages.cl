@@ -152,6 +152,18 @@
    #:wc-string)
   (:import-from #:true
    #:true)
+  (:import-from #:basenc
+   #:basenc
+   #:basenc-string
+   #:basenc-string)
+  (:import-from #:base64
+   #:base64
+   #:base64-string
+   #:base64-string)
+  (:import-from #:base32
+   #:base32
+   #:base32-string
+   #:base32-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -161,10 +173,13 @@
    #:arch
    #:arch-string
    #:base32
+   #:base32-string
    #:base64
+   #:base64-string
    #:basename
    #:basename-string
    #:basenc
+   #:basenc-string
    #:cat
    #:cat-string
    #:chroot

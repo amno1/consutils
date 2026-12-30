@@ -197,7 +197,7 @@
            (compile nil '(lambda (in out url)
                           (declare
                            (type (simple-array (unsigned-byte 8) (*)) in out))
-                          (basenc.cli:encode-base64-into in out url))))))
+                          (basenc.api:encode-base64-into in out url))))))
   (let* ((input (random-bytes 1000 (sb-ext:seed-random-state 5)))
          (out (make-array 1336 :element-type '(unsigned-byte 8))))
     (check (= 1336 (funcall f input out t)))

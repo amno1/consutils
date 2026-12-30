@@ -59,7 +59,7 @@
                "conslib/io")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (:module "kernels"
                               :serial t
@@ -85,27 +85,44 @@
                              (src "api")
                              (src "driver")))))
 
-(defsystem :basenc/common
-  :description "Shared basenc/base64/base32 CLI and API"
+(defsystem :basenc/repl
+  :description "basenc, base64 and base32 as functions"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:basenc/api "conslib/common" "conslib/cli")
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :basenc/api)
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")
-                             (src "packages-applets")
-                             (src "cli-options")
-                             (src "main")))))
+                             (src "repl")))))
 
 (defsystem :basenc
-  :description "Basenc encode/decode program"
+  :description "basenc program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:basenc/repl))
+
+(defsystem :basenc/common
+  :description "Shared basenc/base64/base32 command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:basenc "conslib/common" "conslib/cli")
+  :components ((:module "src"
+                :serial t
+                :components ((src "cli-options")
+                             (src "main")
+                             (src "packages-cli")))))
+
+(defsystem :basenc/cli
+  :description "basenc program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
   :depends-on (:basenc/common)
   :build-operation program-op
   :build-pathname "../bin/basenc"
-  :entry-point "basenc::main"
+  :entry-point "basenc.cli::main"
   :components ((:module "src"
                 :components ((src "main-basenc")))))

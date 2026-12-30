@@ -20,9 +20,9 @@
 
 ;;; Code:
 
-(in-package :basenc)
+(in-package #:basenc.cli)
 
 (defun main ()
-  (basenc.cli:run-cli-main :basenc "basenc"))
+  (run-cli-main :basenc "basenc"))
 
 ;;; main-basenc.cl ends here
