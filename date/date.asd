@@ -51,7 +51,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:date "conslib/cli" "sb-posix" "conslib/common")
+  :depends-on (:date/api "conslib/cli" "sb-posix" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/date"
   :entry-point "date.cli::main"

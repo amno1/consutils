@@ -61,7 +61,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:seq "conslib/cli" "character-classes" "conslib/common")
+  :depends-on (:seq/api "conslib/cli" "character-classes" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/seq"
   :entry-point "seq.cli::main"

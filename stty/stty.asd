@@ -64,7 +64,8 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:stty "conslib/cli" "sb-posix" "conslib/common" "conslib/util")
+  :depends-on (:stty/api "conslib/cli" "sb-posix" "conslib/common"
+                            "conslib/util")
   :build-operation program-op
   :build-pathname "../bin/stty"
   :entry-point "stty.cli::main"

@@ -52,7 +52,7 @@ name) (API)"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:uname "conslib/cli" "conslib/common")
+  :depends-on (:uname/api "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/uname"
   :entry-point "uname.cli::main"

@@ -51,7 +51,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:unlink "conslib/cli" "conslib/common")
+  :depends-on (:unlink/api "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/unlink"
   :entry-point "unlink.cli::main"

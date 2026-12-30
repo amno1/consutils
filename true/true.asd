@@ -52,7 +52,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:true "conslib/common" "conslib/cli")
+  :depends-on (:true/api "conslib/common" "conslib/cli")
   :components ((:module "src"
                 :serial t
                 :components ((src "driver")

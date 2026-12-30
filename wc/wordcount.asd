@@ -107,7 +107,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:wordcount "conslib/cli" "with-user-abort" "conslib/common")
+  :depends-on (:wordcount/api "conslib/cli" "with-user-abort" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/wc"
   :entry-point "wc.cli::main"

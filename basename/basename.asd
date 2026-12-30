@@ -51,7 +51,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:basename "conslib/cli")
+  :depends-on (:basename/api "conslib/cli")
   :build-operation program-op
   :build-pathname "../bin/basename"
   :entry-point "basename.cli::main"

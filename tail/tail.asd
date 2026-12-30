@@ -71,7 +71,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:tail "conslib/cli" "sb-posix" "conslib/common"
+  :depends-on (:tail/api "conslib/cli" "sb-posix" "conslib/common"
                "conslib/duration" "conslib/filesystems" "conslib/util"
                "sb-notify")
   :build-operation program-op

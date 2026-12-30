@@ -51,7 +51,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:runcon "conslib/cli" "sb-posix" "conslib/common")
+  :depends-on (:runcon/api "conslib/cli" "sb-posix" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/runcon"
   :entry-point "runcon.cli::main"

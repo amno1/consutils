@@ -62,7 +62,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:lbracket "conslib/cli" "conslib/common")
+  :depends-on (:lbracket/api "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/lbracket"
   :entry-point "lbracket.cli::main"

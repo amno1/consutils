@@ -51,7 +51,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:stdbuf "conslib/cli" "sb-posix" "conslib/common")
+  :depends-on (:stdbuf/api "conslib/cli" "sb-posix" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/stdbuf"
   :entry-point "stdbuf.cli::main"

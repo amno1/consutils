@@ -108,7 +108,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:basenc "conslib/common" "conslib/cli")
+  :depends-on (:basenc/api "conslib/common" "conslib/cli")
   :components ((:module "src"
                 :serial t
                 :components ((src "cli-options")

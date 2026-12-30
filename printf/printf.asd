@@ -64,7 +64,7 @@
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:printf "conslib/cli" "conslib/common")
+  :depends-on (:printf/api "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/printf"
   :entry-point "printf.cli::main"
