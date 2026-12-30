@@ -147,8 +147,8 @@ library once from a REPL that has Quicklisp loaded:
 (ql:quickload "with-user-abort")
 ```
 
-You will need `conslib`, `sb-notify` for `tail`, and (for `cut` and utilities
-using Unicode character classes) `cons-re` and
+You will need `conslib`, `sb-notify` for `tail`, and (for `cut`, `head`, `tail`
+and utilities using Unicode character classes) `cons-re` and
 [`character-classes`](https://github.com/amno1/character-classes) cloned next to
 this directory, in the same parent.
 
