@@ -71,3 +71,31 @@ A negative LINES or BYTES writes all but the last that many."
        status))))
 
 
+;;; Strings
+
+(defun head-string (input &key lines bytes zero-terminated)
+  "Return the first part of INPUT, a string or a vector of octets.
+
+LINES           is how many lines to return, 10 if neither it nor BYTES is set.
+BYTES           is how many bytes to return instead.
+ZERO-TERMINATED means that lines end in NUL.
+
+A negative LINES or BYTES returns all but the last that many.
+
+A string gives a string.  BYTES counts the bytes of its UTF-8 form, and a
+character that is cut in two becomes a question mark."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((number (or bytes lines 10))
+         (count (min (abs number) most-positive-fixnum))
+         (delim (and (not bytes) (if zero-terminated 0 10))))
+    (input-part
+     input
+     (lambda (octets)
+       (values 0 (skip-units octets
+                             (if (minusp number)
+                                 (max 0 (- (count-units octets delim) count))
+                                 count)
+                             delim))))))
+
+;;; lisp.cl ends here
