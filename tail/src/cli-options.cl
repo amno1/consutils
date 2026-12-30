@@ -132,3 +132,112 @@ named file in a way that accommodates renaming, removal and creation.
    stream))
 
 
+;;; Numbers
+
+(defun %bad-value (what string &optional too-large)
+  "Say that STRING is not a valid WHAT, and give up."
+  (declare (type simple-string what)
+           (type string string))
+  (diag "invalid ~a: ~a~:[~;: Value too large for defined data type~]"
+        what (quote-arg string) too-large)
+  (throw 'tail-exit 1))
+
+(defun %size (string suffixes what)
+  "Return the size that STRING spells with SUFFIXES, at most +LARGEST-COUNT+.
+WHAT names the value in the diagnostic for a bad one."
+  (declare (type string string)
+           (type simple-string suffixes what))
+  (or (parse-count string suffixes)
+      ;; A negative number is told apart from one that is no number.
+      (%bad-value what string
+                  (and (eql (position #\- string) 0)
+                       (parse-count (subseq string 1) suffixes)
+                       t))))
+
+(defun %count-option (config value lines)
+  "Apply -n or -c with the argument VALUE, which may start with '+' or '-'."
+  (declare (type tail-config config)
+           (type string value))
+  (with-cstrings (value)
+    (let ((first (if (plusp (length value)) (char value 0) #\Space)))
+      (when (char= first #\+)
+        (setf (tail-config-from-start config) t))
+      (setf (tail-config-lines config) lines
+            (tail-config-count config)
+            (%size (if (char= first #\-) (subseq value 1) value)
+                   "bkKmMGTPEZYRQ"
+                   (if lines "number of lines" "number of bytes"))))))
+
+(defun %seconds (string)
+  "Return the number of seconds that STRING spells."
+  (declare (type string string))
+  ;; The number is returned boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (number used) (cl-strtod string)
+    (unless (and (plusp used) (= used (length string)) (>= number 0d0))
+      (%bad-value "number of seconds" string))
+    number))
+
+(defun %pid (string)
+  "Return the process id that STRING spells."
+  (declare (type string string))
+  ;; The parsed number may be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (with-cstrings (string)
+    (if (and (plusp (length string)) (char= (char string 0) #\-))
+        (%bad-value "PID" string)
+        (multiple-value-bind (number problem) (parse-scaled-size string "")
+          (cond ((member problem '(:invalid :invalid-suffix))
+                 (%bad-value "PID" string))
+                ((or problem (> (the unsigned-byte number) #x7fffffff))
+                 (%bad-value "PID" string t))
+                (t number))))))
+
+
+;;; Options
+
+(defun %follow-mode (value)
+  "Return the way of following that VALUE, the argument of --follow, names."
+  (if (null value)
+      :descriptor
+      (multiple-value-bind (mode problem)
+          (argmatch value '(("descriptor" . :descriptor) ("name" . :name)))
+        (when problem
+          (program-usage-failure
+           "~a" (argmatch-message problem value "--follow"
+                                  '("descriptor" "name"))))
+        mode)))
+
+(defun %apply-flag (config flag)
+  "Apply FLAG, an option that takes no argument."
+  (declare (type tail-config config))
+  (case flag
+    (#\q (setf (tail-config-headers config) :never))
+    (#\v (setf (tail-config-headers config) :always))
+    (#\z (setf (tail-config-delim config) 0))
+    (#\f (setf (tail-config-follow config) :descriptor))
+    (#\F (setf (tail-config-follow config) :name
+               (tail-config-retry config) t))
+    (:retry (setf (tail-config-retry config) t))
+    (:debug (setf (tail-config-debug config) t))
+    (:disable-inotify (setf (tail-config-disable-inotify config) t))
+    (:presume-pipe (setf *presume-input-pipe* t))))
+
+(defun %apply-option (config key value)
+  "Apply the option KEY with its argument VALUE to CONFIG."
+  (case key
+    (#\n (%count-option config value t))
+    (#\c (%count-option config value nil))
+    (#\s (setf (tail-config-sleep config) (%seconds value)))
+    (:follow (setf (tail-config-follow config) (%follow-mode value)))
+    (:max-unchanged
+     (setf (tail-config-max-unchanged config)
+           (%size value ""
+                  "maximum number of unchanged stats between opens")))
+    (:pid (push (%pid value) (tail-config-pids config)))
+    ((#\q #\v #\z #\f #\F :retry :debug :disable-inotify :presume-pipe)
+     (%apply-flag config key))
+    (t (diag "option used in invalid context -- ~a" key)
+       (throw 'tail-exit 1))))
+
+
