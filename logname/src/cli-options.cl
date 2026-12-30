@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :logname)
+(in-package #:logname.driver)
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a [OPTION]

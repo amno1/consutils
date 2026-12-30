@@ -50,7 +50,7 @@
    (cons "hostid"   #'hostid.cli::main)
    (cons "id"       #'id.cli::main)
    (cons "link"     #'link.cli::main)
-   (cons "logname"  #'logname::main)
+   (cons "logname"  #'logname.cli::main)
    (cons "nice"     #'nice::main)
    (cons "nohup"    #'nohup::main)
    (cons "nproc"    #'nproc::main)

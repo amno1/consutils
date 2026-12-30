@@ -78,7 +78,7 @@
                "id/cli"
                "lbracket/cli"
                "link/cli"
-               "logname"
+               "logname/cli"
                "nice"
                "nohup"
                "nproc"

@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :logname)
+(in-package #:logname.driver)
 
 (defun run (&key (out-fd 1))
   "Print the login name; returns 0, or +EXIT-FAILURE+ if there is none."

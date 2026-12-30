@@ -76,6 +76,9 @@
    #:[)
   (:import-from #:link
    #:link)
+  (:import-from #:logname
+   #:logname
+   #:logname-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -119,6 +122,7 @@
    #:id-string
    #:link
    #:logname
+   #:logname-string
    #:nice
    #:nohup
    #:nproc

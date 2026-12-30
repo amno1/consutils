@@ -116,13 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun logname (&key stream)
-  "Return the current user's login name (via getlogin())."
-  (let ((name (logname.api:login-name)))
-    (unless name
-      (error "logname: no login name"))
-    (%emit-text name stream t)))
-
 (defun nice (&key command adjustment)
   "Get current scheduling niceness (when COMMAND is NIL), or spawn COMMAND in
 a child process with niceness adjusted by ADJUSTMENT (default 10)."

@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :logname)
+(in-package #:logname.driver)
 
 (define-main ("logname")
   (%setlocale +lc-all+ "")

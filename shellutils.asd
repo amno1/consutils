@@ -76,7 +76,7 @@
                "id"
                "lbracket"
                "link"
-               "logname/api"
+               "logname"
                "nice/api"
                "nohup/api"
                "nproc/api"

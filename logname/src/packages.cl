@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of logname for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,34 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:logname.cli
-  (:nicknames #:logname)
-  (:use #:cl #:logname.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:parse-standard-args
-   #:print-version-info
-   #:program-usage-failure
-   #:quote-arg
-   #:with-help-and-version
-   #:system-octets
-   #:diag
-   #:diag-errno
-   #:+exit-failure+
-   #:+lc-all+
-   #:%setlocale
-   #:*out*
-   #:out-byte
-   #:out-octets
-   #:flush-output-buffer)
+;;; The package LOGNAME holds what a Lisp program needs, nothing else.
+(defpackage #:logname
+  (:use)
   (:export
-   #:login-name
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:logname
+   #:logname-string))
 
 ;;; packages.cl ends here
