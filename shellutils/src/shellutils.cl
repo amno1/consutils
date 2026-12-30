@@ -121,32 +121,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun uname (&key all kernel-name nodename kernel-release kernel-version
-                   machine processor hardware-platform operating-system
-                   labeled stream)
-  "Return system identification string according to selected fields (default
-:KERNEL-NAME T when no fields are given). Second return value is the alist of
-(FIELD . VALUE) pairs. Writes to STREAM when non-nil."
-  (let* ((fields nil))
-    (when kernel-name (push :sysname fields))
-    (when nodename (push :nodename fields))
-    (when kernel-release (push :release fields))
-    (when kernel-version (push :version fields))
-    (when machine (push :machine fields))
-    (when processor (push :processor fields))
-    (when hardware-platform (push :hardware-platform fields))
-    (when operating-system (push :operating-system fields))
-    (when all
-      (setf fields uname.api:+all-fields+))
-    (when (null fields)
-      (setf fields '(:sysname)))
-    (let* ((pairs (uname.api:uname-fields (if all fields (nreverse fields))
-                                          :all-p all))
-           (text (format nil "~{~a~^ ~}" (mapcar #'cdr pairs))))
-      (when stream
-        (uname.api:write-uname pairs :labeled labeled :stream stream))
-      (values text pairs))))
-
 (defun unlink (file)
   "Remove directory entry FILE via unlink(2). Returns T."
   (unlink.api:unlink-file file)

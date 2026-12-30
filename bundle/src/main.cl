@@ -72,7 +72,7 @@
    (cons "timeout"  #'timeout.cli::main)
    (cons "true"     #'true::main-true)
    (cons "tty"      #'tty.cli::main)
-   (cons "uname"    #'uname::main)
+   (cons "uname"    #'uname.cli::main)
    (cons "unlink"   #'unlink::main)
    (cons "uptime"   #'uptime::main)
    (cons "users"    #'users::main)

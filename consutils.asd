@@ -99,7 +99,7 @@
                "timeout/cli"
                "true"
                "tty/cli"
-               "uname"
+               "uname/cli"
                "unlink"
                "uptime"
                "users"

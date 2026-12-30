@@ -10,7 +10,7 @@ all: ../bin/uname
 	@mkdir -p ../bin
 	rm -f ../bin/uname
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "uname")'
+		--eval '(build-program "uname/cli")'
 
 clean:
 	rm -f ../bin/uname src/*.fasl

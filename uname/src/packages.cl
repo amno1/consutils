@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of uname for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,47 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:uname.cli
-  (:nicknames #:uname)
-  (:use #:cl #:uname.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:*program-name*
-   #:program-usage-failure
-   #:quote-arg
-   #:usage-failure
-   #:with-cli-args
-   #:parse-standard-args
-   #:print-version-info)
+;;; The package UNAME holds what a Lisp program needs, nothing else.
+(defpackage #:uname
+  (:use)
   (:export
-   #:system-info
-   #:make-system-info
-   #:system-info-sysname
-   #:system-info-nodename
-   #:system-info-release
-   #:system-info-version
-   #:system-info-machine
-   #:system-info-processor
-   #:system-info-hardware-platform
-   #:system-info-operating-system
-   #:get-system-info
-   #:+all-fields+
-   #:field-label
-   #:uname-fields
-   #:write-uname
-   #:output-uname
-   #:uname-config
-   #:make-uname-config
-   #:uname-config-action
-   #:uname-config-mode
-   #:uname-config-fields
-   #:uname-config-all-p
-   #:uname-config-labeled
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:main))
+   #:uname
+   #:uname-string))
 
 ;;; packages.cl ends here

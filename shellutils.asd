@@ -97,7 +97,7 @@
                "timeout"
                "true/api"
                "tty"
-               "uname/api"
+               "uname"
                "unlink/api"
                "uptime/api"
                "users/api"

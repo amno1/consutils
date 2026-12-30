@@ -127,6 +127,9 @@
   (:import-from #:tty
    #:tty
    #:tty-string)
+  (:import-from #:uname
+   #:uname
+   #:uname-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -208,6 +211,7 @@
    #:tty
    #:tty-string
    #:uname
+   #:uname-string
    #:unlink
    #:uptime
    #:users

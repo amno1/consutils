@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -39,4 +39,20 @@
    #:write-uname
    #:output-uname))
 
-;;; packages-api.cl ends here
+;;; The package UNAME.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:uname.driver
+  (:use #:cl #:uname.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:*program-name*
+   #:program-usage-failure
+   #:quote-arg
+   #:usage-failure
+   #:with-cli-args
+   #:parse-standard-args
+   #:print-version-info))
+
+;;; packages-private.cl ends here
