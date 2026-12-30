@@ -62,4 +62,6 @@
   :entry-point "tail.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")))))
+                :components ((src "packages")
+                             (src "common")
+                             (src "cli-options")))))
