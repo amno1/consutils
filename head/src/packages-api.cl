@@ -25,7 +25,6 @@
    #:%free
    #:fd-status
    #:seek
-   #:fd-mode
    #:file-status-mode
    #:file-status-size
    #:mode-type-p
@@ -33,15 +32,12 @@
   (:import-from #:conslib.io
    #:alloc-pages
    #:full-write
-   #:copy-plain
+   #:copy-descriptor
    #:+page-size+)
   (:import-from #:conslib.lastn
+   #:*presume-input-pipe*
    #:last-lines-offset
-   #:make-holdback
-   #:holdback-read
-   #:holdback-release
-   #:holdback-finish
-   #:holdback-free)
+   #:holdback-copy)
   (:import-from #:cons-re
    #:simd-find-nth-u8-sap-forward)
   (:export

@@ -34,13 +34,6 @@
 
 ;;; The first part
 
-(defun %copy (in out limit)
-  "Copy at most LIMIT bytes from IN to OUT.  Returns NIL, or :READ or :WRITE and
-the errno."
-  (declare (type fixnum in out limit))
-  ;; A closed descriptor has no mode, and reading it then reports the error.
-  (copy-plain in out (or (fd-mode in) 0) (or (fd-mode out) 0) nil limit))
-
 (defun %copy-lines (in out count delim buffer)
   "Do the work of %FIRST-LINES, reading into BUFFER."
   (declare (type fixnum in out count)
@@ -80,9 +73,6 @@ the errno."
 
 ;;; All but the last part
 
-(defvar *presume-input-pipe* nil
-  "True to read every input as if it could not be read backwards.")
-
 (defun %file-position (in)
   "Return the position and size of IN if it is a regular file, else NIL."
   (declare (type fixnum in))
@@ -110,37 +100,7 @@ the errno."
           (values (max start (- size count)) nil))
     (if errno
         (values :read errno)
-        (%copy in out (- (the index cut) start)))))
-
-(defun %elide-held (in out count delim)
-  "Copy IN but for its last COUNT lines or bytes, holding those in memory.
-Returns the number of bytes copied, then NIL, or :READ or :WRITE and the errno."
-  (declare (type fixnum in out count))
-  ;; The pointer given to EMIT is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((queue (make-holdback count delim))
-        (written 0)
-        (failed nil))
-    (declare (type fixnum written))
-    (flet ((emit (sap start end)
-             (declare (type fixnum start end))
-             (unless failed
-               (setf failed (full-write out (sb-sys:sap+ sap start)
-                                        (- end start)))
-               (incf written (- end start)))))
-      (unwind-protect
-           (loop for n of-type fixnum = (holdback-read queue in)
-                 do (cond (failed
-                           (return (values written :write failed)))
-                          ((plusp n)
-                           (holdback-release queue #'emit))
-                          ((zerop n)
-                           (holdback-finish queue #'emit)
-                           (return (values written (and failed :write)
-                                           failed)))
-                          ((/= (errno) sb-posix:eintr)
-                           (return (values written :read (errno))))))
-        (holdback-free queue)))))
+        (copy-descriptor in out (- (the index cut) start)))))
 
 (defun %all-but-last (in out count delim)
   "Copy IN to OUT but for its last COUNT lines or bytes."
@@ -151,7 +111,7 @@ Returns the number of bytes copied, then NIL, or :READ or :WRITE and the errno."
     (if (and start (> (the fixnum size) +page-size+))
         (%elide-in-file in out count delim start size)
         (multiple-value-bind (written kind errno)
-            (%elide-held in out count delim)
+            (holdback-copy in out count delim nil)
           ;; A file is left right after what was copied, as GNU head does.
           (when (and start (not kind))
             (seek in (+ (the fixnum start) written) sb-posix:seek-set))
@@ -170,9 +130,9 @@ Returns NIL, or :READ or :WRITE and the errno of the call that failed."
   (cond ((not elide)
          (if delim
              (%first-lines in out count delim)
-             (%copy in out count)))
+             (copy-descriptor in out count)))
         ((= count most-positive-fixnum) nil)
-        ((zerop count) (%copy in out most-positive-fixnum))
+        ((zerop count) (copy-descriptor in out most-positive-fixnum))
         (t (%all-but-last in out count delim))))
 
 ;;; api.cl ends here
