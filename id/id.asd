@@ -34,21 +34,39 @@
   :depends-on ("sb-posix" "character-classes" "conslib/common")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "api")))))
 
+(defsystem :id/repl
+  :description "id program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :id/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :id
+  :description "id program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:id/repl))
+
+(defsystem :id/cli
   :description "id program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:id/api "sb-posix" "conslib/common" "conslib/cli" "conslib/selinux")
+  :depends-on (:id "conslib/cli" "sb-posix" "conslib/common" "conslib/selinux")
   :build-operation program-op
   :build-pathname "../bin/id"
-  :entry-point "id::main"
+  :entry-point "id.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

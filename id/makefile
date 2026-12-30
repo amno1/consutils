@@ -10,7 +10,7 @@ all: ../bin/id
 	@mkdir -p ../bin
 	rm -f ../bin/id
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "id")'
+		--eval '(build-program "id/cli")'
 
 clean:
 	rm -f ../bin/id

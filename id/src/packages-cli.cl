@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of id's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,35 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:id.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p
-   #:whitespace-char-p)
-  (:import-from #:conslib.common
-   #:group-name
-   #:errno
-   #:with-cstrings
-   #:lookup-pwuid
-   #:lookup-pwnam
-   #:user-entry-name
-   #:user-entry-uid
-   #:user-entry-gid
-   #:user-groups
-   #:process-groups
-   #:*out-stream*
-   #:out-byte
-   #:out
-   #:flush-output-buffer)
+;;; The package ID.CLI is for a program that runs the command line, as
+;;; the program id does.
+(defpackage #:id.cli
+  (:use)
+  (:import-from #:id.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:user-name
-   #:group-name
-   #:lookup-user-spec
-   #:process-groups
-   #:user-groups
-   #:out
-   #:out-byte
-   #:flush-output-buffer
-   #:*out-stream*))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

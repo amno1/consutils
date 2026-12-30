@@ -75,7 +75,7 @@
                "groups/cli"
                "head"
                "hostid/cli"
-               "id"
+               "id/cli"
                "lbracket"
                "link"
                "logname"

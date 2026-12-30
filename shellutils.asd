@@ -73,7 +73,7 @@
                "groups"
                "head/api"
                "hostid"
-               "id/api"
+               "id"
                "lbracket/api"
                "link/api"
                "logname/api"

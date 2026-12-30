@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of id for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,43 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:id.cli
-  (:nicknames #:id)
-  (:use #:cl #:id.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:with-cli-args
-   #:quote-arg
-   #:diag
-   #:diag-errno
-   #:errno
-   #:clear-errno
-   #:sap-byte-string
-   #:integer-octets
-   #:out-name
-   #:out-octets
-   #:lookup-pwuid
-   #:user-entry-gid
-   #:*out*
-   #:print-version-info)
-  (:import-from #:conslib.selinux
-   #:selinux-enabled-p
-   #:selinux-function
-   #:free-context)
+;;; The package ID holds what a Lisp program needs, nothing else.
+(defpackage #:id
+  (:use)
   (:export
-   #:user-name
-   #:group-name
-   #:lookup-user-spec
-   #:process-groups
-   #:user-groups
-   #:id-config
-   #:make-id-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:id
+   #:id-string))
 
 ;;; packages.cl ends here

@@ -68,6 +68,9 @@
   (:import-from #:hostid
    #:hostid
    #:hostid-string)
+  (:import-from #:id
+   #:id
+   #:id-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -108,6 +111,7 @@
    #:hostid
    #:hostid-string
    #:id
+   #:id-string
    #:link
    #:logname
    #:nice
