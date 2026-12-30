@@ -66,7 +66,7 @@
                "dirname"
                "du"
                "echo"
-               "env/api"
+               "env"
                "expr/api"
                "factor/api"
                "false/api"

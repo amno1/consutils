@@ -51,6 +51,9 @@
   (:import-from #:echo
    #:echo
    #:echo-string)
+  (:import-from #:env
+   #:env
+   #:env-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -78,6 +81,7 @@
    #:echo
    #:echo-string
    #:env
+   #:env-string
    #:expr
    #:factor
    #:false

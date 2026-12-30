@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of env for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,68 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:env.cli
-  (:nicknames #:env)
-  (:use #:cl #:env.api)
-  (:import-from #:character-classes
-   #:whitespace-char-p)
-  (:import-from #:conslib.common
-   #:split-string
-   #:usage-fail
-   #:program-usage-failure
-   #:out-octets
-   #:out-byte
-   #:flush-output-buffer
-   #:%sigemptyset
-   #:%sigaddset
-   #:clear-errno
-   #:errno
-   #:argmatch-message
-   #:*help-header*
-   #:system-octets
-   #:listing-quoting-style
-   #:stop-finalizer-thread
-   #:*invocation-name*
-   #:*program-name*
-   #:*out*
-   #:string-bytes
-   #:define-main
-   #:with-cli-args
-   #:quote-arg
-   #:quoteaf-arg
-   #:print-version-info
-   #:try-help-and-exit)
-  (:import-from #:env.api
-   #:cstr
-   #:+signum-bound+
-   #:diag
-   #:diag-errno)
+;;; The package ENV holds what a Lisp program needs, nothing else.
+(defpackage #:env
+  (:use)
   (:export
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:quote-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:format-entry
-   #:split-env-string
-   #:parse-signal-spec
-   #:signal-number->name
-   #:reset-signal-handlers
-   #:apply-signal-mask
-   #:list-signal-handling
-   #:env-signals->masks
-   #:spawn-env
-   #:read-env0-file
-   #:env-vector-unset
-   #:env-vector-set
-   #:exec-with-env
-   #:env-config
-   #:make-env-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:env
+   #:env-string))
 
 ;;; packages.cl ends here

@@ -41,7 +41,7 @@
    (cons "dirname"  #'dirname.cli::main)
    (cons "du"       #'du.cli::main)
    (cons "echo"     #'echo.cli::main)
-   (cons "env"      #'env::main)
+   (cons "env"      #'env.cli::main)
    (cons "expr"     #'expr::main)
    (cons "factor"   #'factor::main)
    (cons "false"    #'false::main)

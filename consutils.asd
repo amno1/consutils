@@ -68,7 +68,7 @@
                "dirname/cli"
                "du/cli"
                "echo/cli"
-               "env"
+               "env/cli"
                "expr"
                "factor"
                "false"

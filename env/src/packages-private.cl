@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -87,6 +87,50 @@
    #:apply-deferred-signals
    #:*exit-on-error*
    #:exit-error
-   #:exit-error-code))
+   #:exit-error-code
 
-;;; packages-api.cl ends here
+   ;; For env.driver.
+   #:cstr
+   #:+signum-bound+
+   #:diag
+   #:diag-errno))
+
+;;; The package ENV.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:env.driver
+  (:use #:cl #:env.api)
+  (:import-from #:character-classes
+   #:whitespace-char-p)
+  (:import-from #:conslib.common
+   #:split-string
+   #:usage-fail
+   #:program-usage-failure
+   #:out-octets
+   #:out-byte
+   #:flush-output-buffer
+   #:%sigemptyset
+   #:%sigaddset
+   #:clear-errno
+   #:errno
+   #:argmatch-message
+   #:*help-header*
+   #:system-octets
+   #:listing-quoting-style
+   #:stop-finalizer-thread
+   #:*invocation-name*
+   #:*program-name*
+   #:*out*
+   #:string-bytes
+   #:define-main
+   #:with-cli-args
+   #:quote-arg
+   #:quoteaf-arg
+   #:print-version-info
+   #:try-help-and-exit)
+  (:import-from #:env.api
+   #:cstr
+   #:+signum-bound+
+   #:diag
+   #:diag-errno))
+
+;;; packages-private.cl ends here

@@ -34,22 +34,41 @@
   :depends-on ("sb-posix" "character-classes" "conslib/common" "conslib/spawn")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "api")))))
 
+(defsystem :env/repl
+  :description "env program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :env/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :env
+  :description "env program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:env/repl))
+
+(defsystem :env/cli
   :description "env program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:env/api "sb-posix" "character-classes" "conslib/common" "conslib/cli")
+  :depends-on (:env "conslib/cli" "sb-posix" "character-classes"
+               "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/env"
-  :entry-point "env::main"
+  :entry-point "env.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

@@ -10,7 +10,7 @@ all: ../bin/env
 	@mkdir -p ../bin
 	rm -f ../bin/env
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "env")'
+		--eval '(build-program "env/cli")'
 
 clean:
 	rm -f ../bin/env
