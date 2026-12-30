@@ -40,7 +40,7 @@
    (cons "date"     #'date.cli::main)
    (cons "dirname"  #'dirname.cli::main)
    (cons "du"       #'du.cli::main)
-   (cons "echo"     #'echo::main)
+   (cons "echo"     #'echo.cli::main)
    (cons "env"      #'env::main)
    (cons "expr"     #'expr::main)
    (cons "factor"   #'factor::main)

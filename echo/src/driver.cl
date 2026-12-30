@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :echo)
+(in-package #:echo.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

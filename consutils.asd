@@ -67,7 +67,7 @@
                "date/cli"
                "dirname/cli"
                "du/cli"
-               "echo"
+               "echo/cli"
                "env"
                "expr"
                "factor"

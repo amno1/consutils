@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of echo for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,30 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:echo.cli
-  (:nicknames #:echo)
-  (:use #:cl #:echo.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:*out*
-   #:cstr
-   #:define-main
-   #:diag-errno
-   #:flush-output-buffer
-   #:out-byte
-   #:out-octets
-   #:print-version-info
-   #:system-octets
-   #:with-help-and-version)
+;;; The package ECHO holds what a Lisp program needs, nothing else.
+(defpackage #:echo
+  (:use)
   (:export
-   #:interpret-escapes
-   #:parse-cli-args
-   #:echo-config
-   #:make-echo-config
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:echo
+   #:echo-string))
 
 ;;; packages.cl ends here

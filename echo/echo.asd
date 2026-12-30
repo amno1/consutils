@@ -34,21 +34,39 @@
   :depends-on ("character-classes" "conslib/common")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "api")))))
 
+(defsystem :echo/repl
+  :description "echo program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :echo/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :echo
+  :description "echo program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:echo/repl))
+
+(defsystem :echo/cli
   :description "echo program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:echo/api "conslib/common" "conslib/cli")
+  :depends-on (:echo "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/echo"
-  :entry-point "echo::main"
+  :entry-point "echo.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

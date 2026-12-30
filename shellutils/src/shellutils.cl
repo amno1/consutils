@@ -116,34 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun %echo-escapes (text)
-  "Return TEXT with its escapes interpreted, and true if \\c ended it."
-  ;; Public Lisp API: the string is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((format (%text-format text))
-         (out (make-array 64 :element-type '(unsigned-byte 8)
-                             :adjustable t :fill-pointer 0))
-         (stop (echo.api:interpret-escapes (%encode text format) out)))
-    (values (%decode (coerce out '(simple-array (unsigned-byte 8) (*)))
-                     format)
-            stop)))
-
-(defun echo (args &key no-newline escapes (stream *standard-output*))
-  "Output ARGS separated by spaces and followed by a newline unless NO-NEWLINE
-is true. If ESCAPES is true, backslash escapes (and \\c truncation) are
-interpreted. Writes to STREAM if non-nil and returns the emitted string."
-  ;; Public Lisp API: arguments are of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((joined (format nil "~{~a~^ ~}" (%ensure-list args))))
-    (multiple-value-bind (result stop)
-        (if escapes (%echo-escapes joined) (values joined nil))
-      (let ((final (if (or no-newline stop)
-                       result
-                       (concatenate 'string result (string #\Newline)))))
-        (when stream
-          (write-string final stream))
-        final))))
-
 (defun %env-start (ignore-environment env0-from base)
   "Return the environment ENV starts from."
   ;; Public Lisp API: arguments are whatever the caller passes.

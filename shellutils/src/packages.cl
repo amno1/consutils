@@ -48,6 +48,9 @@
   (:import-from #:du
    #:du
    #:du-string)
+  (:import-from #:echo
+   #:echo
+   #:echo-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -73,6 +76,7 @@
    #:du
    #:du-string
    #:echo
+   #:echo-string
    #:env
    #:expr
    #:factor

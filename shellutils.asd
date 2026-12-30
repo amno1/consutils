@@ -65,7 +65,7 @@
                "date"
                "dirname"
                "du"
-               "echo/api"
+               "echo"
                "env/api"
                "expr/api"
                "factor/api"

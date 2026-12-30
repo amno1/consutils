@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of echo's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,14 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:echo.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:hex-digit-char-p
-   #:octal-digit-char-p)
-  (:import-from #:conslib.common
-   #:c-escape-byte)
+;;; The package ECHO.CLI is for a program that runs the command line, as
+;;; the program echo does.
+(defpackage #:echo.cli
+  (:use)
+  (:import-from #:echo.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:interpret-escapes))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

@@ -10,7 +10,7 @@ all: ../bin/echo
 	@mkdir -p ../bin
 	rm -f ../bin/echo
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "echo")'
+		--eval '(build-program "echo/cli")'
 
 clean:
 	rm -f ../bin/echo
