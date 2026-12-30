@@ -64,9 +64,10 @@
    #:call-with-output-fd)
   (:import-from #:conslib.util
    #:call-with-input-item)
-  (:import-from #:cons-re
-   #:simd-count-u8-sap
-   #:simd-find-nth-u8-sap-forward)
+  (:import-from #:conslib.lastn
+   #:skip-units
+   #:count-units
+   #:input-part)
   (:import-from #:tail.api
    #:tail-fd)
   (:export

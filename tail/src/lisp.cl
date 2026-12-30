@@ -74,45 +74,16 @@ ZERO-TERMINATED means that lines end in NUL."
 
 ;;; Strings
 
-(defun %skip-units (octets count delim)
-  "Return where OCTETS go on after their first COUNT lines or bytes."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets)
-           (type index count)
-           (type (or null (unsigned-byte 8)) delim))
-  ;; The pointer to the octets is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((size (length octets)))
-    (cond ((or (null delim) (zerop count)) (min count size))
-          (t (sb-sys:with-pinned-objects (octets)
-               (multiple-value-bind (end missing)
-                   (simd-find-nth-u8-sap-forward
-                    (sb-sys:vector-sap octets) 0 size delim count)
-                 (if (plusp missing) size end)))))))
-
-(defun %line-count (octets delim)
-  "Return how many lines OCTETS hold.  DELIM is the byte that ends a line."
-  (declare (type (simple-array (unsigned-byte 8) (*)) octets)
-           (type (unsigned-byte 8) delim))
-  ;; The pointer to the octets is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((size (length octets)))
-    (if (zerop size)
-        0
-        ;; A last line without its delimiter is a line too.
-        (+ (sb-sys:with-pinned-objects (octets)
-             (simd-count-u8-sap (sb-sys:vector-sap octets) 0 size delim))
-           (if (= (aref octets (1- size)) delim) 0 1)))))
-
 (defun %tail-start (octets count delim from-start)
   "Return where the part of OCTETS that is asked for begins."
   (declare (type (simple-array (unsigned-byte 8) (*)) octets)
            (type index count)
            (type (or null (unsigned-byte 8)) delim))
   (if from-start
-      (%skip-units octets count delim)
-      (let ((units (if delim (%line-count octets delim) (length octets))))
+      (skip-units octets count delim)
+      (let ((units (count-units octets delim)))
         (declare (type index units))
-        (%skip-units octets (max 0 (- units count)) delim))))
+        (skip-units octets (max 0 (- units count)) delim))))
 
 (defun tail-string (input &key lines bytes from-start zero-terminated)
   "Return the last part of INPUT, a string or a vector of octets.
@@ -126,19 +97,12 @@ A string gives a string.  BYTES counts the bytes of its UTF-8 form, and a
 character that is cut in two becomes a question mark."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((octets (if (stringp input)
-                     (sb-ext:string-to-octets input :external-format :utf-8)
-                     (coerce input '(simple-array (unsigned-byte 8) (*)))))
-         (number (min (or bytes lines 10) most-positive-fixnum))
-         (part (subseq octets
-                       (%tail-start octets
-                                    (if from-start (max 0 (1- number)) number)
-                                    (and (not bytes)
-                                         (if zero-terminated 0 10))
-                                    from-start))))
-    (if (stringp input)
-        (sb-ext:octets-to-string
-         part :external-format '(:utf-8 :replacement #\?))
-        part)))
+  (let* ((number (min (or bytes lines 10) most-positive-fixnum))
+         (count (if from-start (max 0 (1- number)) number))
+         (delim (and (not bytes) (if zero-terminated 0 10))))
+    (input-part input
+                (lambda (octets)
+                  (values (%tail-start octets count delim from-start)
+                          (length octets))))))
 
 ;;; lisp.cl ends here
