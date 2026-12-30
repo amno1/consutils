@@ -93,7 +93,7 @@
                "stdbuf"
                "stty"
                "tail/api"
-               "tee/api"
+               "tee"
                "timeout/api"
                "true/api"
                "tty/api"

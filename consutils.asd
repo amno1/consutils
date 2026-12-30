@@ -95,7 +95,7 @@
                "stdbuf/cli"
                "stty/cli"
                "tail"
-               "tee"
+               "tee/cli"
                "timeout"
                "true"
                "tty"

@@ -10,7 +10,7 @@ all: ../bin/tee
 	@mkdir -p ../bin
 	rm -f ../bin/tee
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "tee")'
+		--eval '(build-program "tee/cli")'
 
 clean:
 	rm -f ../bin/tee src/*.fasl

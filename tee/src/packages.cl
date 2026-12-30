@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of tee for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,52 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:tee.cli
-  (:nicknames #:tee)
-  (:use #:cl #:tee.api)
-  (:import-from #:conslib.common
-   #:argmatch-message
-   #:program-usage-failure
-   #:*help-header*
-   #:define-main
-   #:usage-failure
-   #:with-help-and-version
-   #:quote-arg
-   #:quote-name
-   #:diag
-   #:strerror
-   #:%free
-   #:*invocation-name*
-   #:with-cli-args
-   #:print-version-info)
-  (:import-from #:tee.api
-   #:job-buffer
-   #:job-fds
-   #:job-live
-   #:job-names
-   #:job-nfiles
-   #:job-pipe-check
-   #:job-policy
-   #:job-ok
-   #:job-pollable
-   #:make-job)
+;;; The package TEE holds what a Lisp program needs, nothing else.
+(defpackage #:tee
+  (:use)
   (:export
-   #:match-output-error
-   #:*output-errors*
-   #:copy-read-write
-   #:copy-splice
-   #:tee-config
-   #:make-tee-config
-   #:tee-config-files
-   #:tee-config-append
-   #:tee-config-ignore-interrupts
-   #:tee-config-output-error
-   #:tee-config-method
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main
-   #:tee-exit))
+   #:tee
+   #:tee-string))
 
 ;;; packages.cl ends here

@@ -67,7 +67,7 @@
    (cons "stdbuf"   #'stdbuf.cli::main)
    (cons "stty"     #'stty.cli::main)
    (cons "tail"     #'tail.cli::main)
-   (cons "tee"      #'tee::main)
+   (cons "tee"      #'tee.cli::main)
    (cons "test"     #'lbracket.cli::main)
    (cons "timeout"  #'timeout::main)
    (cons "true"     #'true::main-true)

@@ -119,6 +119,9 @@
   (:import-from #:stty
    #:stty
    #:stty-string)
+  (:import-from #:tee
+   #:tee
+   #:tee-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -192,6 +195,7 @@
    #:tail
    #:tail-string
    #:tee
+   #:tee-string
    #:test
    #:[
    #:timeout

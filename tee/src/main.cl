@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :tee)
+(in-package #:tee.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

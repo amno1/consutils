@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of tee's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,41 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:tee.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:fd-mode
-   #:mode-type-p
-   #:+s-ifblk+
-   #:+s-ififo+
-   #:+s-ifreg+
-   #:errno
-   #:strerror
-   #:quote-name
-   #:%read
-   #:diag
-   #:argmatch
-   #:%tee
-   #:poll-two
-   #:+pollin+
-   #:+pollout+
-   #:+pollerr+
-   #:+pollhup+
-   #:+pollnval+
-   #:+pollrdband+)
-  (:import-from #:conslib.io
-   #:%write
-   #:%splice
-   #:alloc-pages
-   #:set-pipe-size
-   #:null-sap)
+;;; The package TEE.CLI is for a program that runs the command line, as
+;;; the program tee does.
+(defpackage #:tee.cli
+  (:use)
+  (:import-from #:tee.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:match-output-error
-   #:*output-errors*
-   #:copy-read-write
-   #:copy-splice
-   #:isapipe
-   #:iopoll-input-ok
-   #:tee-exit))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here
