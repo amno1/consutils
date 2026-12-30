@@ -20,6 +20,7 @@
   (:use #:cl)
   (:import-from #:conslib.common
    #:errno
+   #:index
    #:%read
    #:%free
    #:fd-status

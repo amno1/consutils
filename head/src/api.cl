@@ -106,16 +106,16 @@ the errno."
   "Copy IN from START to where its last COUNT lines or bytes begin."
   (declare (type fixnum in)
            (type fixnum out)
-           (type (and fixnum unsigned-byte) count)
-           (type (and fixnum unsigned-byte) start)
-           (type (and fixnum unsigned-byte) size))
+           (type index count)
+           (type index start)
+           (type index size))
   (multiple-value-bind (cut errno)
       (if delim
           (last-lines-offset in start size count delim)
           (values (max start (- size count)) nil))
     (if errno
         (values :read errno)
-        (%copy in out (- (the (and fixnum unsigned-byte) cut) start)))))
+        (%copy in out (- (the index cut) start)))))
 
 (defun %elide-held (in out count delim)
   "Copy IN but for its last COUNT lines or bytes, holding those in memory.
