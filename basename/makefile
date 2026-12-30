@@ -11,7 +11,7 @@ all: ../bin/basename
 	@mkdir -p ../bin
 	rm -f ../bin/basename
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "basename")'
+		--eval '(build-program "basename/cli")'
 
 clean:
 	rm -f ../bin/basename *.fasl src/*.fasl

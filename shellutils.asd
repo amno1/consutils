@@ -57,7 +57,7 @@
                "conslib/io"
                "conslib/terminal"
                "arch"
-               "basename/api"
+               "basename"
                "basenc/api"
                "cat/api"
                "chroot/api"

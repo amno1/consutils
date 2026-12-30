@@ -32,7 +32,7 @@
    (cons "arch"     #'arch.cli::main)
    (cons "base32"   #'base32::main)
    (cons "base64"   #'base64::main)
-   (cons "basename" #'basename::main)
+   (cons "basename" #'basename.cli::main)
    (cons "basenc"   #'basenc::main)
    (cons "cat"      #'cat::main)
    (cons "chroot"   #'chroot::main)

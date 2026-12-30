@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of basename's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,25 +16,19 @@
 
 (in-package #:cl-user)
 
-(defpackage #:basename.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:needs-shell-quote-p
-   #:shell-quote
-   #:quote-string
-   #:system-octets
-   #:strip-slashes-end
-   #:base-name-range
-   #:program-basename
-   #:path-separator-p)
+;;; The package BASENAME.CLI is for a program that runs the command line, as
+;;; the program basename does.
+(defpackage #:basename.cli
+  (:use)
+  (:import-from #:basename.driver
+   #:main
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:basename
-   #:base-name
-   #:strip-suffix
-   #:strip-trailing-slashes
-   #:output-basename
-   #:basename-batch
-   #:shell-quote
-   #:needs-shell-quote-p))
+   #:main
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

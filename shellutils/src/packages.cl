@@ -28,6 +28,9 @@
   (:import-from #:arch
    #:arch
    #:arch-string)
+  (:import-from #:basename
+   #:basename
+   #:basename-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -39,6 +42,7 @@
    #:base32
    #:base64
    #:basename
+   #:basename-string
    #:basenc
    #:cat
    #:chroot

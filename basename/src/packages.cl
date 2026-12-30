@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of basename for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,40 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:basename.cli
-  (:nicknames #:basename)
-  (:use #:cl #:basename.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:+lc-all+
-   #:%setlocale
-   #:define-main
-   #:program-usage-failure
-   #:usage-failure
-   #:*invocation-name*
-   #:write-name-lines
-   #:listing-quoting-style
-   #:quote-arg
-   #:with-cli-args
-   #:print-version-info)
+;;; The package BASENAME holds what a Lisp program needs, nothing else.
+(defpackage #:basename
+  (:use)
   (:export
    #:basename
-   #:base-name
-   #:strip-suffix
-   #:strip-trailing-slashes
-   #:output-basename
-   #:basename-batch
-   #:basename-config
-   #:make-basename-config
-   #:basename-config-names
-   #:basename-config-suffix
-   #:basename-config-multiple
-   #:basename-config-zero
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:shell-quote
-   #:needs-shell-quote-p
-   #:main))
+   #:basename-string))
 
 ;;; packages.cl ends here

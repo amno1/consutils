@@ -70,28 +70,6 @@ MATCHER looks up the name of a style for PROGRAM."
 
 ;;; Utilities (A-Z + [)
 
-(defun basename (names &key suffix multiple zero quote stream)
-  "Strip directory prefix and optional SUFFIX from NAMES.
-When NAMES is a string and MULTIPLE is NIL, returns the stripped string.
-When NAMES is a list or MULTIPLE is true, processes each name and returns
-the list of results. If STREAM is non-nil, writes output formatted according
-to ZERO (NUL terminator) and QUOTE (shell quoting)."
-  (if (and (stringp names) (not multiple))
-      (if stream
-          (basename.api:output-basename names
-                                        :suffix suffix :zero zero
-                                        :quote quote :stream stream)
-          (basename.api:basename names :suffix suffix))
-      (let* ((list (%ensure-list names))
-             (results
-              (mapcar (lambda (n) (basename.api:basename n :suffix suffix))
-                      list)))
-        (when stream
-          (basename.api:basename-batch list
-                                       :suffix suffix :zero zero
-                                       :quote quote :stream stream))
-        results)))
-
 (defun basenc (infile &key (encoding :base64)
                            base64 base64url base32 base32hex base16
                            base2msbf base2lsbf z85 base58
