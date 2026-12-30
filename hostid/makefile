@@ -10,7 +10,7 @@ all: ../bin/hostid
 	@mkdir -p ../bin
 	rm -f ../bin/hostid
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "hostid")'
+		--eval '(build-program "hostid/cli")'
 
 clean:
 	rm -f ../bin/hostid

@@ -74,7 +74,7 @@
                "false/cli"
                "groups/cli"
                "head"
-               "hostid"
+               "hostid/cli"
                "id"
                "lbracket"
                "link"

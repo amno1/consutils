@@ -47,7 +47,7 @@
    (cons "false"    #'false.cli::main)
    (cons "groups"   #'groups.cli::main)
    (cons "head"     #'head.cli::main)
-   (cons "hostid"   #'hostid::main)
+   (cons "hostid"   #'hostid.cli::main)
    (cons "id"       #'id::main)
    (cons "link"     #'link::main)
    (cons "logname"  #'logname::main)

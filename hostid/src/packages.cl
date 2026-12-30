@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of hostid for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,27 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:hostid.cli
-  (:nicknames #:hostid)
-  (:use #:cl #:hostid.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:parse-standard-args
-   #:program-usage-failure
-   #:quote-arg
-   #:write-all
-   #:diag-errno
-   #:print-version-info
-   #:with-help-and-version)
+;;; The package HOSTID holds what a Lisp program needs, nothing else.
+(defpackage #:hostid
+  (:use)
   (:export
-   #:host-id
-   #:format-host-id
-   #:host-id-line
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:hostid
+   #:hostid-string))
 
 ;;; packages.cl ends here

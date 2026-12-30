@@ -116,12 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun hostid (&key stream)
-  "Return the hexadecimal numeric identifier for the current host."
-  (%emit-text (hostid.api:format-host-id (hostid.api:host-id)) stream t))
-
-;;; id
-
 ;; Public Lisp API: ids, names and streams are whatever callers and the system
 ;; give, so the notes about generic arguments are muffled.
 (defun %id-numbers (username)

@@ -72,7 +72,7 @@
                "false"
                "groups"
                "head/api"
-               "hostid/api"
+               "hostid"
                "id/api"
                "lbracket/api"
                "link/api"

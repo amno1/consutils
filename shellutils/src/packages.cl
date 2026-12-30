@@ -65,6 +65,9 @@
   (:import-from #:groups
    #:groups
    #:groups-string)
+  (:import-from #:hostid
+   #:hostid
+   #:hostid-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -103,6 +106,7 @@
    #:head
    #:head-string
    #:hostid
+   #:hostid-string
    #:id
    #:link
    #:logname
