@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -89,4 +89,27 @@
    #:exit-error
    #:exit-error-code))
 
-;;; packages-api.cl ends here
+;;; The package STTY.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:stty.driver
+  (:use #:cl #:stty.api)
+  (:import-from #:conslib.common
+   #:cstr
+   #:cstring
+   #:%close
+   #:%dup2
+   #:*help-header*
+   #:*invocation-name*
+   #:clear-errno
+   #:define-main
+   #:diag
+   #:diag-errno
+   #:errno
+   #:match-long-option-arg
+   #:maybe-exit
+   #:print-version-info)
+  (:import-from #:conslib.util
+   #:out-push-string
+   #:quotef))
+
+;;; packages-private.cl ends here

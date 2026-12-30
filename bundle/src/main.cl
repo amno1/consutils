@@ -65,7 +65,7 @@
    (cons "sleep"    #'sleep.cli::main)
    (cons "stat"     #'stat.cli::main)
    (cons "stdbuf"   #'stdbuf.cli::main)
-   (cons "stty"     #'stty::main)
+   (cons "stty"     #'stty.cli::main)
    (cons "tail"     #'tail.cli::main)
    (cons "tee"      #'tee::main)
    (cons "test"     #'lbracket.cli::main)

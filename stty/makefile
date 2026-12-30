@@ -10,7 +10,7 @@ all: ../bin/stty
 	@mkdir -p ../bin
 	rm -f ../bin/stty
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "stty")'
+		--eval '(build-program "stty/cli")'
 
 clean:
 	rm -f ../bin/stty src/*.fasl

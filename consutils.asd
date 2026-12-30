@@ -93,7 +93,7 @@
                "sleep/cli"
                "stat/cli"
                "stdbuf/cli"
-               "stty"
+               "stty/cli"
                "tail"
                "tee"
                "timeout"

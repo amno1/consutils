@@ -91,7 +91,7 @@
                "sleep"
                "stat"
                "stdbuf"
-               "stty/api"
+               "stty"
                "tail/api"
                "tee/api"
                "timeout/api"

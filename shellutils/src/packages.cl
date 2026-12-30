@@ -116,6 +116,9 @@
    #:stat-string)
   (:import-from #:stdbuf
    #:stdbuf)
+  (:import-from #:stty
+   #:stty
+   #:stty-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -185,6 +188,7 @@
    #:stat-string
    #:stdbuf
    #:stty
+   #:stty-string
    #:tail
    #:tail-string
    #:tee

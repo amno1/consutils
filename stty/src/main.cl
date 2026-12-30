@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :stty)
+(in-package #:stty.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

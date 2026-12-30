@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of stty for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,59 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:stty.cli
-  (:nicknames #:stty)
-  (:use #:cl #:stty.api)
-  (:import-from #:conslib.common
-   #:cstr
-   #:cstring
-   #:%close
-   #:%dup2
-   #:*help-header*
-   #:*invocation-name*
-   #:clear-errno
-   #:define-main
-   #:diag
-   #:diag-errno
-   #:errno
-   #:match-long-option-arg
-   #:maybe-exit
-   #:print-version-info)
-  (:import-from #:conslib.util
-   #:out-push-string
-   #:quotef)
+;;; The package STTY holds what a Lisp program needs, nothing else.
+(defpackage #:stty
+  (:use)
   (:export
-   #:+exit-failure+
-   #:+tcsanow+
-   #:+tcsadrain+
-   #:+tcsaflush+
-   #:mode-info
-   #:control-info
-   #:termios-buf
-   #:make-termios-buf
-   #:read-termios
-   #:write-termios
-   #:get-window-size
-   #:set-window-size
-   #:string-to-baud
-   #:recover-mode
-   #:apply-settings
-   #:display-settings
-   #:eq-mode
-   #:stty-config
-   #:make-stty-config
-   #:stty-config-action
-   #:stty-config-output-type
-   #:stty-config-verbose-p
-   #:stty-config-recoverable-p
-   #:stty-config-noargs-p
-   #:stty-config-file-name
-   #:stty-config-dev-debug-p
-   #:stty-config-settings
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:stty
+   #:stty-string))
 
 ;;; packages.cl ends here
