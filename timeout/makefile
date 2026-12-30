@@ -10,7 +10,7 @@ all: ../bin/timeout
 	@mkdir -p ../bin
 	rm -f ../bin/timeout
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "timeout")'
+		--eval '(build-program "timeout/cli")'
 
 clean:
 	rm -f ../bin/timeout src/*.fasl

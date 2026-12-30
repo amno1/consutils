@@ -96,7 +96,7 @@
                "stty/cli"
                "tail"
                "tee/cli"
-               "timeout"
+               "timeout/cli"
                "true"
                "tty"
                "uname"

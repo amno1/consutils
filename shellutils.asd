@@ -94,7 +94,7 @@
                "stty"
                "tail/api"
                "tee"
-               "timeout/api"
+               "timeout"
                "true/api"
                "tty/api"
                "uname/api"

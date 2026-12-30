@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of timeout for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,46 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:timeout.cli
-  (:nicknames #:timeout)
-  (:use #:cl #:timeout.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:+lc-all+
-   #:%setlocale
-   #:diag
-   #:diag-errno
-   #:write-string-fd
-   #:with-cli-args
-   #:quote-arg
-   #:print-version-info
-   #:write-try-help)
+;;; The package TIMEOUT holds what a Lisp program needs, nothing else.
+(defpackage #:timeout
+  (:use)
   (:export
-   #:+exit-timedout+
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:parse-duration
-   #:operand-to-sig
-   #:sig-to-str
-   #:run-timeout
-   #:spawn-timeout
-   #:timeout-config
-   #:make-timeout-config
-   #:timeout-config-action
-   #:timeout-config-foreground-p
-   #:timeout-config-kill-after
-   #:timeout-config-preserve-status-p
-   #:timeout-config-term-signal
-   #:timeout-config-verbose-p
-   #:timeout-config-duration
-   #:timeout-config-command
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:timeout))
 
 ;;; packages.cl ends here

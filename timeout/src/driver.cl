@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :timeout)
+(in-package #:timeout.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -73,4 +73,22 @@
    #:run-timeout
    #:spawn-timeout))
 
-;;; packages-api.cl ends here
+;;; The package TIMEOUT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:timeout.driver
+  (:use #:cl #:timeout.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:+lc-all+
+   #:%setlocale
+   #:diag
+   #:diag-errno
+   #:write-string-fd
+   #:with-cli-args
+   #:quote-arg
+   #:print-version-info
+   #:write-try-help))
+
+;;; packages-private.cl ends here

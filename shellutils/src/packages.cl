@@ -122,6 +122,8 @@
   (:import-from #:tee
    #:tee
    #:tee-string)
+  (:import-from #:timeout
+   #:timeout)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

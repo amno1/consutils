@@ -69,7 +69,7 @@
    (cons "tail"     #'tail.cli::main)
    (cons "tee"      #'tee.cli::main)
    (cons "test"     #'lbracket.cli::main)
-   (cons "timeout"  #'timeout::main)
+   (cons "timeout"  #'timeout.cli::main)
    (cons "true"     #'true::main-true)
    (cons "tty"      #'tty::main)
    (cons "uname"    #'uname::main)
