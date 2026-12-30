@@ -116,18 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun pathchk (names &key portability extra-portability)
-  "Validate filename(s) NAMES for validity and optional POSIX (-p) and
-leading-hyphen/empty (-P) portability. Returns (VALUES OK-P INVALID-NAMES)."
-  (let ((conslib.common:*program-name* "pathchk")
-        (bad nil))
-    (dolist (name (%ensure-list names))
-      (unless
-          (pathchk.api:validate-file-name name portability extra-portability)
-        (push name bad)))
-    (setf bad (nreverse bad))
-    (values (null bad) bad)))
-
 (defun pinky (&key users long omit-heading omit-fullname omit-where
                    omit-idle omit-home-shell omit-project omit-plan lookup
                    (utmp-file pinky.api:+utmp-file+)

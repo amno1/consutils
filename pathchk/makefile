@@ -10,7 +10,7 @@ all: ../bin/pathchk
 	@mkdir -p ../bin
 	rm -f ../bin/pathchk
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "pathchk")'
+		--eval '(build-program "pathchk/cli")'
 
 clean:
 	rm -f ../bin/pathchk src/*.fasl

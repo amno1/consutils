@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of pathchk for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,32 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:pathchk.cli
-  (:nicknames #:pathchk)
-  (:use #:cl #:pathchk.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:print-version-info
-   #:*invocation-name*
-   #:program-usage-failure
-   #:%setlocale
-   #:+lc-all+
-   #:+exit-failure+
-   #:with-help-and-version)
+;;; The package PATHCHK holds what a Lisp program needs, nothing else.
+(defpackage #:pathchk
+  (:use)
   (:export
-   #:validate-file-name
-   #:pathchk-config
-   #:make-pathchk-config
-   #:pathchk-config-action
-   #:pathchk-config-basic-portability-p
-   #:pathchk-config-extra-portability-p
-   #:pathchk-config-names
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:pathchk))
 
 ;;; packages.cl ends here

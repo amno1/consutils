@@ -82,7 +82,7 @@
                "nice/cli"
                "nohup/cli"
                "nproc/cli"
-               "pathchk"
+               "pathchk/cli"
                "pinky"
                "printenv"
                "printf"

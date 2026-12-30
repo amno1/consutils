@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :pathchk)
+(in-package #:pathchk.driver)
 
 (defstruct (pathchk-config (:copier nil))
   (action :check :type (member :check :help :version))

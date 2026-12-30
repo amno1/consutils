@@ -80,7 +80,7 @@
                "nice"
                "nohup"
                "nproc"
-               "pathchk/api"
+               "pathchk"
                "pinky/api"
                "printenv/api"
                "printf/api"

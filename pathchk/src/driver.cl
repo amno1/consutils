@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :pathchk)
+(in-package #:pathchk.driver)
 
 (defun run (config)
   "Validate all file names in CONFIG; returns 0 if all pass, 1 otherwise."

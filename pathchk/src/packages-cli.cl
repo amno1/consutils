@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of pathchk's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,27 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:pathchk.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:word-char-p)
-  (:import-from #:conslib.common
-   #:cstring
-   #:errno
-   #:with-cstrings
-   #:clear-errno
-   #:quoteaf-arg
-   #:quotef-arg
-   #:with-file-status
-   #:%pathconf
-   #:%mbrlen
-   #:system-octets
-   #:system-length
-   #:quote-string
-   #:quote-arg
-   #:diag
-   #:diag-errno)
+;;; The package PATHCHK.CLI is for a program that runs the command line, as
+;;; the program pathchk does.
+(defpackage #:pathchk.cli
+  (:use)
+  (:import-from #:pathchk.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:validate-file-name))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

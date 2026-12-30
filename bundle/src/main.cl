@@ -54,7 +54,7 @@
    (cons "nice"     #'nice.cli::main)
    (cons "nohup"    #'nohup.cli::main)
    (cons "nproc"    #'nproc.cli::main)
-   (cons "pathchk"  #'pathchk::main)
+   (cons "pathchk"  #'pathchk.cli::main)
    (cons "pinky"    #'pinky::main)
    (cons "printenv" #'printenv::main)
    (cons "printf"   #'printf::main)

@@ -87,6 +87,8 @@
   (:import-from #:nproc
    #:nproc
    #:nproc-string)
+  (:import-from #:pathchk
+   #:pathchk)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

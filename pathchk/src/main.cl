@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :pathchk)
+(in-package #:pathchk.driver)
 
 (define-main ("pathchk")
   (%setlocale +lc-all+ "")
