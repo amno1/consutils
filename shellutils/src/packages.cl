@@ -92,6 +92,9 @@
   (:import-from #:pinky
    #:pinky
    #:pinky-string)
+  (:import-from #:printenv
+   #:printenv
+   #:printenv-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -145,6 +148,7 @@
    #:pinky
    #:pinky-string
    #:printenv
+   #:printenv-string
    #:printf
    #:pwd
    #:readlink

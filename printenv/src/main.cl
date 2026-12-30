@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :printenv)
+(in-package #:printenv.driver)
 
 (define-main
     ("printenv" :error-code +exit-trouble+ :usage-exit-code +exit-trouble+)

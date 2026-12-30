@@ -24,21 +24,39 @@
   :depends-on ("conslib/common")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "api")))))
 
+(defsystem :printenv/repl
+  :description "printenv program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :printenv/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :printenv
+  :description "printenv program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:printenv/repl))
+
+(defsystem :printenv/cli
   :description "printenv program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:printenv/api "conslib/common" "conslib/cli")
+  :depends-on (:printenv "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/printenv"
-  :entry-point "printenv::main"
+  :entry-point "printenv.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

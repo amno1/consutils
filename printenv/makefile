@@ -10,7 +10,7 @@ all: ../bin/printenv
 	@mkdir -p ../bin
 	rm -f ../bin/printenv
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "printenv")'
+		--eval '(build-program "printenv/cli")'
 
 clean:
 	rm -f ../bin/printenv src/*.fasl

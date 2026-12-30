@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of printenv for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,50 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:printenv.cli
-  (:nicknames #:printenv)
-  (:use #:cl #:printenv.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:*program-name*
-   #:print-version-info
-   #:argmatch-message
-   #:usage-fail
-   #:usage-failure
-   #:with-cli-args
-   #:+exit-failure+
-   #:listing-quoting-style
-   #:system-octets
-   #:byte-string
-   #:name-external-format
-   #:sap-byte-string
-   #:string-bytes
-   #:*out*
-   #:out-octets
-   #:out-byte
-   #:flush-output-buffer
-   #:diag-errno
-   #:define-main
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+)
+;;; The package PRINTENV holds what a Lisp program needs, nothing else.
+(defpackage #:printenv
+  (:use)
   (:export
-   #:quote-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:lookup-variable
-   #:format-entry
-   #:printenv-config
-   #:make-printenv-config
-   #:printenv-config-action
-   #:printenv-config-null-terminate
-   #:printenv-config-quoting-style
-   #:printenv-config-variables
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:printenv
+   #:printenv-string))
 
 ;;; packages.cl ends here

@@ -84,7 +84,7 @@
                "nproc/cli"
                "pathchk/cli"
                "pinky/cli"
-               "printenv"
+               "printenv/cli"
                "printf"
                "pwd"
                "readlink"

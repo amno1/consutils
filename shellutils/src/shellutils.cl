@@ -116,43 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun printenv (&key variables null quoting-style
-                      (environment (sb-ext:posix-environ))
-                      (stream *standard-output*))
-  "Query environment variables. With no VARIABLES, returns ENVIRONMENT (list
-of \"VAR=VAL\" strings). With a single string variable, returns its value
-string (or NIL if unset). With a list of variables, returns an alist of
-`(NAME . VALUE)` pairs. Writes output to STREAM if non-nil."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((qs (%quoting-style "printenv" quoting-style
-                            #'printenv.api:match-quoting-style))
-        (term (if null #\Nul #\Newline)))
-    (flet ((emit-entry (str)
-             (when stream
-               (write-string (if qs
-                                 (%quoted-text
-                                  str (lambda (octets)
-                                        (printenv.api:format-entry octets qs)))
-                                 str)
-                             stream)
-               (write-char term stream))))
-      (cond
-        ((null variables)
-         (dolist (entry environment)
-           (emit-entry entry))
-         environment)
-        ((stringp variables)
-         (let ((vals (printenv.api:lookup-variable variables environment)))
-           (dolist (v vals) (emit-entry v))
-           (first vals)))
-        (t
-         (loop for name in variables
-               for vals = (printenv.api:lookup-variable name environment)
-               do (dolist (v vals) (emit-entry v))
-               collect (cons name (first vals))))))))
-
 (defun %printf-stream (arguments)
   "ARGUMENTS may end with :STREAM and a stream.  Return that stream and the
 arguments before it."

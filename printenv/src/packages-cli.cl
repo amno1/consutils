@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of printenv's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,19 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:printenv.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:quote-string
-   #:format-entry)
+;;; The package PRINTENV.CLI is for a program that runs the command line, as
+;;; the program printenv does.
+(defpackage #:printenv.cli
+  (:use)
+  (:import-from #:printenv.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:+exit-trouble+
-   #:quote-string
-   #:*quoting-styles*
-   #:match-quoting-style
-   #:lookup-variable
-   #:format-entry))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

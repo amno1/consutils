@@ -82,7 +82,7 @@
                "nproc"
                "pathchk"
                "pinky"
-               "printenv/api"
+               "printenv"
                "printf/api"
                "pwd/api"
                "readlink/api"

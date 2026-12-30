@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :printenv)
+(in-package #:printenv.driver)
 
 (sb-alien:define-alien-variable ("environ" %environ)
                                 sb-sys:system-area-pointer)

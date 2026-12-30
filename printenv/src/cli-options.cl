@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :printenv)
+(in-package #:printenv.driver)
 
 (defstruct (printenv-config (:copier nil))
   (action :run :type (member :run :help :version))
