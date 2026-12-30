@@ -25,21 +25,6 @@
 
 (declaim (optimize (speed 3) (safety 1)))
 
-(defun %write-failed (errno)
-  "Report that standard output cannot be written, and give up."
-  (diag "error writing 'standard output': ~a" (strerror errno))
-  (throw 'head-exit 1))
-
-(defun %write-header (name first)
-  "Print the line that comes before the file NAME.  FIRST is true before any
-other header."
-  (declare (type string name))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((failed (write-file-header 1 name first)))
-    (when failed
-      (%write-failed failed))))
-
 (defun %head-open (config fd name)
   "Copy the part of FD that CONFIG asks for.  NAME is for diagnostics.
 Returns true unless the input could not be read."
@@ -52,7 +37,7 @@ Returns true unless the input could not be read."
                (and (head-config-lines config) (head-config-delim config))
                (head-config-elide config))
     (case kind
-      (:write (%write-failed errno))
+      (:write (throw-write-failed 'head-exit errno))
       (:read (diag "error reading ~a: ~a" (quoteaf-arg name) (strerror errno))
              nil)
       (t t))))
@@ -82,18 +67,11 @@ printed.  Returns whether all went well and whether a header is still due."
         (unwind-protect
              (progn
                (when headers
-                 (%write-header name first))
+                 (write-header-or-throw 'head-exit name first))
                (values (%head-open config fd name)
                        (and first (not headers))))
           (unless (eql fd 0)
             (sb-posix:close fd))))))
-
-(defun %close-standard-input ()
-  "Close standard input, giving up with status 1 if that fails."
-  (handler-case (sb-posix:close 0)
-    (sb-posix:syscall-error (e)
-      (diag "-: ~a" (strerror (sb-posix:syscall-errno e)))
-      (throw 'head-exit 1))))
 
 (defun run (config &key close-stdin)
   "Do what CONFIG says and return the exit status.
@@ -102,20 +80,17 @@ does."
   (declare (type head-config config))
   (catch 'head-exit
     (let* ((files (or (head-config-files config) (list "-")))
-           (headers (case (head-config-headers config)
-                      (:always t)
-                      (:never nil)
-                      (t (rest files)))))
+           (headers (headers-wanted-p (head-config-headers config) files)))
       (loop with first = t
             with status of-type bit = 0
             for file in files
             do (multiple-value-bind (ok still-first)
-                   (%head-file config file (and headers t) first)
+                   (%head-file config file headers first)
                  (setf first still-first)
                  (unless ok
                    (setf status 1)))
             finally (when (and close-stdin (member "-" files :test #'string=))
-                      (%close-standard-input))
+                      (close-input-or-throw 'head-exit))
                     (return status)))))
 
 ;;; driver.cl ends here

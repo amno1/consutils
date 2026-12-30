@@ -64,6 +64,9 @@
    #:with-cstrings)
   (:import-from #:conslib.util
    #:parse-count
-   #:write-file-header))
+   #:throw-write-failed
+   #:write-header-or-throw
+   #:close-input-or-throw
+   #:headers-wanted-p))
 
 ;;; packages-private.cl ends here
