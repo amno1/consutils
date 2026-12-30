@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of arch for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,34 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:arch.cli
-  (:nicknames #:arch)
-  (:use #:cl #:arch.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:usage-fail
-   #:with-cli-args
-   #:write-all
-   #:quote-arg
-   #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:arch.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:strerror)
+;;; The package ARCH holds what a Lisp program needs, nothing else.
+(defpackage #:arch
+  (:use)
   (:export
-   #:machine-architecture
-   #:arch-config
-   #:make-arch-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:arch
+   #:arch-string))
 
 ;;; packages.cl ends here

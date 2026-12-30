@@ -70,14 +70,6 @@ MATCHER looks up the name of a style for PROGRAM."
 
 ;;; Utilities (A-Z + [)
 
-(defun arch (&key stream)
-  "Report machine hardware architecture name (equivalent to `uname -m').
-If STREAM is non-nil, write the result followed by a newline to STREAM."
-  (multiple-value-bind (machine err) (arch.api:machine-architecture)
-    (when err
-      (error "arch: uname failed (~a)" (strerror err)))
-    (%emit-text machine stream t)))
-
 (defun basename (names &key suffix multiple zero quote stream)
   "Strip directory prefix and optional SUFFIX from NAMES.
 When NAMES is a string and MULTIPLE is NIL, returns the stripped string.

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of arch's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,19 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:arch.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:cstring
-   #:errno
-   #:cstr
-   #:with-cstrings
-   #:strerror
-   #:quote-arg
-   #:utsname-strings
-   #:*program-name*
-   #:diag)
+;;; The package ARCH.CLI is for a program that runs the command line, as
+;;; the program arch does.
+(defpackage #:arch.cli
+  (:use)
+  (:import-from #:arch.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:machine-architecture))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :arch)
+(in-package #:arch.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

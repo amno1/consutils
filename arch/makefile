@@ -10,7 +10,7 @@ all: ../bin/arch
 	@mkdir -p ../bin
 	rm -f ../bin/arch
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "arch")'
+		--eval '(build-program "arch/cli")'
 
 clean:
 	rm -f ../bin/arch src/*.fasl

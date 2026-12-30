@@ -25,6 +25,9 @@
   (:import-from #:tail
    #:tail
    #:tail-string)
+  (:import-from #:arch
+   #:arch
+   #:arch-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -32,6 +35,7 @@
    #:resolve-stream)
   (:export
    #:arch
+   #:arch-string
    #:base32
    #:base64
    #:basename

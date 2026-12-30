@@ -29,7 +29,7 @@
 (defparameter *applets*
   (list
    (cons "["        #'lbracket::main)
-   (cons "arch"     #'arch::main)
+   (cons "arch"     #'arch.cli::main)
    (cons "base32"   #'base32::main)
    (cons "base64"   #'base64::main)
    (cons "basename" #'basename::main)

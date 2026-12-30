@@ -56,7 +56,7 @@
   :depends-on ("sb-posix"
                "conslib/io"
                "conslib/terminal"
-               "arch/api"
+               "arch"
                "basename/api"
                "basenc/api"
                "cat/api"

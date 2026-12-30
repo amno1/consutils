@@ -56,7 +56,7 @@
                "conslib/common" "conslib/cli"
                "conslib/util"
                "conslib/terminal"
-               "arch"
+               "arch/cli"
                "basename"
                "base32"
                "base64"
