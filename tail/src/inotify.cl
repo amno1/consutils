@@ -273,3 +273,110 @@ the file concerned, NIL if none is, or :POLL."
              (t (%file-event watcher spec mask previous)))))))
 
 
+;;; Waiting
+
+(defun %delay ()
+  "Return the milliseconds to wait for events, -1 to wait for ever."
+  ;; The milliseconds may be a bignum before they are bounded.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((seconds (tail-config-sleep *config*)))
+    (cond ((null (tail-config-pids *config*)) -1)
+          ((null *pids*) (throw 'tail-exit 0))
+          ((or (not (%some-writers-exist)) (<= seconds 0)) 0)
+          ((< seconds 2d6) (values (ceiling (* seconds 1000))))
+          (t -1))))
+
+(defun %wait-for-events (watcher)
+  "Wait until WATCHER has events to read."
+  (declare (type watcher watcher))
+  ;; The output is watched too, to see its reader leave.
+  (loop (multiple-value-bind (events output)
+            (poll-two (watcher-fd watcher) (if *monitor-output* 1 -1)
+                      +pollin+ 0 (%delay))
+          (cond ((eq events :error)
+                 (%die "error waiting for inotify and output events: ~a"
+                       (strerror (errno))))
+                (events
+                 (when (plusp output)
+                   (%die-pipe))
+                 (return))))))
+
+(defun %check-files-remain (watcher)
+  "Stop if WATCHER has no file left that could give an event."
+  (declare (type watcher watcher))
+  (when (and (eq (tail-config-follow *config*) :name)
+             (not (tail-config-retry *config*))
+             (zerop (hash-table-count (watcher-files watcher))))
+    (%die "no files remaining")))
+
+(defun %read-events (watcher previous)
+  "Handle the events that have arrived, after waiting for one.  Returns the
+file printed last, or :POLL."
+  (declare (type watcher watcher))
+  (%check-files-remain watcher)
+  (%wait-for-events watcher)
+  (flet ((handle (watch mask cookie name)
+           (declare (type fixnum watch)
+                    (type (unsigned-byte 32) mask)
+                    (type (or null (simple-array (unsigned-byte 8) (*))) name)
+                    (ignore cookie))
+           (%check-files-remain watcher)
+           (setf previous
+                 (%event watcher watch mask
+                         (and name (system-string name (length name)))
+                         previous))
+           (when (eq previous :poll)
+             (return-from %read-events :poll))))
+    (declare (dynamic-extent #'handle))
+    (multiple-value-bind (done errno)
+        (read-events (watcher-fd watcher) #'handle)
+      (unless done
+        (%die "error reading inotify event: ~a" (strerror errno)))))
+  previous)
+
+(defun %replacedp (spec)
+  "True if the name of SPEC now means another file than the one that is open."
+  (declare (type spec spec))
+  ;; The device and inode are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((now (path-status (spec-name spec))))
+    (and now
+         (not (and (= (file-status-dev now) (spec-dev spec))
+                   (= (file-status-ino now) (spec-ino spec)))))))
+
+(defun %first-look (watcher)
+  "Catch up with what happened before the watches were there.  Returns the file
+printed last, or :POLL."
+  (declare (type watcher watcher))
+  (loop with previous = (car (last (watcher-specs watcher)))
+        for spec in (watcher-specs watcher)
+        unless (spec-ignore spec)
+          do (if (eq (tail-config-follow *config*) :name)
+                 (%recheck spec 0)
+                 (when (>= (spec-fd spec) 0)
+                   (when (%replacedp spec)
+                     (diag "~a was replaced" (quoteaf-arg (spec-pretty spec)))
+                     (return :poll))))
+             (setf previous (%check-spec spec previous))
+        finally (return previous)))
+
+(defun %tail-forever-inotify (fd specs)
+  "Print what is added to the files of SPECS, watched with the inotify
+descriptor FD.  Returns when they have to be polled instead."
+  (declare (type fixnum fd)
+           (type list specs))
+  (let ((watcher (make-watcher fd specs)))
+    (when (eq (tail-config-follow *config*) :name)
+      (setf (watcher-mask watcher)
+            (logior +in-modify+ +in-attrib+ +in-delete-self+
+                    +in-move-self+)))
+    (unless (%watch-all watcher)
+      (return-from %tail-forever-inotify nil))
+    (let ((previous (%first-look watcher)))
+      (when (and (not (eq previous :poll))
+                 (tail-config-debug *config*))
+        (diag "using notification mode"))
+      (loop until (eq previous :poll)
+            do (setf previous (%read-events watcher previous))))))
+
+;;; inotify.cl ends here
