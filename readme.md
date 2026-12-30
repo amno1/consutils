@@ -117,10 +117,20 @@ process, that should work.
 ## Docs
 
 Typically read man pages or GNU manual. However, for using as Lisp functions, I
-have tried to make the interface uniform. There are two forms: `program` and
-`program-string`. The difference is that the latter takes a string as its input
-and returns string as its output, whereas the first one prints its result to a
-stream, by default *standard-output*.
+have tried to make the interface uniform. Each program has a package of its own
+which exports only its functions, so `(:use #:cat)` brings in `cat` and
+`cat-string` and nothing from the command line. Load the system with the same
+name, such as `(asdf:load-system :cat)`.
+
+There are two forms: `program` and `program-string`. The first one prints its
+result to a stream, by default *standard-output*. The second one returns a
+string instead. For a program which reads text, `program-string` also takes the
+text to read as a string.
+
+The programs which write nothing have only the first form: `chroot`, `false`,
+`link`, `nohup`, `pathchk`, `sleep`, `stdbuf`, `test` (`[`), `timeout`, `true`
+and `unlink`. `sleep` is also a symbol in `cl`, so a package which uses `sleep`
+has to shadow it.
 
 For both variants of the function, the command line long options are turned into
 keyword arguments. If you need to know which arguments a say `sed`or `grep` take,
