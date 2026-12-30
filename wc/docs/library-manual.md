@@ -25,11 +25,13 @@ the full list of SBCL extensions the library depends on.
 
 | Package            | Nickname | Purpose                                              |
 |--------------------|----------|------------------------------------------------------|
-| `wordcount`        | `wc`     | Public API. All exported symbols live here.          |
+| `wordcount.api`    | —        | The counting library.                                |
+| `wc`               | —        | `wc` and `wc-string`, for Lisp programs.             |
+| `wc.cli`           | —        | The command line.                                    |
 | `wordcount.system` | —        | Only used during ASDF system definition.             |
 | `wc-benchmark`     | `wcb`    | Benchmark harness (exports `wc-simple`, `wc-suite`). |
 
-The `wordcount` package `:use`s `cl`, `with-user-abort`, and (when AVX2 is
+The `wordcount.api` package `:use`s `cl` and (when AVX2 is
 available) `sb-simd-avx2`. It uses `:local-nicknames` to bring in
 `sb-simd-avx`, `sb-simd-sse4.1`, `sb-simd-avx512bw`, and `sb-simd-avx512f`
 under short names without `:use`-ing them (see
@@ -91,7 +93,7 @@ To call a SAP function on a Lisp `(vector (unsigned-byte 8))`, pin the vector:
 (let ((buf (make-array n :element-type '(unsigned-byte 8) ...)))
   (sb-sys:with-pinned-objects (buf)
     (let ((sap (sb-sys:vector-sap buf)))
-      (wc:count-lines-sap sap n))))
+      (wordcount.api:count-lines-sap sap n))))
 ```
 
 ### FD tier
@@ -257,10 +259,10 @@ build time, neither is pushed and only generic kernels are compiled.
 `:avx2`, `:generic`) to a concrete backend that the binary supports:
 
 ```lisp
-(wc:resolve-implementation :auto)     ; => :avx512 / :avx2 / :generic
-(wc:resolve-implementation :avx512)   ; => :avx512 or a warned fallback
-(wc:resolve-implementation :avx2)     ; => :avx2 or a warned fallback
-(wc:resolve-implementation :generic)  ; => :generic
+(wordcount.api:resolve-implementation :auto)     ; => :avx512 / :avx2 / :generic
+(wordcount.api:resolve-implementation :avx512)   ; => :avx512 or a warned fallback
+(wordcount.api:resolve-implementation :avx2)     ; => :avx2 or a warned fallback
+(wordcount.api:resolve-implementation :generic)  ; => :generic
 ```
 
 The selected backend is passed to the `kernel-call` macro (see
@@ -284,8 +286,8 @@ into per-thread blocks, run the kernels, and merge the results.
 ### Pool lifecycle
 
 ```lisp
-(wc::ensure-worker-pool nthreads chunk-size)  ; internal helper
-(wc:shutdown-worker-pool)                    ; exported, idempotent
+(wordcount.api::ensure-worker-pool nthreads chunk-size)  ; internal helper
+(wordcount.api:shutdown-worker-pool)                    ; exported, idempotent
 ```
 
 A worker pool is a global (`*worker-pool*`) guarded by `*pool-lock*`.

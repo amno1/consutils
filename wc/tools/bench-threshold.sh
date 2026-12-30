@@ -35,7 +35,7 @@ chmod +x "$SCRIPT_DIR/bench-threshold.sh"
   --eval "(require :asdf)" \
   --eval "(load (merge-pathnames \"quicklisp/setup.lisp\" (user-homedir-pathname)))" \
   --eval "(push (truename \"$ROOT_DIR\") asdf:*central-registry*)" \
-  --eval "(asdf:load-system \"wordcount\")" \
+  --eval "(asdf:load-system \"wordcount/cli\")" \
   --load "$SCRIPT_DIR/bench-threshold.lisp" \
-  --eval "(wc::run-threshold-benchmark \"$FILE\")" \
+  --eval "(wordcount.driver::run-threshold-benchmark \"$FILE\")" \
   --eval "(sb-ext:exit)"

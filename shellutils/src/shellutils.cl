@@ -121,42 +121,4 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun wc (files &key lines words chars bytes utf8-strict
-                      (implementation :auto)
-                      (threads (min 8 (wordcount.api:ncpus)))
-                      (chunk-size wordcount.api:+default-chunk-size+)
-                      debug stream)
-  "Count lines, words, characters, and bytes in FILES (path or list, NIL for
-stdin) according to GNU wc options. Defaults to lines, words, and bytes when no
-count flag is given. Returns (VALUES RESULTS ANY-ERRORS-P), and prints
-formatted lines to STREAM when non-nil."
-  ;; Public Lisp API: accepts designators/lists/streams.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((file-list (mapcar #'princ-to-string (%ensure-list files)))
-         (default-p (not (or lines words chars bytes)))
-         (cl (or default-p lines))
-         (cw (or default-p words))
-         (cc chars)
-         (cb (or default-p bytes))
-         (char-mode (if utf8-strict :chars-strict (if cc :chars nil))))
-    (multiple-value-bind (results any-errors)
-        (wordcount.api:wc file-list
-                          :count-lines cl
-                          :count-words cw
-                          :count-characters cc
-                          :count-bytes cb
-                          :char-mode char-mode
-                          :implementation (or implementation :auto)
-                          :number-threads threads
-                          :chunk-size chunk-size
-                          :debug debug
-                          :close-fd (not (null (cdr file-list))))
-      (when stream
-        (dolist (row results)
-          (let ((counts (butlast row))
-                (path (car (last row))))
-            (format stream "~{~d~^ ~}~@[ ~a~]~%"
-                    counts (and path (plusp (length path)) path)))))
-      (values results any-errors))))
-
 ;;; shellutils.cl ends here

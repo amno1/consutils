@@ -28,7 +28,7 @@ $(PROGRAM): wordcount.asd $(wildcard src/*.cl src/*/*.cl ../../conslib/*.asd ../
 	@mkdir -p ../bin
 	rm -f $(PROGRAM)
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "wordcount" :quicklisp t)'
+		--eval '(build-program "wordcount/cli" :quicklisp t)'
 
 $(TEST-DATA): $(TEST-SEED) $(TOOLS_DIR)/append-file.cl
 	rm -f $@

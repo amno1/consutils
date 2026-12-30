@@ -66,7 +66,7 @@
                "conslib/pool")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "swar")
                              (:module "kernels"
@@ -84,19 +84,35 @@
                              (src "api")
                              (src "wc-driver")))))
 
-(defsystem :wordcount
-  :description "Wordcount program"
+(defsystem :wordcount/repl
+  :description "wc program, as a function; no command line"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :build-operation program-op
-  :build-pathname "../bin/wc"
-  :entry-point "wordcount::main"
-  :depends-on (:wordcount/api
-               "with-user-abort"
-               "conslib/common" "conslib/cli")
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :wordcount/api)
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")
-                             (src "cli-options")
-                             (src "main")))))
+                             (src "repl")))))
+
+(defsystem :wordcount
+  :description "wc program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:wordcount/repl))
+
+(defsystem :wordcount/cli
+  :description "wc program"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:wordcount "conslib/cli" "with-user-abort" "conslib/common")
+  :build-operation program-op
+  :build-pathname "../bin/wc"
+  :entry-point "wc.cli::main"
+  :components ((:module "src"
+                :serial t
+                :components ((src "cli-options")
+                             (src "main")
+                             (src "packages-cli")))))

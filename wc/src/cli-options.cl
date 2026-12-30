@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :wc)
+(in-package #:wordcount.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

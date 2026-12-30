@@ -33,7 +33,7 @@ chmod +x "$SCRIPT_DIR/bench-array-vs-alien.sh"
   --eval "(require :asdf)" \
   --eval "(load (merge-pathnames \"quicklisp/setup.lisp\" (user-homedir-pathname)))" \
   --eval "(push (truename \"$ROOT_DIR\") asdf:*central-registry*)" \
-  --eval "(asdf:load-system \"wordcount\")" \
+  --eval "(asdf:load-system \"wordcount/cli\")" \
   --load "$SCRIPT_DIR/bench-array-vs-alien.lisp" \
-  --eval "(wc::run-comparison \"$FILE\")" \
+  --eval "(wordcount.driver::run-comparison \"$FILE\")" \
   --eval "(sb-ext:exit)"

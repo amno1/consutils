@@ -31,7 +31,7 @@
 (asdf:load-asd (merge-pathnames "../../conslib/conslib.asd" (uiop:getcwd)))
 (asdf:load-system "conslib/common" :verbose nil)
 (asdf:load-system "conslib/pool" :verbose nil)
-(load (compile-file "src/packages-api.cl"))
+(load (compile-file "src/packages-private.cl"))
 (load (compile-file "src/common.cl"))
 (load (compile-file "src/swar.cl"))
 (load (compile-file "src/kernels/common.cl"))

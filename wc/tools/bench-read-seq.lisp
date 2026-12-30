@@ -4,7 +4,7 @@
        (truename (merge-pathnames
                   "../" (or *load-truename* *default-pathname-defaults*)))))
   (pushnew root asdf:*central-registry* :test #'equal))
-(asdf:load-system "wordcount")
+(asdf:load-system "wordcount/cli")
 (in-package :wc)
 
 (declaim (inline %count-all))

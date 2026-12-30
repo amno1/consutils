@@ -101,7 +101,7 @@
                "unlink"
                "uptime"
                "users"
-               "wordcount/api"
+               "wordcount"
                "who"
                "whoami"
                "yes")

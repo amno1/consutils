@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :wc)
+(in-package #:wordcount.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -210,8 +210,9 @@ or \"-\" means standard input."
     (the fixnum (max status written (%close-standard-input config)))))
 
 (define-main ("wc" :handle-interrupt nil
-                   :extra-handlers ((user-abort () (terpri) 130)))
-  (with-user-abort
+                   :extra-handlers ((with-user-abort:user-abort ()
+                                    (terpri) 130)))
+  (with-user-abort:with-user-abort
     (%run-and-write (parse-cli-args (rest sb-ext:*posix-argv*)))))
 
 ;;; main.cl ends here

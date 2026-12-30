@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -130,4 +130,29 @@
    #:count-bytes
    #:count-lines-and-words))
 
-;;; packages-api.cl ends here
+;;; The package WORDCOUNT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:wordcount.driver
+  (:use #:cl #:wordcount.api)
+  (:import-from #:conslib.common
+   #:fd-status
+   #:path-status
+   #:mode-type-p
+   #:file-status-mode
+   #:file-status-size
+   #:+s-ifreg+
+   #:strerror
+   #:*help-header*
+   #:define-main
+   #:cstring
+   #:cstr
+   #:with-cstrings
+   #:with-cli-args
+   #:system-string
+   #:write-names
+   #:print-version-info
+   #:usage-fail
+   #:quote-name)
+  (:shadowing-import-from #:wordcount.api #:debug))
+
+;;; packages-private.cl ends here

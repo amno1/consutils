@@ -35,7 +35,7 @@ echo "=========================================================="
   --eval '(require :asdf)' \
   --eval '(load (merge-pathnames "quicklisp/setup.lisp" (user-homedir-pathname)))' \
   --eval "(push (truename \"$ROOT_DIR\") asdf:*central-registry*)" \
-  --eval '(asdf:load-system "wordcount")' \
+  --eval '(asdf:load-system "wordcount/cli")' \
   --eval '(in-package :wc)' \
   --eval "(let* ((fd (sb-posix:open \"$FILE\" sb-posix:o-rdonly))
                  (size (conslib.common:file-status-size (conslib.common:fd-status fd)))
