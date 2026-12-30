@@ -62,7 +62,7 @@
                "cat"
                "chroot"
                "cut"
-               "date/api"
+               "date"
                "dirname/api"
                "du/api"
                "echo/api"

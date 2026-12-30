@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :date)
+(in-package #:date.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

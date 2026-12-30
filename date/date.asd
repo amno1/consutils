@@ -24,22 +24,40 @@
   :depends-on ("sb-posix" "conslib/common" "conslib/time" "character-classes")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "api")))))
 
+(defsystem :date/repl
+  :description "date program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :date/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :date
+  :description "date program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:date/repl))
+
+(defsystem :date/cli
   :description "date program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:date/api "sb-posix" "conslib/common" "conslib/cli")
+  :depends-on (:date "conslib/cli" "sb-posix" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/date"
-  :entry-point "date::main"
+  :entry-point "date.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

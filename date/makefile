@@ -10,7 +10,7 @@ all: ../bin/date
 	@mkdir -p ../bin
 	rm -f ../bin/date
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "date")'
+		--eval '(build-program "date/cli")'
 
 clean:
 	rm -f ../bin/date

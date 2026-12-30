@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -60,6 +60,52 @@
    #:format-date
    #:parse-posix-time
    #:parse-datetime
-   #:default-date-format))
+   #:default-date-format
 
-;;; packages-api.cl ends here
+   ;; For date.driver.
+   #:cstr
+   #:cstring
+   #:with-cstrings
+   #:%setlocale
+   #:+lc-all+
+   #:with-tz
+   #:diag
+   #:diag-errno
+   #:quotef-arg))
+
+;;; The package DATE.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:date.driver
+  (:use #:cl #:date.api)
+  (:import-from #:conslib.common
+   #:fd-mode
+   #:mode-type-p
+   #:+s-ifdir+
+   #:program-usage-failure
+   #:*invocation-name*
+   #:maybe-exit
+   #:out-octets
+   #:out-byte
+   #:flush-output-buffer
+   #:argmatch-message
+   #:*help-header*
+   #:define-main
+   #:usage-failure
+   #:with-cli-args
+   #:system-octets
+   #:name-external-format
+   #:quote-arg
+   #:print-version-info
+   #:argmatch)
+  (:import-from #:date.api
+   #:cstr
+   #:cstring
+   #:with-cstrings
+   #:%setlocale
+   #:+lc-all+
+   #:with-tz
+   #:diag
+   #:diag-errno
+   #:quotef-arg))
+
+;;; packages-private.cl ends here

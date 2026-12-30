@@ -37,7 +37,7 @@
    (cons "cat"      #'cat.cli::main)
    (cons "chroot"   #'chroot.cli::main)
    (cons "cut"      #'cut.cli::main)
-   (cons "date"     #'date::main)
+   (cons "date"     #'date.cli::main)
    (cons "dirname"  #'dirname::main)
    (cons "du"       #'du::main)
    (cons "echo"     #'echo::main)

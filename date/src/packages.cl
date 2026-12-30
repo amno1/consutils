@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of date for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,54 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:date.cli
-  (:nicknames #:date)
-  (:use #:cl #:date.api)
-  (:import-from #:conslib.common
-   #:fd-mode
-   #:mode-type-p
-   #:+s-ifdir+
-   #:program-usage-failure
-   #:*invocation-name*
-   #:maybe-exit
-   #:out-octets
-   #:out-byte
-   #:flush-output-buffer
-   #:argmatch-message
-   #:*help-header*
-   #:define-main
-   #:usage-failure
-   #:with-cli-args
-   #:system-octets
-   #:name-external-format
-   #:quote-arg
-   #:print-version-info
-   #:argmatch)
-  (:import-from #:date.api
-   #:cstr
-   #:cstring
-   #:with-cstrings
-   #:%setlocale
-   #:+lc-all+
-   #:with-tz
-   #:diag
-   #:diag-errno
-   #:quotef-arg)
+;;; The package DATE holds what a Lisp program needs, nothing else.
+(defpackage #:date
+  (:use)
   (:export
-   #:current-time
-   #:time-resolution
-   #:set-system-time
-   #:file-mtime
-   #:adjust-resolution
-   #:format-date
-   #:parse-posix-time
-   #:parse-datetime
-   #:date-config
-   #:make-date-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:date
+   #:date-string))
 
 ;;; packages.cl ends here

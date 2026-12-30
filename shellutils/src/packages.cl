@@ -39,6 +39,9 @@
   (:import-from #:cut
    #:cut
    #:cut-string)
+  (:import-from #:date
+   #:date
+   #:date-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -58,6 +61,7 @@
    #:cut
    #:cut-string
    #:date
+   #:date-string
    #:dirname
    #:du
    #:echo

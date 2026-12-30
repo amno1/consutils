@@ -15,7 +15,7 @@
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd))
     (asdf:load-asd asd))
-  (asdf:load-system "date"))
+  (asdf:load-system "date/cli"))
 
 (defpackage #:consutils.tests.date-unit
   (:use #:cl #:conslib.gnu-test))
@@ -185,10 +185,10 @@
     (write-bytes-file batch (format nil "@0~%@86400~%"))
     (multiple-value-bind (rfd wfd) (sb-posix:pipe)
       (unwind-protect
-           (let ((cfg (date:make-date-config :batch-file batch
+           (let ((cfg (date.driver::make-date-config :batch-file batch
                                              :format "%F"
                                              :tzstring "UTC0")))
-             (check-eq "batch custom out-fd rc" 0 (date:run cfg :out-fd wfd))
+             (check-eq "batch custom out-fd rc" 0 (date.driver::run cfg :out-fd wfd))
              (sb-posix:close wfd)
              (setf wfd nil)
              (check-eq "batch custom out-fd content"
@@ -201,7 +201,7 @@
   (multiple-value-bind (err vals)
       (capture-fd2
        (lambda ()
-         (date:run (date:make-date-config :datestr "@999999999999999999"
+         (date.driver::run (date.driver::make-date-config :datestr "@999999999999999999"
                                           :format "%Y"
                                           :tzstring "UTC0"))))
     (check-eq "out-of-range format-date run rc" '(1) vals)

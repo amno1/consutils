@@ -64,7 +64,7 @@
                "cat/cli"
                "chroot/cli"
                "cut/cli"
-               "date"
+               "date/cli"
                "dirname"
                "du"
                "echo"
