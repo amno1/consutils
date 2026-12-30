@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :runcon)
+(in-package #:runcon.driver)
 
 (define-main ("runcon" :error-code +exit-canceled+
                        :usage-exit-code +exit-canceled+)

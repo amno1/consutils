@@ -88,7 +88,7 @@
                "printf/cli"
                "pwd/cli"
                "readlink/cli"
-               "runcon"
+               "runcon/cli"
                "seq"
                "sleep"
                "stat"

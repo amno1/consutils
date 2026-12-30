@@ -104,6 +104,9 @@
   (:import-from #:readlink
    #:readlink
    #:readlink-string)
+  (:import-from #:runcon
+   #:runcon
+   #:runcon-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -165,6 +168,7 @@
    #:readlink
    #:readlink-string
    #:runcon
+   #:runcon-string
    #:seq
    #:sleep
    #:stat

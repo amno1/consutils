@@ -24,22 +24,40 @@
   :depends-on ("conslib/common" "conslib/spawn" "conslib/io" "conslib/selinux")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "api")))))
 
+(defsystem :runcon/repl
+  :description "runcon program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :runcon/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :runcon
+  :description "runcon program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:runcon/repl))
+
+(defsystem :runcon/cli
   :description "runcon program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:runcon/api "sb-posix" "conslib/common" "conslib/cli")
+  :depends-on (:runcon "conslib/cli" "sb-posix" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/runcon"
-  :entry-point "runcon::main"
+  :entry-point "runcon.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
+                :components ((src "cli-options")
                              (src "driver")
-                             (src "main")))))
+                             (src "main")
+                             (src "packages-cli")))))

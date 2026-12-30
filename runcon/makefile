@@ -10,7 +10,7 @@ all: ../bin/runcon
 	@mkdir -p ../bin
 	rm -f ../bin/runcon
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "runcon")'
+		--eval '(build-program "runcon/cli")'
 
 clean:
 	rm -f ../bin/runcon src/*.fasl

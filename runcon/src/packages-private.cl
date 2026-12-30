@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -56,4 +56,26 @@
    #:exit-error
    #:exit-error-code))
 
-;;; packages-api.cl ends here
+;;; The package RUNCON.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:runcon.driver
+  (:use #:cl #:runcon.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:with-cli-args
+   #:*invocation-name*
+   #:maybe-exit
+   #:program-usage-failure
+   #:quote-arg
+   #:print-version-info
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:+exit-canceled+
+   #:+exit-cannot-invoke+
+   #:+exit-enoent+
+   #:diag
+   #:diag-errno))
+
+;;; packages-private.cl ends here

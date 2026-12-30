@@ -116,33 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun runcon (&key context command role type user range compute)
-  "Print current SELinux context (when called with no arguments), or run
-COMMAND with a modified or explicit SELinux security context in a
-child process."
-  (let ((runcon.api:*exit-on-error* nil))
-    (when (and (null context) (null command)
-               (null role) (null type) (null user) (null range) (not compute))
-      (multiple-value-bind (ctx err) (runcon.api:get-current-context)
-        (when err
-          (error "runcon: failed to get current context: ~a"
-                 (strerror err)))
-        (return-from runcon ctx)))
-    (let ((cmd-list (%ensure-list command)))
-      (unless cmd-list
-        (error "runcon: no command specified"))
-      (let ((conslib.common:*program-name* "runcon"))
-        (multiple-value-bind (status code)
-            (runcon.api:spawn-runcon cmd-list
-                                     :role role
-                                     :type type
-                                     :user user
-                                     :range range
-                                     :compute compute
-                                     :context context
-                                     :wait t)
-          (or status code))))))
-
 (defun seq (last-or-args &key first increment format equal-width
                               (separator (string #\Newline))
                               (stream *standard-output*))

@@ -86,7 +86,7 @@
                "printf"
                "pwd"
                "readlink"
-               "runcon/api"
+               "runcon"
                "seq/api"
                "sleep/api"
                "stat/api"

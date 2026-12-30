@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of runcon for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,47 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:runcon.cli
-  (:nicknames #:runcon)
-  (:use #:cl #:runcon.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:*invocation-name*
-   #:maybe-exit
-   #:program-usage-failure
-   #:quote-arg
-   #:print-version-info
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:diag
-   #:diag-errno)
+;;; The package RUNCON holds what a Lisp program needs, nothing else.
+(defpackage #:runcon
+  (:use)
   (:export
-   #:selinux-enabled-p
-   #:get-current-context
-   #:exec-command
-   #:compute-selinux-context
-   #:apply-selinux-context
-   #:spawn-runcon
-   #:runcon-config
-   #:make-runcon-config
-   #:runcon-config-action
-   #:runcon-config-role
-   #:runcon-config-type
-   #:runcon-config-user
-   #:runcon-config-range
-   #:runcon-config-compute-trans-p
-   #:runcon-config-context
-   #:runcon-config-command
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:runcon
+   #:runcon-string))
 
 ;;; packages.cl ends here

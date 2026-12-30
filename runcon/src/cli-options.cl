@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :runcon)
+(in-package #:runcon.driver)
 
 (defstruct (runcon-config (:copier nil))
   (action :run :type (member :run :help :version))

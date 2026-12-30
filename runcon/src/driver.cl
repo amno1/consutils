@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :runcon)
+(in-package #:runcon.driver)
 
 (defun run (config)
   "Print current SELinux context or set context and execute COMMAND."
