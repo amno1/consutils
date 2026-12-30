@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :nohup)
+(in-package #:nohup.driver)
 
 (define-main ("nohup" :error-code (%internal-failure-code))
   (%setlocale +lc-all+ "")

@@ -80,7 +80,7 @@
                "link/cli"
                "logname/cli"
                "nice/cli"
-               "nohup"
+               "nohup/cli"
                "nproc"
                "pathchk"
                "pinky"

@@ -10,7 +10,7 @@ all: ../bin/nohup
 	@mkdir -p ../bin
 	rm -f ../bin/nohup
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "nohup")'
+		--eval '(build-program "nohup/cli")'
 
 clean:
 	rm -f ../bin/nohup src/*.fasl

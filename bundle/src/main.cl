@@ -52,7 +52,7 @@
    (cons "link"     #'link.cli::main)
    (cons "logname"  #'logname.cli::main)
    (cons "nice"     #'nice.cli::main)
-   (cons "nohup"    #'nohup::main)
+   (cons "nohup"    #'nohup.cli::main)
    (cons "nproc"    #'nproc::main)
    (cons "pathchk"  #'pathchk::main)
    (cons "pinky"    #'pinky::main)

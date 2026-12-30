@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of nohup for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,48 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nohup.cli
-  (:nicknames #:nohup)
-  (:use #:cl #:nohup.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:quoteaf-arg
-   #:print-version-info
-   #:*invocation-name*
-   #:program-usage-failure
-   #:*usage-exit-code*
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+
-   #:%getenv
-   #:%isatty
-   #:%dup2
-   #:%close
-   #:clear-errno
-   #:errno
-   #:diag
-   #:diag-errno
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+)
-  (:import-from #:nohup.api
-   #:+f-dupfd-cloexec+)
+;;; The package NOHUP holds what a Lisp program needs, nothing else.
+(defpackage #:nohup
+  (:use)
   (:export
-   #:fd-reopen
-   #:open-nohup-out
-   #:exec-command
-   #:spawn-nohup
-   #:nohup-config
-   #:make-nohup-config
-   #:nohup-config-action
-   #:nohup-config-command
-   #:nohup-config-internal-failure-code
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:nohup))
 
 ;;; packages.cl ends here

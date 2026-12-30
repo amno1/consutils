@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :nohup)
+(in-package #:nohup.driver)
 
 (defun %ignore-input (redirecting-stdout redirecting-stderr)
   "Make standard input unreadable.

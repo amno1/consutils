@@ -22,7 +22,7 @@
 
 ;;; Code:
 
-(in-package :nohup)
+(in-package #:nohup.driver)
 
 (defstruct (nohup-config (:copier nil))
   (action :run :type (member :run :help :version))

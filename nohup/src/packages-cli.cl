@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of nohup's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,37 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nohup.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:cstring
-   #:errno
-   #:with-cstrings
-   #:clear-errno
-   #:%isatty
-   #:%open
-   #:%dup2
-   #:%close
-   #:%signal
-   #:%getenv
-   #:quoteaf-arg
-   #:diag
-   #:diag-errno
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:spawn-process
-   #:wait-process
-   #:+spawn-ignore-sighup+
-   #:+spawn-reset-signals+
-   #:+spawn-open-devnull+
-   #:+spawn-open-nohup+
-   #:+spawn-nohup-dup-stdout+
-   #:+spawn-nohup-dup-stderr+)
+;;; The package NOHUP.CLI is for a program that runs the command line, as
+;;; the program nohup does.
+(defpackage #:nohup.cli
+  (:use)
+  (:import-from #:nohup.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:fd-reopen
-   #:open-nohup-out
-   #:exec-command
-   #:spawn-nohup))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

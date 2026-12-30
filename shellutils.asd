@@ -78,7 +78,7 @@
                "link"
                "logname"
                "nice"
-               "nohup/api"
+               "nohup"
                "nproc/api"
                "pathchk/api"
                "pinky/api"

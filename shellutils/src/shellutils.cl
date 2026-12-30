@@ -116,18 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun nohup (command &optional home-dir)
-  "Spawn COMMAND in a child immune to SIGHUP, redirecting TTY stdout/stderr
-to nohup.out (or HOME-DIR/nohup.out) and TTY stdin from /dev/null. Returns the
-child exit status."
-  (let ((cmd-list (%ensure-list command)))
-    (unless cmd-list
-      (error "nohup: missing operand"))
-    (let ((conslib.common:*program-name* "nohup"))
-      (multiple-value-bind (status code)
-          (nohup.api:spawn-nohup cmd-list :home-dir home-dir :wait t)
-        (or status code)))))
-
 (defun nproc (&key all (ignore 0) (environment #'sb-ext:posix-getenv) stream)
   "Return the number of installed (when ALL) or available processing units,
 minus IGNORE (clamped to at least 1)."

@@ -82,6 +82,8 @@
   (:import-from #:nice
    #:nice
    #:nice-string)
+  (:import-from #:nohup
+   #:nohup)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
