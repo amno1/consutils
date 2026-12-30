@@ -39,26 +39,21 @@
   (declare (type fixnum in out count)
            (type (unsigned-byte 8) delim)
            (type sb-sys:system-area-pointer buffer))
-  (loop with left of-type fixnum = count
-        with size of-type fixnum = +first-read+
-        while (plusp left)
-        for n of-type fixnum = (%read in buffer size)
-        do (cond ((> n 0)
-                  (multiple-value-bind (end missing)
-                      (simd-find-nth-u8-sap-forward buffer 0 n delim left)
-                    (declare (type fixnum end missing))
-                    (let ((failed (full-write out buffer end)))
-                      (when failed
-                        (return (values :write failed))))
-                    ;; A pipe or a terminal cannot seek back over the
-                    ;; rest, and then there is nothing to do.
-                    (when (zerop missing)
-                      (seek in (the fixnum (- end n)) sb-posix:seek-cur))
-                    (setf left missing
-                          size (min (* 2 size) +largest-read+))))
-                 ((= n 0) (return nil))
-                 ((/= (errno) sb-posix:eintr)
-                  (return (values :read (errno)))))))
+  (flet ((copy (n end done)
+           (declare (type fixnum n)
+                    (type fixnum end))
+           (or (full-write out buffer end)
+               ;; A pipe or a terminal cannot seek back over the rest, and
+               ;; then there is nothing to do.
+               (progn (when done
+                        (seek in (the fixnum (- end n)) sb-posix:seek-cur))
+                      nil))))
+    (declare (dynamic-extent #'copy))
+    (multiple-value-bind (kind errno)
+        (read-through-units in count delim buffer
+                            +first-read+ +largest-read+ #'copy)
+      (unless (eq kind :end)
+        (values kind errno)))))
 
 (defun %first-lines (in out count delim)
   "Copy the first COUNT lines of IN to OUT.  DELIM ends a line."
