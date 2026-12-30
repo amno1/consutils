@@ -64,4 +64,5 @@
                 :serial t
                 :components ((src "packages")
                              (src "common")
-                             (src "cli-options")))))
+                             (src "cli-options")
+                             (src "files")))))
