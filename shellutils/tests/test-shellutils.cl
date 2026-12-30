@@ -35,53 +35,54 @@
        (,condition-type () (setf signaled t)))
      (check ,name signaled "expected condition not signaled")))
 
-;;; 1. Isolation checks: all 47 .API packages present, zero .CLI / CLI nickname
-;;; packages
-(let ((api-dirs
-       '("arch" "basename" "basenc" "cat" "chroot" "cut" "date" "dirname" "du"
-         "echo" "env" "expr" "factor" "false" "groups" "head" "hostid" "id"
-         "lbracket" "link" "logname" "nice" "nohup" "nproc" "pathchk"
-         "pinky" "printenv" "printf" "pwd" "readlink" "runcon" "seq"
-         "sleep" "stat" "stdbuf" "stty" "tail" "tee" "timeout" "true" "tty"
-         "uname" "unlink" "uptime" "users" "wordcount" "who" "whoami" "yes")))
-  (dolist (d api-dirs)
-    (let ((u (string-upcase d)))
-      (check (format nil "pkg ~a.api loaded" d)
-             (find-package (format nil "~a.API" u)))
-      (check (format nil "pkg ~a.cli not loaded" d)
-             (null (find-package (format nil "~a.CLI" u))))
-      ;; HEAD and TAIL are Lisp packages of their own, checked below.
-      (unless (member d '("head" "tail") :test #'string=)
-        (check (format nil "pkg ~a CLI nickname not loaded" d)
-               (null (find-package u))))))
-  (dolist (package '("HEAD" "TAIL"))
-    (let ((names '()))
-      (do-external-symbols (s package)
-        (push (symbol-name s) names))
-      (check (format nil "~(~a~) exports only its two functions" package)
-             (equal (sort names #'string<)
-                    (list package (format nil "~a-STRING" package))))))
-  (check "pkg wc CLI nickname not loaded" (null (find-package "WC"))))
+;;; 1. Each program has a package of its own with only its functions, and no
+;;; command line is loaded.
 
-;;; 2. Exports check: exact 55 functions exported and fboundp
-(let ((expected '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot"
-                  "cut" "cut-string" "date" "dirname" "du" "echo" "env" "expr" "factor" "false"
-                  "groups" "head" "head-string" "hostid" "id"
-                  "link" "logname" "nice" "nohup"
-                  "nproc"
-                  "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
-                  "runcon"
-                  "seq" "sleep" "stat" "stdbuf" "stty" "tail" "tail-string"
-                  "tee" "test" "timeout"
-                  "true" "tty" "uname" "unlink" "uptime" "users" "wc" "who"
-                  "whoami" "yes" "["))
-      (actual nil))
+(defparameter *programs*
+  '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot" "cut"
+    "date" "dirname" "du" "echo" "env" "expr" "factor" "false" "groups"
+    "head" "hostid" "id" "lbracket" "link" "logname" "nice" "nohup"
+    "nproc" "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
+    "runcon" "seq" "sleep" "stat" "stdbuf" "stty" "tail" "tee" "timeout"
+    "true" "tty" "uname" "unlink" "uptime" "users" "wc" "who" "whoami"
+    "yes")
+  "The programs that have a Lisp package of their own.")
+
+(defparameter *silent*
+  '("chroot" "false" "link" "nohup" "pathchk" "sleep" "stdbuf" "timeout"
+    "true" "unlink")
+  "The programs that write nothing, so have no -string function.")
+
+(defun names-of (program)
+  "Return the names that the package of PROGRAM should export."
+  (cond ((string= program "lbracket") (list "[" "test"))
+        ((member program *silent* :test #'string=) (list program))
+        (t (list program (format nil "~a-string" program)))))
+
+(defun exports (package)
+  "Return the sorted names of the external symbols of PACKAGE."
+  (let ((names '()))
+    (do-external-symbols (s package)
+      (push (string-downcase (symbol-name s)) names))
+    (sort names #'string<)))
+
+(dolist (program *programs*)
+  (check-equal (format nil "exports of ~a" program)
+               (exports (string-upcase program))
+               (sort (names-of program) #'string<))
+  (check (format nil "~a.cli not loaded" program)
+         (null (find-package (format nil "~:@(~a~).CLI" program)))))
+
+(check "conslib/cli not loaded"
+       (not (asdf:component-loaded-p "conslib/cli")))
+
+;;; 2. shellutils exports all of them.
+(let ((expected (sort (loop for program in *programs*
+                            append (names-of program))
+                      #'string<)))
   (do-external-symbols (s :shellutils)
-    (push (string-downcase (symbol-name s)) actual)
     (check (format nil "fboundp shellutils:~(~a~)" s) (fboundp s)))
-  (check-equal "exactly 55 exports"
-               (sort actual #'string<)
-               (sort (copy-list expected) #'string<)))
+  (check-equal "exports of shellutils" (exports "SHELLUTILS") expected))
 
 (defun check-arch-to-du (f1)
   ;; arch
@@ -659,6 +660,76 @@
     (check "stat default ends one line"
            (not (search (format nil "~%~%") out)))))
 
+;;; The -string functions give what the program writes.
+
+(defmacro check-string (name string-call call)
+  "Check that STRING-CALL returns what CALL writes to the stream OUT."
+  `(check-equal ,name ,string-call (with-output-to-string (out) ,call)))
+
+(defun check-strings (f1)
+  (check-string "arch-string" (shellutils:arch-string)
+                (shellutils:arch :stream out))
+  (check-string "basename-string"
+                (shellutils:basename-string '("/a/b" "/c/d") :zero t)
+                (shellutils:basename '("/a/b" "/c/d") :zero t :stream out))
+  (check-string "dirname-string" (shellutils:dirname-string "/a/b")
+                (shellutils:dirname "/a/b" :stream out))
+  (check-string "du-string"
+                (shellutils:du-string :files f1 :bytes t)
+                (shellutils:du :files f1 :bytes t :stream out))
+  (check-string "factor-string" (shellutils:factor-string '(12 7))
+                (shellutils:factor '(12 7) :stream out))
+  (check-string "hostid-string" (shellutils:hostid-string)
+                (shellutils:hostid :stream out))
+  (check-string "pwd-string" (shellutils:pwd-string)
+                (shellutils:pwd :stream out))
+  (check-string "seq-string" (shellutils:seq-string 3)
+                (shellutils:seq 3 :stream out))
+  (check-string "stat-string" (shellutils:stat-string f1 :format "%n %s")
+                (shellutils:stat f1 :format "%n %s" :stream out))
+  (check-string "uname-string" (shellutils:uname-string :all t)
+                (shellutils:uname :all t :stream out))
+  (check-equal "echo-string" (shellutils:echo-string '("a" "b"))
+               (format nil "a b~%"))
+  (check-equal "expr-string" (shellutils:expr-string 2 "+" 3)
+               (format nil "5~%"))
+  (check-equal "printf-string" (shellutils:printf-string "%d-%s" 7 "x")
+               "7-x")
+  (check-equal "yes-string" (shellutils:yes-string 2 :operands "a")
+               (format nil "a~%a~%"))
+  (check-signals "env-string refuses a command" error
+    (shellutils:env-string :command "true")))
+
+(defun check-filter-strings (f1)
+  "Check that the programs which read files give the same for a string."
+  (let ((text (format nil "one two~%~%~%åäö~%")))
+    (with-open-file (out f1 :direction :output :if-exists :supersede
+                            :external-format :utf-8)
+      (write-string text out))
+    (check-string "cat-string"
+                  (shellutils:cat-string text :number t :squeeze-blank t)
+                  (shellutils:cat f1 :number t :squeeze-blank t :stream out))
+    (check-string "base64-string" (shellutils:base64-string text)
+                  (shellutils:base64 f1 :stream out))
+    (check-string "base32-string" (shellutils:base32-string text :wrap 0)
+                  (shellutils:base32 f1 :wrap 0 :stream out))
+    (check-string "basenc-string"
+                  (shellutils:basenc-string text :base16 t)
+                  (shellutils:basenc f1 :base16 t :stream out))
+    (check-equal "base64-string decodes"
+                 (shellutils:base64-string (shellutils:base64-string text)
+                                           :decode t)
+                 text)
+    (check "base64-string of octets gives octets"
+           (equalp (shellutils:base64-string
+                    (coerce #(0 255) '(vector (unsigned-byte 8))))
+                   (map 'vector #'char-code (format nil "AP8=~%"))))
+    (check-equal "wc-string" (shellutils:wc-string text)
+                 (format nil "4 3 ~d~%"
+                         (length (sb-ext:string-to-octets
+                                  text :external-format :utf-8))))
+    (check-equal "tee-string" (shellutils:tee-string text nil) text)))
+
 ;;; 3. Functional checks across all 44 utilities
 (let ((tmp-dir (format nil "/tmp/shellutils_test_~d/" (sb-posix:getpid))))
   (ensure-directories-exist tmp-dir)
@@ -681,7 +752,9 @@
            (format out "hello shellutils~%"))
          (check-text-and-streams f1)
          (check-cut tmp-dir)
-         (check-stat-default f1))
+         (check-stat-default f1)
+         (check-strings f1)
+         (check-filter-strings f1))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "sym1")))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file1.txt")))
     (ignore-errors (sb-posix:unlink (concatenate 'string tmp-dir "file2.txt")))
