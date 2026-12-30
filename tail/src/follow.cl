@@ -224,6 +224,13 @@ BLOCKING is 0 or 1 as reads of it may block or not."
             (t
              (setf (spec-blocking spec) (if (eql blocking 1) 1 0)))))))
 
+(defun %same-mtime-p (spec info)
+  "True if the file of SPEC was last modified when INFO says."
+  (declare (type spec spec)
+           (type file-status info))
+  (and (= (spec-mtime-sec spec) (file-status-mtime-sec info))
+       (= (spec-mtime-nsec spec) (file-status-mtime-nsec info))))
+
 (defun %unchangedp (spec info)
   "True if INFO says that nothing was done to the file of SPEC."
   (declare (type spec spec)
@@ -231,27 +238,29 @@ BLOCKING is 0 or 1 as reads of it may block or not."
   (and (= (spec-mode spec) (file-status-mode info))
        (or (not (mode-type-p (file-status-mode info) +s-ifreg+))
            (= (spec-read-pos spec) (file-status-size info)))
-       (= (spec-mtime-sec spec) (file-status-mtime-sec info))
-       (= (spec-mtime-nsec spec) (file-status-mtime-nsec info))))
+       (%same-mtime-p spec info)))
 
-(defun %note-change (spec info read-unchanged)
-  "Record in SPEC the status INFO of its changed file, and print a header if
-another file was printed last."
+(defun %note-change (spec info)
+  "Record in SPEC the status INFO of its changed file."
   (declare (type spec spec)
            (type file-status info))
   (let ((regular (mode-type-p (spec-mode spec) +s-ifreg+)))
     (setf (spec-mtime-sec spec) (file-status-mtime-sec info)
           (spec-mtime-nsec spec) (file-status-mtime-nsec info)
           (spec-mode spec) (file-status-mode info))
-    (unless read-unchanged
-      (setf (spec-unchanged spec) 0))
     ;; A file that shrank is taken to have been emptied.
     (when (and regular (< (file-status-size info) (spec-read-pos spec)))
-      (%restart-truncated spec (spec-fd spec)))
-    (unless (eq spec *last*)
-      (when *headers*
-        (%write-header (spec-pretty spec)))
-      (setf *last* spec))))
+      (diag "~a: file truncated" (quote-name (spec-pretty spec)))
+      (setf (spec-read-pos spec)
+            (or (seek (spec-fd spec) 0 sb-posix:seek-set) 0)))))
+
+(defun %switch-to (spec)
+  "Make SPEC the file printed last, with its header if another one was."
+  (declare (type spec spec))
+  (unless (eq spec *last*)
+    (when *headers*
+      (%write-header (spec-pretty spec)))
+    (setf *last* spec)))
 
 (defun %look (spec fd several)
   "Check the status of FD, the file of SPEC, before reading it.
@@ -281,7 +290,10 @@ of bytes, and whether the file looked unchanged."
           (return-from %look nil)
           (setf read-unchanged t)))
     (let ((regular (mode-type-p (spec-mode spec) +s-ifreg+)))
-      (%note-change spec info read-unchanged)
+      (unless read-unchanged
+        (setf (spec-unchanged spec) 0))
+      (%note-change spec info)
+      (%switch-to spec)
       ;; A remote file may hold more than its status says.
       (values (if (and regular (spec-remote spec))
                   (max 0 (- (file-status-size info) (spec-read-pos spec)))
