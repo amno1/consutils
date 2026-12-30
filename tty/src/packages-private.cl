@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -29,4 +29,22 @@
    #:+exit-write-error+
    #:+exit-ttyname-failure+))
 
-;;; packages-api.cl ends here
+;;; The package TTY.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:tty.driver
+  (:use #:cl #:tty.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:program-usage-failure
+   #:*usage-exit-code*
+   #:*invocation-name*
+   #:quote-arg
+   #:system-octets
+   #:diag-errno
+   #:write-all
+   #:with-cli-args
+   #:with-help-and-version
+   #:print-version-info))
+
+;;; packages-private.cl ends here

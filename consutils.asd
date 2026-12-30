@@ -98,7 +98,7 @@
                "tee/cli"
                "timeout/cli"
                "true"
-               "tty"
+               "tty/cli"
                "uname"
                "unlink"
                "uptime"

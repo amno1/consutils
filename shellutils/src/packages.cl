@@ -124,6 +124,9 @@
    #:tee-string)
   (:import-from #:timeout
    #:timeout)
+  (:import-from #:tty
+   #:tty
+   #:tty-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -203,6 +206,7 @@
    #:timeout
    #:true
    #:tty
+   #:tty-string
    #:uname
    #:unlink
    #:uptime

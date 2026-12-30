@@ -71,7 +71,7 @@
    (cons "test"     #'lbracket.cli::main)
    (cons "timeout"  #'timeout.cli::main)
    (cons "true"     #'true::main-true)
-   (cons "tty"      #'tty::main)
+   (cons "tty"      #'tty.cli::main)
    (cons "uname"    #'uname::main)
    (cons "unlink"   #'unlink::main)
    (cons "uptime"   #'uptime::main)

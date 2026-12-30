@@ -10,7 +10,7 @@ all: ../bin/tty
 	@mkdir -p ../bin
 	rm -f ../bin/tty
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "tty")'
+		--eval '(build-program "tty/cli")'
 
 clean:
 	rm -f ../bin/tty src/*.fasl

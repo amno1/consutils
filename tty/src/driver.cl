@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :tty)
+(in-package #:tty.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

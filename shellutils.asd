@@ -96,7 +96,7 @@
                "tee"
                "timeout"
                "true/api"
-               "tty/api"
+               "tty"
                "uname/api"
                "unlink/api"
                "uptime/api"

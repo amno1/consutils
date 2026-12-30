@@ -121,19 +121,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun tty (&key silent (fd 0) stream)
-  "Return (VALUES TTY-NAME-OR-NIL TERMINAL-P). Prints TTY name (or \"not a
-tty\") to STREAM when non-nil. SILENT prints nothing and does not look up the
-name, which is then NIL."
-  ;; Public Lisp API: the stream is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (status text)
-      (tty.api:tty-status :silent silent :fd fd)
-    (let ((is-tty (/= status tty.api:+exit-stdin-not-tty+)))
-      (when (and stream (not silent))
-        (write-line (or text "unknown") stream))
-      (values (and is-tty text) is-tty))))
-
 (defun uname (&key all kernel-name nodename kernel-release kernel-version
                    machine processor hardware-platform operating-system
                    labeled stream)
