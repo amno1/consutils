@@ -87,19 +87,13 @@ Binary prefixes can be used, too: KiB=K, MiB=M, and so on.
 LINES says whether it is a number of lines or of bytes."
   (declare (type head-config config)
            (type string string))
-  ;; The parsed size may be a bignum.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (size problem)
-      (parse-scaled-size string "bkKmMGTPEZYRQ")
-    (when (member problem '(:invalid :invalid-suffix))
+  (let ((count (parse-count string)))
+    (unless count
       (diag "invalid number of ~a: ~a"
             (if lines "lines" "bytes") (quote-arg string))
       (throw 'head-exit 1))
     (setf (head-config-lines config) lines
-          (head-config-count config)
-          (if problem
-              most-positive-fixnum
-              (min (the unsigned-byte size) most-positive-fixnum)))))
+          (head-config-count config) count)))
 
 (defun %count-option (config value lines)
   "Apply -n or -c with the argument VALUE, which may start with '-'."

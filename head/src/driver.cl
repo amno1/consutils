@@ -36,9 +36,7 @@ other header."
   (declare (type string name))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((failed (write-string-fd
-                 1 (format nil "~:[~%~;~]==> ~a <==~%" first
-                           (quote-name name)))))
+  (let ((failed (write-file-header 1 name first)))
     (when failed
       (%write-failed failed))))
 

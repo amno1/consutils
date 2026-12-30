@@ -29,15 +29,14 @@
    #:with-cli-args
    #:print-version-info
    #:quote-arg
-   #:quote-name
    #:quoteaf-arg
    #:diag
    #:strerror
-   #:write-string-fd
    #:cstr
    #:with-cstrings)
   (:import-from #:conslib.util
-   #:parse-scaled-size)
+   #:parse-count
+   #:write-file-header)
   (:export
    #:head-config
    #:make-head-config
