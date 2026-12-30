@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -109,6 +109,81 @@
    #:*out-stream*
    #:*exit-on-error*
    #:exit-error
-   #:exit-error-code))
+   #:exit-error-code
 
-;;; packages-api.cl ends here
+   ;; For du.driver.
+   #:du-config-all
+   #:du-config-apparent-size
+   #:du-config-block-size
+   #:du-config-count-links
+   #:du-config-excludes
+   #:du-config-files
+   #:du-config-files0-from
+   #:du-config-human-opts
+   #:du-config-inodes
+   #:du-config-max-depth
+   #:du-config-max-depth-specified
+   #:du-config-null-terminate
+   #:du-config-one-file-system
+   #:du-config-separate-dirs
+   #:du-config-show-time
+   #:du-config-summarize
+   #:du-config-symlink-mode
+   #:du-config-threshold
+   #:du-config-time-format
+   #:du-config-time-style
+   #:du-config-time-type
+   #:du-config-total))
+
+;;; The package DU.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:du.driver
+  (:use #:cl #:du.api)
+  (:import-from #:character-classes
+   #:whitespace-char-p)
+  (:import-from #:conslib.common
+   #:argmatch-message
+   #:*help-header*
+   #:cstr
+   #:cstring
+   #:%setlocale
+   #:+lc-all+
+   #:define-main
+   #:program-usage-failure
+   #:usage-failure
+   #:read-all-fd
+   #:system-string
+   #:*invocation-name*
+   #:diag
+   #:diag-errno
+   #:with-cli-args
+   #:quote-arg
+   #:quotef-arg
+   #:print-version-info
+   #:argmatch
+   #:try-help-and-exit)
+  (:import-from #:du.api
+   #:du-config-all
+   #:du-config-apparent-size
+   #:du-config-block-size
+   #:du-config-count-links
+   #:du-config-excludes
+   #:du-config-files
+   #:du-config-files0-from
+   #:du-config-human-opts
+   #:du-config-inodes
+   #:du-config-max-depth
+   #:du-config-max-depth-specified
+   #:du-config-null-terminate
+   #:du-config-one-file-system
+   #:du-config-separate-dirs
+   #:du-config-show-time
+   #:du-config-summarize
+   #:du-config-symlink-mode
+   #:du-config-threshold
+   #:du-config-time-format
+   #:du-config-time-style
+   #:du-config-time-type
+   #:du-config-total))
+
+;;; packages-private.cl ends here

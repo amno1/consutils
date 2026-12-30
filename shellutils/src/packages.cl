@@ -45,6 +45,9 @@
   (:import-from #:dirname
    #:dirname
    #:dirname-string)
+  (:import-from #:du
+   #:du
+   #:du-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -68,6 +71,7 @@
    #:dirname
    #:dirname-string
    #:du
+   #:du-string
    #:echo
    #:env
    #:expr

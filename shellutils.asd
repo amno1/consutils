@@ -64,7 +64,7 @@
                "cut"
                "date"
                "dirname"
-               "du/api"
+               "du"
                "echo/api"
                "env/api"
                "expr/api"

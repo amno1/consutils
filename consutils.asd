@@ -66,7 +66,7 @@
                "cut/cli"
                "date/cli"
                "dirname/cli"
-               "du"
+               "du/cli"
                "echo"
                "env"
                "expr"

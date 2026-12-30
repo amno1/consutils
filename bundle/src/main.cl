@@ -39,7 +39,7 @@
    (cons "cut"      #'cut.cli::main)
    (cons "date"     #'date.cli::main)
    (cons "dirname"  #'dirname.cli::main)
-   (cons "du"       #'du::main)
+   (cons "du"       #'du.cli::main)
    (cons "echo"     #'echo::main)
    (cons "env"      #'env::main)
    (cons "expr"     #'expr::main)

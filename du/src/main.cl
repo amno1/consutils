@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :du)
+(in-package #:du.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

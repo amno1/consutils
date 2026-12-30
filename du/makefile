@@ -10,7 +10,7 @@ all: ../bin/du
 	@mkdir -p ../bin
 	rm -f ../bin/du
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "du")'
+		--eval '(build-program "du/cli")'
 
 clean:
 	rm -f ../bin/du
