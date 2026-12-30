@@ -67,4 +67,5 @@
                              (src "cli-options")
                              (src "files")
                              (src "follow")
-                             (src "inotify")))))
+                             (src "inotify")
+                             (src "driver")))))
