@@ -164,11 +164,6 @@
    #:base32
    #:base32-string
    #:base32-string)
-  (:import-from #:conslib.common
-   #:strerror)
-  (:import-from #:conslib.io
-   #:call-with-output-fd
-   #:resolve-stream)
   (:export
    #:arch
    #:arch-string
