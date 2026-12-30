@@ -68,4 +68,5 @@
                              (src "files")
                              (src "follow")
                              (src "inotify")
-                             (src "driver")))))
+                             (src "driver")
+                             (src "main")))))
