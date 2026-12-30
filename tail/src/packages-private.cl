@@ -19,9 +19,7 @@
 (defpackage #:tail.api
   (:use #:cl)
   (:import-from #:conslib.common
-   #:errno
    #:index
-   #:%read
    #:%free
    #:fd-status
    #:file-status
@@ -47,7 +45,6 @@
    #:read-through-units)
   (:export
    #:tail-fd
-   #:dump
    #:+largest-count+
    #:*presume-input-pipe*))
 
@@ -101,7 +98,8 @@
    #:cstr
    #:with-cstrings)
   (:import-from #:conslib.io
-   #:full-write)
+   #:full-write
+   #:copy-available)
   (:import-from #:conslib.util
    #:parse-scaled-size
    #:parse-count

@@ -45,45 +45,6 @@
             nil
             (values kind errno)))))
 
-(defun %dump-loop (in out limit sap before)
-  "Do the work of DUMP, reading into SAP."
-  (declare (type fixnum in out)
-           (type index limit)
-           (type sb-sys:system-area-pointer sap)
-           (type (or null function) before))
-  (loop with total of-type index = 0
-        while (< total limit)
-        for n of-type fixnum = (%read in sap (min +buffer-size+
-                                                  (- limit total)))
-        do (cond ((> n 0)
-                  (when (and before (zerop total))
-                    (funcall before))
-                  (let ((failed (full-write out sap n)))
-                    (when failed
-                      (return (values total :write failed))))
-                  (setf total (the index (+ total n))))
-                 ((= n 0) (return (values total nil nil)))
-                 ((= (errno) sb-posix:eintr))
-                 ((= (errno) sb-posix:eagain)
-                  (return (values total nil nil)))
-                 (t (return (values total :read (errno)))))
-        finally (return (values total nil nil))))
-
-(defun dump (in out limit &optional before)
-  "Copy what can be read from IN to OUT, at most LIMIT bytes.
-BEFORE, if given, is called before the first byte is written.
-Returns the number of bytes copied, then NIL, or :READ or :WRITE with
-the errno."
-  (declare (type fixnum in out)
-           (type index limit)
-           (type (or null function) before))
-  ;; The buffer address and the errno are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((sap (alloc-pages +buffer-size+)))
-    (unwind-protect (%dump-loop in out limit sap before)
-      (%free sap))))
-
-
 ;;; The last part of an input that cannot be read backwards
 
 (defun %hold-last (in out count delim)

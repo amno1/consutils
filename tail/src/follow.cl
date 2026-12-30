@@ -73,7 +73,7 @@ BEFORE, if given, is called before the first of them is printed."
            (type (or null function) before))
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (multiple-value-bind (count kind errno) (dump fd 1 limit before)
+  (multiple-value-bind (count kind errno) (copy-available fd 1 limit before)
     (case kind
       (:write (throw-write-failed 'tail-exit errno))
       (:read (%die "error reading ~a: ~a" (quoteaf-arg (spec-pretty spec))
