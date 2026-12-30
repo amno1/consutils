@@ -116,26 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun pinky (&key users long omit-heading omit-fullname omit-where
-                   omit-idle omit-home-shell omit-project omit-plan lookup
-                   (utmp-file pinky.api:+utmp-file+)
-                   (stream *standard-output*))
-  "Lightweight finger utility. Runs pinky with the specified options writing to
-STREAM and returns the exit status."
-  (let* ((cfg (pinky.api:make-pinky-config
-               :short-format-p (not long)
-               :include-heading-p (not omit-heading)
-               :include-fullname-p (not omit-fullname)
-               :include-where-p (not omit-where)
-               :include-idle-p (not omit-idle)
-               :include-home-shell-p (not omit-home-shell)
-               :include-project-p (not omit-project)
-               :include-plan-p (not omit-plan)
-               :do-lookup-p (not (null lookup))
-               :users (%ensure-list users)))
-         (*standard-output* (or stream (make-broadcast-stream))))
-    (pinky.api:run cfg utmp-file)))
-
 (defun printenv (&key variables null quoting-style
                       (environment (sb-ext:posix-environ))
                       (stream *standard-output*))

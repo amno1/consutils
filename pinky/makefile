@@ -10,7 +10,7 @@ all: ../bin/pinky
 	@mkdir -p ../bin
 	rm -f ../bin/pinky
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "pinky")'
+		--eval '(build-program "pinky/cli")'
 
 clean:
 	rm -f ../bin/pinky src/*.fasl

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -79,4 +79,22 @@
    #:print-short-entry
    #:print-long-entry))
 
-;;; packages-api.cl ends here
+;;; The package PINKY.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:pinky.driver
+  (:use #:cl #:pinky.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:program-usage-failure
+   #:use-byte-output
+   #:with-cli-args
+   #:print-version-info
+   #:with-help-and-version
+   #:+exit-failure+
+   #:+lc-all+
+   #:%setlocale
+   #:%tzset))
+
+;;; packages-private.cl ends here

@@ -34,22 +34,40 @@
   :depends-on ("sb-posix" "character-classes" "conslib/common" "conslib/utmp")
   :components ((:module "src"
                 :serial t
-                :components ((src "packages-api")
+                :components ((src "packages-private")
                              (src "common")
                              (src "api")
                              (src "driver")))))
 
+(defsystem :pinky/repl
+  :description "pinky program, as a function; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on ("conslib/common" "conslib/io" "conslib/lisp" :pinky/api)
+  :components ((:module "src"
+                :serial t
+                :components ((src "packages")
+                             (src "repl")))))
+
 (defsystem :pinky
+  :description "pinky program, as a library; no command line"
+  :author "Arthur Miller <arthur.miller@live.com>"
+  :licence "GPLv3.0"
+  :version "0.1.0"
+  :depends-on (:pinky/repl))
+
+(defsystem :pinky/cli
   :description "pinky program"
   :author "Arthur Miller <arthur.miller@live.com>"
   :licence "GPLv3.0"
   :version "0.1.0"
-  :depends-on (:pinky/api "conslib/common" "conslib/cli")
+  :depends-on (:pinky "conslib/cli" "conslib/common")
   :build-operation program-op
   :build-pathname "../bin/pinky"
-  :entry-point "pinky::main"
+  :entry-point "pinky.cli::main"
   :components ((:module "src"
                 :serial t
-                :components ((src "packages")
-                             (src "cli-options")
-                             (src "main")))))
+                :components ((src "cli-options")
+                             (src "main")
+                             (src "packages-cli")))))

@@ -83,7 +83,7 @@
                "nohup/cli"
                "nproc/cli"
                "pathchk/cli"
-               "pinky"
+               "pinky/cli"
                "printenv"
                "printf"
                "pwd"

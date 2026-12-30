@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :pinky)
+(in-package #:pinky.driver)
 
 (declaim (type list *long-options*))
 (defparameter *long-options*

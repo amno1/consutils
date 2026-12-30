@@ -89,6 +89,9 @@
    #:nproc-string)
   (:import-from #:pathchk
    #:pathchk)
+  (:import-from #:pinky
+   #:pinky
+   #:pinky-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -140,6 +143,7 @@
    #:nproc-string
    #:pathchk
    #:pinky
+   #:pinky-string
    #:printenv
    #:printf
    #:pwd

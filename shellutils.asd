@@ -81,7 +81,7 @@
                "nohup"
                "nproc"
                "pathchk"
-               "pinky/api"
+               "pinky"
                "printenv/api"
                "printf/api"
                "pwd/api"

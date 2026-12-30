@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :pinky)
+(in-package #:pinky.driver)
 
 (define-main ("pinky")
   (%setlocale +lc-all+ "")

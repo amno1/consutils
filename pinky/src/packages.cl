@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of pinky for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,53 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:pinky.cli
-  (:nicknames #:pinky)
-  (:use #:cl #:pinky.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:program-usage-failure
-   #:use-byte-output
-   #:with-cli-args
-   #:print-version-info
-   #:with-help-and-version
-   #:+exit-failure+
-   #:+lc-all+
-   #:%setlocale
-   #:%tzset)
+;;; The package PINKY holds what a Lisp program needs, nothing else.
+(defpackage #:pinky
+  (:use)
   (:export
-   #:+utmp-file+
-   #:utmp-entry
-   #:utmp-entry-ut-type
-   #:utmp-entry-ut-pid
-   #:utmp-entry-ut-line
-   #:utmp-entry-ut-id
-   #:utmp-entry-ut-user
-   #:utmp-entry-ut-host
-   #:utmp-entry-ut-tv-sec
-   #:read-utmp
-   #:create-fullname
-   #:idle-string
-   #:time-string
-   #:pinky-config
-   #:make-pinky-config
-   #:pinky-config-action
-   #:pinky-config-short-format-p
-   #:pinky-config-include-heading-p
-   #:pinky-config-include-fullname-p
-   #:pinky-config-include-where-p
-   #:pinky-config-include-idle-p
-   #:pinky-config-include-project-p
-   #:pinky-config-include-plan-p
-   #:pinky-config-include-home-shell-p
-   #:pinky-config-do-lookup-p
-   #:pinky-config-users
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:pinky
+   #:pinky-string))
 
 ;;; packages.cl ends here
