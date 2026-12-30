@@ -22,19 +22,27 @@ that differs is a bug. As in all programs here, `--help` ends with this
 project's bug address, `--version` names this port, and messages are in English
 and quote with `'…'` in every locale.
 
-## Use from the REPL
+## Use from Lisp
+
+The package `head` has two functions, `head` and `head-string`, so it can be
+`:use`d.  It loads without the command line parser.
 
 ```lisp
-(asdf:load-system :shellutils)
-
-(sb-ext:add-package-local-nickname :sh :shellutils)
+(asdf:load-asd #p"/path/to/consutils/head/head.asd")
+(asdf:load-system :head/api)
+(use-package :head)
 
 ;; The first two lines of a file
-(sh:head "file.txt" :lines 2)
+(head "file.txt" :lines 2)
 
 ;; All but the last 100 bytes
-(sh:head "file.txt" :bytes -100)
+(head "file.txt" :bytes -100)
+
+;; The first line of a string
+(head-string (format nil "a~%b~%") :lines 1)
 ```
+
+`shellutils` exports the same two functions.
 
 ## Implementation details
 
