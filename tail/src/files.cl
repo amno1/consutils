@@ -74,19 +74,11 @@ name that is printed."
   (apply #'diag control args)
   (throw 'tail-exit 1))
 
-(defun %write-failed (errno)
-  "Report that standard output cannot be written, and give up."
-  (%die "error writing 'standard output': ~a" (strerror errno)))
-
 (defun %write-header (pretty)
   "Print the line that comes before the file called PRETTY."
   (declare (type string pretty))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((failed (write-file-header 1 pretty *first-header*)))
-    (setf *first-header* nil)
-    (when failed
-      (%write-failed failed))))
+  (write-header-or-throw 'tail-exit pretty *first-header*)
+  (setf *first-header* nil))
 
 (defun %close-spec-fd (fd spec)
   "Close FD, a descriptor of the file of SPEC, unless it is standard input."
@@ -160,7 +152,7 @@ read."
                (and (tail-config-lines *config*) (tail-config-delim *config*))
                (tail-config-from-start *config*))
     (case kind
-      (:write (%write-failed errno))
+      (:write (throw-write-failed 'tail-exit errno))
       (:read (diag "error reading ~a: ~a" (quoteaf-arg (spec-pretty spec))
                    (strerror errno))
              (setf (spec-errnum spec) errno)

@@ -75,7 +75,7 @@ BEFORE, if given, is called before the first of them is printed."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (count kind errno) (dump fd 1 limit before)
     (case kind
-      (:write (%write-failed errno))
+      (:write (throw-write-failed 'tail-exit errno))
       (:read (%die "error reading ~a: ~a" (quoteaf-arg (spec-pretty spec))
                    (strerror errno))))
     count))
@@ -91,7 +91,7 @@ BEFORE, if given, is called before the first of them is printed."
            (cond ((plusp n)
                   (let ((failed (full-write 1 sap n)))
                     (when failed
-                      (%write-failed failed))))
+                      (throw-write-failed 'tail-exit failed))))
                  ((and (minusp n) (/= (errno) sb-posix:eagain))
                   (%die "error reading ~a: ~a" (quoteaf-arg (spec-pretty spec))
                         (strerror (errno)))))

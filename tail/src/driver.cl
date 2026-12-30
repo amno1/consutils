@@ -128,11 +128,6 @@ them could be read."
        (= (tail-config-count *config*)
           (if (tail-config-from-start *config*) +largest-count+ 0))))
 
-(defun %close-standard-input ()
-  "Close standard input, giving up if that fails."
-  (when (minusp (%close 0))
-    (%die "-: ~a" (strerror (errno)))))
-
 (defun %run (close-stdin)
   "Do the work of RUN."
   (when (%nothing-to-do-p)
@@ -140,10 +135,7 @@ them could be read."
   (let ((specs (%make-specs (tail-config-files *config*))))
     (when (tail-config-follow *config*)
       (%check-stdin-following specs))
-    (setf *headers* (case (tail-config-headers *config*)
-                      (:always t)
-                      (:never nil)
-                      (t (and (rest specs) t))))
+    (setf *headers* (headers-wanted-p (tail-config-headers *config*) specs))
     (let ((ok (loop with all = t
                     for spec in specs
                     do (unless (%tail-file spec (and (rest specs) t))
@@ -153,7 +145,7 @@ them could be read."
         (%follow specs ok))
       (when (and close-stdin
                  (some (lambda (spec) (%stdin-name-p (spec-name spec))) specs))
-        (%close-standard-input))
+        (close-input-or-throw 'tail-exit))
       (if ok 0 1))))
 
 (defun run (config &key close-stdin)
