@@ -45,7 +45,8 @@
   :components ((:module "src"
                 :serial t
                 :components ((src "packages-api")
-                             (src "api")))))
+                             (src "api")
+                             (src "lisp")))))
 
 (defsystem :head
   :description "head program"

@@ -1,0 +1,73 @@
+;;; lisp.cl -- head as Lisp functions
+;;; Copyright (C) 2026  Arthur Miller
+
+;;; This program is free software; you can redistribute it and/or modify
+;;; it under the terms of the GNU General Public License as published by
+;;; the Free Software Foundation, either version 3 of the License, or
+;;; (at your option) any later version.
+;;;
+;;; This program is distributed in the hope that it will be useful,
+;;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;;; GNU General Public License for more details.
+;;;
+;;; You should have received a copy of the GNU General Public License
+;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;;; HEAD writes the first part of files to a stream and HEAD-STRING returns
+;;; the first part of a string or of octets.
+
+;;; Code:
+
+(in-package #:head)
+
+(declaim (optimize (speed 3) (safety 1)))
+
+
+;;; Files
+
+(defun %head-one (name fd out count delim elide)
+  "Copy the asked-for part of FD to OUT.  Returns true unless it failed."
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (kind errno)
+      (head-fd fd out count delim elide)
+    (when kind
+      (format *error-output* "head: ~a: ~a~%" name (strerror errno)))
+    (not kind)))
+
+(defun head (files &key lines bytes quiet verbose zero-terminated
+                        (stream *standard-output*))
+  "Write the first part of FILES to STREAM and return the exit status, 0 or 1.
+
+FILES           is a path, a list of paths, or NIL or \"-\" for standard input.
+LINES           is how many lines to write, 10 if neither it nor BYTES is set.
+BYTES           is how many bytes to write instead.
+QUIET           means to write no headers and VERBOSE to always write them.
+ZERO-TERMINATED means that lines end in NUL.
+
+A negative LINES or BYTES writes all but the last that many."
+  ;; Public Lisp API: arguments are whatever the caller passes.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((items (if (listp files) (or files '("-")) (list files)))
+         (number (or bytes lines 10))
+         (delim (and (not bytes) (if zero-terminated 0 10)))
+         (headers (or verbose (and (not quiet) (rest items))))
+         (status 0))
+    (call-with-output-fd
+     stream
+     (lambda (out)
+       (loop for item in items
+             for header = (and headers :first) then (and headers :next)
+             unless (call-with-input-item
+                     "head" item out header
+                     (lambda (name fd)
+                       (%head-one name fd out
+                                  (min (abs number) most-positive-fixnum)
+                                  delim (minusp number))))
+               do (setf status 1))
+       status))))
+
+

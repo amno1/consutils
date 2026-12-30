@@ -44,4 +44,23 @@
    #:head-fd
    #:*presume-input-pipe*))
 
+;; What Lisp programs and the REPL use.
+(defpackage #:head
+  (:use #:cl)
+  (:import-from #:conslib.common
+   #:strerror)
+  (:import-from #:conslib.io
+   #:call-with-output-fd)
+  (:import-from #:conslib.util
+   #:call-with-input-item)
+  (:import-from #:conslib.lastn
+   #:skip-units
+   #:count-units
+   #:input-part)
+  (:import-from #:head.api
+   #:head-fd)
+  (:export
+   #:head
+   #:head-string))
+
 ;;; packages-api.cl ends here
