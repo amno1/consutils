@@ -41,13 +41,6 @@ the errno."
   ;; A closed descriptor has no mode, and reading it then reports the error.
   (copy-plain in out (or (fd-mode in) 0) (or (fd-mode out) 0) nil limit))
 
-(defun %give-back (in bytes)
-  "Seek IN back over BYTES bytes that were read but not wanted."
-  (declare (type fixnum in bytes))
-  ;; A pipe or a terminal cannot seek, and then there is nothing to do.
-  (handler-case (progn (sb-posix:lseek in (- bytes) sb-posix:seek-cur) nil)
-    (sb-posix:syscall-error () nil)))
-
 (defun %copy-lines (in out count delim buffer)
   "Do the work of %FIRST-LINES, reading into BUFFER."
   (declare (type fixnum in out count)
@@ -64,8 +57,10 @@ the errno."
                     (let ((failed (full-write out buffer end)))
                       (when failed
                         (return (values :write failed))))
+                    ;; A pipe or a terminal cannot seek back over the
+                    ;; rest, and then there is nothing to do.
                     (when (zerop missing)
-                      (%give-back in (- n end)))
+                      (seek in (the fixnum (- end n)) sb-posix:seek-cur))
                     (setf left missing
                           size (min (* 2 size) +largest-read+))))
                  ((= n 0) (return nil))
@@ -97,7 +92,7 @@ the errno."
     (when (and status
                (not *presume-input-pipe*)
                (mode-type-p (file-status-mode status) +s-ifreg+))
-      (values (sb-posix:lseek in 0 sb-posix:seek-cur)
+      (values (seek in 0 sb-posix:seek-cur)
               (file-status-size status)))))
 
 ;; Some files, as in /proc, do not tell their size.  GNU head therefore trusts
@@ -159,8 +154,7 @@ Returns the number of bytes copied, then NIL, or :READ or :WRITE and the errno."
             (%elide-held in out count delim)
           ;; A file is left right after what was copied, as GNU head does.
           (when (and start (not kind))
-            (sb-posix:lseek in (+ (the fixnum start) written)
-                            sb-posix:seek-set))
+            (seek in (+ (the fixnum start) written) sb-posix:seek-set))
           (values kind errno)))))
 
 (defun head-fd (in out count delim elide)

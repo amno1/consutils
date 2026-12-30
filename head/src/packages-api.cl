@@ -24,6 +24,7 @@
    #:%read
    #:%free
    #:fd-status
+   #:seek
    #:fd-mode
    #:file-status-mode
    #:file-status-size
