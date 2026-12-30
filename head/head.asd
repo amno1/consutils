@@ -55,7 +55,7 @@
   :depends-on (:head/api "sb-posix" "conslib/common" "conslib/cli")
   :build-operation program-op
   :build-pathname "../bin/head"
-  :entry-point "head::main"
+  :entry-point "head.cli::main"
   :components ((:module "src"
                 :serial t
                 :components ((src "packages")

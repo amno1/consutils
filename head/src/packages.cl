@@ -17,7 +17,6 @@
 (in-package #:cl-user)
 
 (defpackage #:head.cli
-  (:nicknames #:head)
   (:use #:cl #:head.api)
   (:import-from #:conslib.common
    #:*help-header*

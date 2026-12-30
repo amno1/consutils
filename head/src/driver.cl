@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :head)
+(in-package :head.cli)
 
 (declaim (optimize (speed 3) (safety 1)))
 

@@ -14,7 +14,7 @@
 ;;; You should have received a copy of the GNU General Public License
 ;;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-(in-package :head)
+(in-package :head.cli)
 
 (declaim (optimize (speed 3) (safety 1)))
 
