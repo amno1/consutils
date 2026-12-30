@@ -62,7 +62,7 @@
                "base64"
                "basenc"
                "cat/cli"
-               "chroot"
+               "chroot/cli"
                "cut"
                "date"
                "dirname"

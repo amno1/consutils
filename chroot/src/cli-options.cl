@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :chroot)
+(in-package #:chroot.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

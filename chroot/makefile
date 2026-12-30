@@ -10,7 +10,7 @@ all: ../bin/chroot
 	@mkdir -p ../bin
 	rm -f ../bin/chroot
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "chroot")'
+		--eval '(build-program "chroot/cli")'
 
 clean:
 	rm -f ../bin/chroot

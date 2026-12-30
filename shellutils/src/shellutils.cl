@@ -116,24 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun chroot (newroot &key command userspec groups skip-chdir program-path)
-  "Run COMMAND (default \"$SHELL -i\") with root directory set to NEWROOT
-in a child process. USERSPEC specifies USER[:GROUP], GROUPS specifies
-comma-separated supplementary groups, and SKIP-CHDIR skips `chdir(\"/\")'
-when NEWROOT is `/'. Returns the child exit status."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((conslib.common:*program-name* "chroot"))
-    (multiple-value-bind (status code)
-        (chroot.api:spawn-chroot newroot
-                                 :command (%ensure-list command)
-                                 :userspec userspec
-                                 :groups groups
-                                 :skip-chdir skip-chdir
-                                 :program-path program-path
-                                 :wait t)
-      (or status code))))
-
 (defun %cut-octets (value utf8-p)
   "Convert a delimiter designator (string, char, or octet vector) to a
 simple octet vector."

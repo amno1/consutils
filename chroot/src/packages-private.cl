@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -63,6 +63,37 @@
    #:apply-setgroups
    #:exec-command
    #:find-chroot-program
-   #:spawn-chroot))
+   #:spawn-chroot
 
-;;; packages-api.cl ends here
+   ;; For chroot.driver.
+   #:cstr
+   #:cstring
+   #:*invocation-name*
+   #:*program-name*
+   #:diag
+   #:diag-errno))
+
+;;; The package CHROOT.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:chroot.driver
+  (:use #:cl #:chroot.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:with-cli-args
+   #:quote-arg
+   #:lookup-pwuid
+   #:user-entry-name
+   #:user-entry-gid
+   #:print-version-info
+   #:usage-fail
+   #:write-try-help)
+  (:import-from #:chroot.api
+   #:cstr
+   #:cstring
+   #:*invocation-name*
+   #:*program-name*
+   #:diag
+   #:diag-errno))
+
+;;; packages-private.cl ends here

@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of chroot for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,45 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:chroot.cli
-  (:nicknames #:chroot)
-  (:use #:cl #:chroot.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:quote-arg
-   #:lookup-pwuid
-   #:user-entry-name
-   #:user-entry-gid
-   #:print-version-info
-   #:usage-fail
-   #:write-try-help)
-  (:import-from #:chroot.api
-   #:cstr
-   #:cstring
-   #:*invocation-name*
-   #:*program-name*
-   #:diag
-   #:diag-errno)
+;;; The package CHROOT holds what a Lisp program needs, nothing else.
+(defpackage #:chroot
+  (:use)
   (:export
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:is-root-p
-   #:parse-user-spec
-   #:parse-additional-groups
-   #:user-groups
-   #:apply-setgroups
-   #:exec-command
-   #:find-chroot-program
-   #:spawn-chroot
-   #:chroot-config
-   #:make-chroot-config
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:chroot))
 
 ;;; packages.cl ends here

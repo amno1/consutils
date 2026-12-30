@@ -15,7 +15,7 @@
         (cc-asd (merge-pathnames "../../character-classes/character-classes.asd" chroot-dir)))
     (when (probe-file common-asd) (asdf:load-asd common-asd))
     (when (probe-file cc-asd) (asdf:load-asd cc-asd)))
-  (asdf:load-system "chroot"))
+  (asdf:load-system "chroot/cli"))
 
 (defpackage #:consutils.tests.chroot-unit
   (:use #:cl #:conslib.gnu-test))
@@ -111,8 +111,8 @@
       (capture-fd2
        (lambda ()
          (trigger-enoent)
-         (let ((ids (chroot::make-ids :uid 9999999)))
-           (chroot::%complete-from-passwd ids nil))))
+         (let ((ids (chroot.driver::make-ids :uid 9999999)))
+           (chroot.driver::%complete-from-passwd ids nil))))
     (check-eq "unknown uid return" '(nil) vals)
     (check-cond "unknown uid no stale errno"
                 (string= errtext "chroot: no group specified for unknown uid: 9999999
@@ -124,36 +124,36 @@
   (check-eq "user-groups root nil err" nil err))
 
 ;;; 6. %lookup-outside & %parse-spec-inside state preservation / reset
-(let ((ids (chroot::make-ids)))
-  (chroot::%lookup-outside ids "0.0" nil)
-  (check-eq "lookup-outside legacy dot uid" 0 (chroot::ids-uid ids))
-  (check-eq "lookup-outside legacy dot gid" 0 (chroot::ids-gid ids))
-  (check-eq "lookup-outside legacy dot inferred" nil (chroot::ids-gid-inferred ids)))
+(let ((ids (chroot.driver::make-ids)))
+  (chroot.driver::%lookup-outside ids "0.0" nil)
+  (check-eq "lookup-outside legacy dot uid" 0 (chroot.driver::ids-uid ids))
+  (check-eq "lookup-outside legacy dot gid" 0 (chroot.driver::ids-gid ids))
+  (check-eq "lookup-outside legacy dot inferred" nil (chroot.driver::ids-gid-inferred ids)))
 
-(let ((ids (chroot::make-ids :uid 0 :gid 0 :gid-inferred t
+(let ((ids (chroot.driver::make-ids :uid 0 :gid 0 :gid-inferred t
                              :username "root" :outer-gids '(0) :outer-gids-p t)))
-  (capture-fd2 (lambda () (chroot::%parse-spec-inside ids "0" nil)))
-  (check-eq "same numeric uid preserves inferred gid" 0 (chroot::ids-gid ids))
-  (check-eq "same numeric uid preserves inferred flag" t (chroot::ids-gid-inferred ids))
-  (check-eq "same numeric uid preserves outer-gids-p" t (chroot::ids-outer-gids-p ids)))
+  (capture-fd2 (lambda () (chroot.driver::%parse-spec-inside ids "0" nil)))
+  (check-eq "same numeric uid preserves inferred gid" 0 (chroot.driver::ids-gid ids))
+  (check-eq "same numeric uid preserves inferred flag" t (chroot.driver::ids-gid-inferred ids))
+  (check-eq "same numeric uid preserves outer-gids-p" t (chroot.driver::ids-outer-gids-p ids)))
 
-(let ((ids (chroot::make-ids :uid 1000 :gid 1000 :gid-inferred t
+(let ((ids (chroot.driver::make-ids :uid 1000 :gid 1000 :gid-inferred t
                              :username "alice" :outer-gids '(1000) :outer-gids-p t)))
-  (capture-fd2 (lambda () (chroot::%parse-spec-inside ids "2000" nil)))
-  (check-eq "changed uid updates uid" 2000 (chroot::ids-uid ids))
-  (check-eq "changed uid clears inferred gid" nil (chroot::ids-gid ids))
-  (check-eq "changed uid clears inferred flag" nil (chroot::ids-gid-inferred ids))
-  (check-eq "changed uid clears username" nil (chroot::ids-username ids))
-  (check-eq "changed uid clears outer-gids" nil (chroot::ids-outer-gids ids))
-  (check-eq "changed uid clears outer-gids-p" nil (chroot::ids-outer-gids-p ids)))
+  (capture-fd2 (lambda () (chroot.driver::%parse-spec-inside ids "2000" nil)))
+  (check-eq "changed uid updates uid" 2000 (chroot.driver::ids-uid ids))
+  (check-eq "changed uid clears inferred gid" nil (chroot.driver::ids-gid ids))
+  (check-eq "changed uid clears inferred flag" nil (chroot.driver::ids-gid-inferred ids))
+  (check-eq "changed uid clears username" nil (chroot.driver::ids-username ids))
+  (check-eq "changed uid clears outer-gids" nil (chroot.driver::ids-outer-gids ids))
+  (check-eq "changed uid clears outer-gids-p" nil (chroot.driver::ids-outer-gids-p ids)))
 
-(let ((ids (chroot::make-ids :uid 1000 :gid 1000 :gid-inferred t
+(let ((ids (chroot.driver::make-ids :uid 1000 :gid 1000 :gid-inferred t
                              :username "alice" :outer-gids '(10 20) :outer-gids-p t)))
-  (capture-fd2 (lambda () (chroot::%parse-spec-inside ids "2000" "wheel,staff")))
+  (capture-fd2 (lambda () (chroot.driver::%parse-spec-inside ids "2000" "wheel,staff")))
   (check-eq "changed uid with explicit --groups preserves outer-gids"
-            '(10 20) (chroot::ids-outer-gids ids))
+            '(10 20) (chroot.driver::ids-outer-gids ids))
   (check-eq "changed uid with explicit --groups preserves outer-gids-p"
-            t (chroot::ids-outer-gids-p ids)))
+            t (chroot.driver::ids-outer-gids-p ids)))
 
 ;;; 7. find-chroot-program guards against directories, non-executables, and bare argv0
 (defun call-with-runtime-paths (build-dir runtime-pathname posix-argv thunk)

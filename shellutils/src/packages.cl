@@ -34,6 +34,8 @@
   (:import-from #:cat
    #:cat
    #:cat-string)
+  (:import-from #:chroot
+   #:chroot)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

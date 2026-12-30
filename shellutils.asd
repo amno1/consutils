@@ -60,7 +60,7 @@
                "basename"
                "basenc/api"
                "cat"
-               "chroot/api"
+               "chroot"
                "cut/api"
                "date/api"
                "dirname/api"
