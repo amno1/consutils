@@ -53,6 +53,25 @@ With `-f` or `-F` the files are watched with inotify where that works, through
 the `sb-notify` library, and are polled otherwise, under the same conditions as
 in GNU `tail`.
 
+## Requirements
+
+Linux on x86-64 and SBCL. You will need `conslib`, `cons-re`,
+`character-classes` and `sb-notify` cloned next to the `consutils` repository.
+
+## Building
+
+```sh
+make
+```
+
+Run in `tail/`, this builds `../bin/tail`, a self-contained executable. The
+build script uses the `sbcl-512` fork when present, and stock SBCL otherwise;
+`make LISP=/path/to/sbcl` picks another SBCL. Run `make clean` to remove what
+was built.
+
+From the repository root, `make build-tail` builds it and `make test-tail`
+builds it and runs its tests.
+
 ## Tests
 
 `tests/test-gnu.sh` runs both programs on the same command lines and compares
