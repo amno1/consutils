@@ -65,4 +65,5 @@
                 :components ((src "packages")
                              (src "common")
                              (src "cli-options")
-                             (src "files")))))
+                             (src "files")
+                             (src "follow")))))
