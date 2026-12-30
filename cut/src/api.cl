@@ -249,13 +249,6 @@ input, or minus the errno if the read failed."
           ((/= (errno) sb-posix:eintr)
            (return (- (errno)))))))
 
-(defun %lseek (fd offset whence)
-  "lseek(2), or NIL if FD is not seekable."
-  (declare (type fixnum fd offset whence)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case (sb-posix:lseek fd offset whence)
-    (sb-posix:syscall-error () nil)))
-
 (defun %same-regular-file-p (in-st out-st)
   "True if IN-ST and OUT-ST refer to the same regular file."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
@@ -328,7 +321,7 @@ requests > 1). Returns NIL on success or write failure, or a read errno."
   (let ((in-st (fd-status fd)))
     (when (and in-st (sb-posix:s-isreg (file-status-mode in-st)))
       (%posix-fadvise fd 0 0 +posix-fadv-sequential+)
-      (let* ((pos (%lseek fd 0 sb-posix:seek-cur))
+      (let* ((pos (seek fd 0 sb-posix:seek-cur))
              (size (file-status-size in-st))
              (remaining (and pos (- size pos))))
         (when (and remaining (> remaining 0)
@@ -348,7 +341,7 @@ requests > 1). Returns NIL on success or write failure, or a read errno."
                   ((eq kind :read)
                    (return-from cut-fd err))
                   (t
-                   (%lseek fd size sb-posix:seek-set)
+                   (seek fd size sb-posix:seek-set)
                    (let ((cur-st (fd-status fd)))
                      (when (and cur-st (<= (file-status-size cur-st) size))
                        (return-from cut-fd nil))))))))))))

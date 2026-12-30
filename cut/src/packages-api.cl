@@ -28,6 +28,7 @@
    #:%read
    #:%free
    #:fd-status
+   #:seek
    #:file-status-dev
    #:file-status-ino
    #:file-status-mode
