@@ -52,3 +52,25 @@
    #:+largest-count+
    #:*presume-input-pipe*))
 
+;; What Lisp programs and the REPL use.
+(defpackage #:tail
+  (:use #:cl)
+  (:import-from #:conslib.common
+   #:errno
+   #:index
+   #:strerror
+   #:fd-status)
+  (:import-from #:conslib.io
+   #:call-with-output-fd)
+  (:import-from #:conslib.util
+   #:call-with-input-item)
+  (:import-from #:cons-re
+   #:simd-count-u8-sap
+   #:simd-find-nth-u8-sap-forward)
+  (:import-from #:tail.api
+   #:tail-fd)
+  (:export
+   #:tail
+   #:tail-string))
+
+;;; packages-api.cl ends here
