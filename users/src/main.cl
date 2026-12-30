@@ -8,7 +8,7 @@
 
 ;;; Code:
 
-(in-package :users)
+(in-package #:users.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

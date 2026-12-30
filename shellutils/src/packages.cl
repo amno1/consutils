@@ -135,6 +135,9 @@
   (:import-from #:uptime
    #:uptime
    #:uptime-string)
+  (:import-from #:users
+   #:users
+   #:users-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -221,6 +224,7 @@
    #:uptime
    #:uptime-string
    #:users
+   #:users-string
    #:wc
    #:who
    #:whoami

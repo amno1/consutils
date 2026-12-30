@@ -121,20 +121,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun users (&key (utmp-file users.api:+utmp-file+) check-pids
-                   (stream *standard-output*))
-  "Return a sorted list of login names of currently logged-in users and
-optionally print them to STREAM."
-  (multiple-value-bind (entries err)
-      (users.api:read-utmp utmp-file :check-pids check-pids
-                           :user-process-only t)
-    (when err
-      (error "users: cannot read ~a: ~a" utmp-file (strerror err)))
-    ;; Both return the sorted names.
-    (if stream
-        (users.api:list-entries-users entries :stream stream)
-        (users.api:collect-user-names entries))))
-
 (defun wc (files &key lines words chars bytes utf8-strict
                       (implementation :auto)
                       (threads (min 8 (wordcount.api:ncpus)))

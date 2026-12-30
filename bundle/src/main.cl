@@ -75,7 +75,7 @@
    (cons "uname"    #'uname.cli::main)
    (cons "unlink"   #'unlink.cli::main)
    (cons "uptime"   #'uptime.cli::main)
-   (cons "users"    #'users::main)
+   (cons "users"    #'users.cli::main)
    (cons "wc"       #'wordcount::main)
    (cons "who"      #'who::main)
    (cons "whoami"   #'whoami::main)

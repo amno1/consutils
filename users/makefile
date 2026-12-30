@@ -11,7 +11,7 @@ all: ../bin/users
 	@mkdir -p ../bin
 	rm -f ../bin/users
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "users")'
+		--eval '(build-program "users/cli")'
 
 clean:
 	rm -f ../bin/users *.fasl src/*.fasl

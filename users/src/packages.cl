@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of users for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,30 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:users.cli
-  (:nicknames #:users)
-  (:use #:cl #:users.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:parse-standard-args
-   #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:conslib.utmp
-   #:run-with-utmp-operand)
+;;; The package USERS holds what a Lisp program needs, nothing else.
+(defpackage #:users
+  (:use)
   (:export
-   #:utmp-entry
-   #:+user-process+
-   #:+utmp-file+
-   #:+wtmp-file+
-   #:read-utmp
-   #:extract-trimmed-name
-   #:collect-user-names
-   #:list-entries-users
-   #:users-driver
-   #:print-help
-   #:print-version
-   #:main))
+   #:users
+   #:users-string))
 
 ;;; packages.cl ends here

@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of users's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,29 +16,17 @@
 
 (in-package #:cl-user)
 
-(defpackage #:users.api
-  (:use #:cl)
-  (:import-from #:conslib.common
-   #:*program-name*
-   #:quotef-arg
-   #:strerror)
-  (:import-from #:conslib.utmp
-   #:utmp-entry
-   #:+user-process+
-   #:+utmp-file+
-   #:+wtmp-file+
-   #:read-utmp
-   #:user-process-p
-   #:extract-trimmed-name)
+;;; The package USERS.CLI is for a program that runs the command line, as
+;;; the program users does.
+(defpackage #:users.cli
+  (:use)
+  (:import-from #:users.driver
+   #:main
+   #:print-help
+   #:print-version)
   (:export
-   #:utmp-entry
-   #:+user-process+
-   #:+utmp-file+
-   #:+wtmp-file+
-   #:read-utmp
-   #:extract-trimmed-name
-   #:collect-user-names
-   #:list-entries-users
-   #:users-driver))
+   #:main
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

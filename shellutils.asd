@@ -100,7 +100,7 @@
                "uname"
                "unlink"
                "uptime"
-               "users/api"
+               "users"
                "wordcount/api"
                "who/api"
                "whoami/api"
