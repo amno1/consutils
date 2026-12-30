@@ -40,13 +40,6 @@
         (values status 0)
         (values nil (errno)))))
 
-(defun %lseek (fd offset whence)
-  "lseek(2), or NIL if it fails (pipes, terminals)."
-  ;; The file offset is a boxed word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (handler-case (sb-posix:lseek fd offset whence)
-    (sb-posix:syscall-error () nil)))
-
 (defun %input-is-output-p (in-fd in-st out-st)
   "cat.c's guard against `cat file >> file' and `cat file 1<> file': the
    input and the output are the same regular file and reading from the
@@ -58,7 +51,7 @@
              in-st
              (= (file-status-dev in-st) (file-status-dev out-st))
              (= (file-status-ino in-st) (file-status-ino out-st)))
-    (let ((in-pos (%lseek in-fd 0 sb-posix:seek-cur)))
+    (let ((in-pos (seek in-fd 0 sb-posix:seek-cur)))
       (and in-pos (< in-pos (file-status-size in-st))))))
 
 (defun %report (name kind errno)
@@ -262,7 +255,7 @@ Returns NIL or :READ/:WRITE and an errno."
         (let ((parallel-end
                (and (> threads 1)
                     (sb-posix:s-isreg in-mode)
-                    (let* ((pos (%lseek in-fd 0 sb-posix:seek-cur))
+                    (let* ((pos (seek in-fd 0 sb-posix:seek-cur))
                            (size (file-status-size in-st)))
                       (and pos
                            (>= (- size pos)
@@ -277,7 +270,7 @@ Returns NIL or :READ/:WRITE and an errno."
                                             (cdr parallel-end)
                                             chunk threads)
                     ;; the descriptor's offset now belongs after the region
-                    (%lseek in-fd (cdr parallel-end) sb-posix:seek-set))
+                    (seek in-fd (cdr parallel-end) sb-posix:seek-set))
                   nil)
             (cond (kind
                    (values kind errno))
