@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :head.cli)
+(in-package #:head.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

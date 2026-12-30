@@ -1,4 +1,4 @@
-;;; packages-api.cl -- the package of head's copying code
+;;; packages-private.cl -- the package of head's copying code
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -44,23 +44,27 @@
    #:head-fd
    #:*presume-input-pipe*))
 
-;; What Lisp programs and the REPL use.
-(defpackage #:head
-  (:use #:cl)
+;;; The package HEAD.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:head.driver
+  (:use #:cl #:head.api)
   (:import-from #:conslib.common
-   #:strerror)
-  (:import-from #:conslib.io
-   #:call-with-output-fd)
+   #:*help-header*
+   #:*invocation-name*
+   #:define-main
+   #:usage-failure
+   #:program-usage-failure
+   #:with-help-and-version
+   #:with-cli-args
+   #:print-version-info
+   #:quote-arg
+   #:quoteaf-arg
+   #:diag
+   #:strerror
+   #:cstr
+   #:with-cstrings)
   (:import-from #:conslib.util
-   #:call-with-input-item)
-  (:import-from #:conslib.lastn
-   #:skip-units
-   #:count-units
-   #:input-part)
-  (:import-from #:head.api
-   #:head-fd)
-  (:export
-   #:head
-   #:head-string))
+   #:parse-count
+   #:write-file-header))
 
-;;; packages-api.cl ends here
+;;; packages-private.cl ends here

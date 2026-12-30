@@ -1,4 +1,4 @@
-;;; lisp.cl -- head as Lisp functions
+;;; repl.cl -- head as Lisp functions
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,12 +16,12 @@
 
 ;;; Commentary:
 
-;;; HEAD writes the first part of files to a stream and HEAD-STRING returns
-;;; the first part of a string or of octets.
+;;; HEAD writes the first or last part of files to a stream, and
+;;; HEAD-STRING returns that part of a string or of octets.
 
 ;;; Code:
 
-(in-package #:head)
+(in-package #:head.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 
@@ -33,13 +33,14 @@
   ;; The errno is boxed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno)
-      (head-fd fd out count delim elide)
+      (head.api:head-fd fd out count delim elide)
     (when kind
-      (format *error-output* "head: ~a: ~a~%" name (strerror errno)))
+      (format *error-output* "head: ~a: ~a~%" name
+              (conslib.common:strerror errno)))
     (not kind)))
 
-(defun head (files &key lines bytes quiet verbose zero-terminated
-                        (stream *standard-output*))
+(defun head:head (files &key lines bytes quiet verbose zero-terminated
+                             (stream *standard-output*))
   "Write the first part of FILES to STREAM and return the exit status, 0 or 1.
 
 FILES           is a path, a list of paths, or NIL or \"-\" for standard input.
@@ -56,12 +57,12 @@ A negative LINES or BYTES writes all but the last that many."
          (delim (and (not bytes) (if zero-terminated 0 10)))
          (headers (or verbose (and (not quiet) (rest items))))
          (status 0))
-    (call-with-output-fd
+    (conslib.io:call-with-output-fd
      stream
      (lambda (out)
        (loop for item in items
              for header = (and headers :first) then (and headers :next)
-             unless (call-with-input-item
+             unless (conslib.util:call-with-input-item
                      "head" item out header
                      (lambda (name fd)
                        (%head-one name fd out
@@ -73,7 +74,7 @@ A negative LINES or BYTES writes all but the last that many."
 
 ;;; Strings
 
-(defun head-string (input &key lines bytes zero-terminated)
+(defun head:head-string (input &key lines bytes zero-terminated)
   "Return the first part of INPUT, a string or a vector of octets.
 
 LINES           is how many lines to return, 10 if neither it nor BYTES is set.
@@ -89,13 +90,14 @@ character that is cut in two becomes a question mark."
   (let* ((number (or bytes lines 10))
          (count (min (abs number) most-positive-fixnum))
          (delim (and (not bytes) (if zero-terminated 0 10))))
-    (input-part
+    (conslib.lastn:input-part
      input
      (lambda (octets)
-       (values 0 (skip-units octets
-                             (if (minusp number)
-                                 (max 0 (- (count-units octets delim) count))
-                                 count)
-                             delim))))))
-
-;;; lisp.cl ends here
+       (values 0
+               (conslib.lastn:skip-units
+                octets
+                (if (minusp number)
+                    (max 0 (- (conslib.lastn:count-units octets delim) count))
+                    count)
+                delim))))))
+;;; repl.cl ends here

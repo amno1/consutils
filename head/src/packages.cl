@@ -1,4 +1,4 @@
-;;; packages.cl -- the package of the head program
+;;; packages.cl -- the package of head for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,39 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:head.cli
-  (:use #:cl #:head.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:usage-failure
-   #:program-usage-failure
-   #:with-help-and-version
-   #:with-cli-args
-   #:print-version-info
-   #:quote-arg
-   #:quoteaf-arg
-   #:diag
-   #:strerror
-   #:cstr
-   #:with-cstrings)
-  (:import-from #:conslib.util
-   #:parse-count
-   #:write-file-header)
+;;; The package HEAD holds what a Lisp program needs, nothing else.
+(defpackage #:head
+  (:use)
   (:export
-   #:head-config
-   #:make-head-config
-   #:head-config-files
-   #:head-config-count
-   #:head-config-delim
-   #:head-config-lines
-   #:head-config-elide
-   #:head-config-headers
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:head
+   #:head-string))
 
 ;;; packages.cl ends here

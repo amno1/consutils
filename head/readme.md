@@ -29,7 +29,7 @@ The package `head` has two functions, `head` and `head-string`, so it can be
 
 ```lisp
 (asdf:load-asd #p"/path/to/consutils/head/head.asd")
-(asdf:load-system :head/api)
+(asdf:load-system :head)
 (use-package :head)
 
 ;; The first two lines of a file

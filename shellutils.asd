@@ -71,7 +71,7 @@
                "factor"
                "false"
                "groups"
-               "head/api"
+               "head"
                "hostid"
                "id"
                "lbracket"

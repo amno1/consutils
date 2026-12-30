@@ -73,7 +73,7 @@
                "factor/cli"
                "false/cli"
                "groups/cli"
-               "head"
+               "head/cli"
                "hostid/cli"
                "id/cli"
                "lbracket/cli"

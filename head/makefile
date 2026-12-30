@@ -11,7 +11,7 @@ all: ../bin/head
 	@mkdir -p ../bin
 	rm -f ../bin/head
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "head")'
+		--eval '(build-program "head/cli")'
 
 clean:
 	rm -f ../bin/head src/*.fasl
