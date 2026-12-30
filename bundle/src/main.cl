@@ -66,6 +66,7 @@
    (cons "stat"     #'stat::main)
    (cons "stdbuf"   #'stdbuf::main)
    (cons "stty"     #'stty::main)
+   (cons "tail"     #'tail.cli::main)
    (cons "tee"      #'tee::main)
    (cons "test"     #'lbracket::main)
    (cons "timeout"  #'timeout::main)

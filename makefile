@@ -16,7 +16,8 @@ CONSUTILS_DEPS := \
 MAKE_PROGS := \
 	arch basename basenc cat chroot cut date dirname du echo env expr factor \
 	false groups head hostid id lbracket link logname nice nohup nproc pathchk \
-	pinky printenv printf pwd readlink runcon seq sleep stat stdbuf stty tee \
+	pinky printenv printf pwd readlink runcon seq sleep stat stdbuf stty \
+	tail tee \
 	timeout true tty uname unlink uptime users wc who whoami yes
 
 PROGS := $(sort $(MAKE_PROGS))
@@ -25,7 +26,7 @@ PROGS := $(sort $(MAKE_PROGS))
 GNU_SH_PROGS := \
 	arch chroot cut date du echo env expr factor false groups head hostid id \
 	link logname nice nohup nproc pathchk pinky printenv printf \
-	readlink runcon seq sleep stat stdbuf tee timeout tty uname
+	readlink runcon seq sleep stat stdbuf tail tee timeout tty uname
 
 TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat lbracket stty wc who)
 
