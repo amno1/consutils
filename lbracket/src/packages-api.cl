@@ -32,6 +32,7 @@
    #:%euidaccess
    #:%strcoll
    #:with-file-status
+   #:file-type-p
    #:st-dev
    #:st-ino
    #:st-mode

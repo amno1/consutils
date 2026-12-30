@@ -31,7 +31,7 @@
 
 ;;; Stat helpers & file predicates
 
-(declaim (inline %valid-unary-char-p %timespec-cmp %file-type-p %mode-bit-p)
+(declaim (inline %valid-unary-char-p %timespec-cmp %mode-bit-p)
          (ftype (function ((signed-byte 64) (signed-byte 64)
                            (signed-byte 64) (signed-byte 64))
                           (values (integer -1 1) &optional))
@@ -42,9 +42,6 @@
                 %get-mtime)
          (ftype (function (cstring cstring) (values boolean &optional))
                 %same-file-p)
-         (ftype (function (cstring (unsigned-byte 32) &optional boolean)
-                          (values boolean &optional))
-                %file-type-p)
          (ftype (function (cstring (unsigned-byte 32))
                           (values boolean &optional))
                 %mode-bit-p)
@@ -89,13 +86,6 @@
   (declare (type cstring path))
   (with-file-status (status path)
     t))
-
-(defun %file-type-p (path type &optional (follow-p t))
-  (declare (type cstring path)
-           (type (unsigned-byte 32) type))
-  (and (with-file-status (status path follow-p)
-         (= (logand (st-mode status) +s-ifmt+) type))
-       t))
 
 (defun %mode-bit-p (path bit)
   (declare (type cstring path)
@@ -266,12 +256,12 @@ integer."
   (let ((ftype (case c
                  (#\f +s-ifreg+) (#\d +s-ifdir+) (#\S +s-ifsock+)
                  (#\c +s-ifchr+) (#\b +s-ifblk+) (#\p +s-ififo+))))
-    (when ftype (return-from %eval-unary-flag (%file-type-p path ftype))))
+    (when ftype (return-from %eval-unary-flag (file-type-p path ftype))))
   (let ((mbit (case c (#\u +s-isuid+) (#\g +s-isgid+) (#\k +s-isvtx+))))
     (when mbit (return-from %eval-unary-flag (%mode-bit-p path mbit))))
   (case c
     (#\e (%existsp path))
-    ((#\L #\h) (%file-type-p path +s-iflnk+ nil))
+    ((#\L #\h) (file-type-p path +s-iflnk+ nil))
     (#\N (%modified-since-read-p path))
     (#\O (%same-owner-p path))
     (#\G (%same-group-p path))
