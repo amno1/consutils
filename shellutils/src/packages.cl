@@ -130,6 +130,8 @@
   (:import-from #:uname
    #:uname
    #:uname-string)
+  (:import-from #:unlink
+   #:unlink)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io

@@ -98,7 +98,7 @@
                "true/api"
                "tty"
                "uname"
-               "unlink/api"
+               "unlink"
                "uptime/api"
                "users/api"
                "wordcount/api"

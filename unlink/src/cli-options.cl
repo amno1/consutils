@@ -23,7 +23,7 @@
 
 ;;; Code:
 
-(in-package :unlink)
+(in-package #:unlink.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

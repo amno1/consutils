@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of unlink for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,26 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:unlink.cli
-  (:nicknames #:unlink)
-  (:use #:cl #:unlink.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:program-usage-failure
-   #:quote-arg
-   #:parse-standard-args
-   #:print-version-info
-   #:with-help-and-version)
+;;; The package UNLINK holds what a Lisp program needs, nothing else.
+(defpackage #:unlink
+  (:use)
   (:export
-   #:unlink-file
-   #:+unlink-success+
-   #:+unlink-failure+
-   #:unlink-driver
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:main))
+   #:unlink))
 
 ;;; packages.cl ends here

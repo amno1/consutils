@@ -11,7 +11,7 @@ all: ../bin/unlink
 	@mkdir -p ../bin
 	rm -f ../bin/unlink
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "unlink")'
+		--eval '(build-program "unlink/cli")'
 
 clean:
 	rm -f ../bin/unlink *.fasl src/*.fasl

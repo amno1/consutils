@@ -73,7 +73,7 @@
    (cons "true"     #'true::main-true)
    (cons "tty"      #'tty.cli::main)
    (cons "uname"    #'uname.cli::main)
-   (cons "unlink"   #'unlink::main)
+   (cons "unlink"   #'unlink.cli::main)
    (cons "uptime"   #'uptime::main)
    (cons "users"    #'users::main)
    (cons "wc"       #'wordcount::main)

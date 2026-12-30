@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -28,4 +28,18 @@
    #:+unlink-failure+
    #:unlink-driver))
 
-;;; packages-api.cl ends here
+;;; The package UNLINK.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:unlink.driver
+  (:use #:cl #:unlink.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:program-usage-failure
+   #:quote-arg
+   #:parse-standard-args
+   #:print-version-info
+   #:with-help-and-version))
+
+;;; packages-private.cl ends here

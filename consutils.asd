@@ -100,7 +100,7 @@
                "true"
                "tty/cli"
                "uname/cli"
-               "unlink"
+               "unlink/cli"
                "uptime"
                "users"
                "who"

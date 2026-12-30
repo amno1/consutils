@@ -121,11 +121,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
   (declare (ignore args))
   t)
 
-(defun unlink (file)
-  "Remove directory entry FILE via unlink(2). Returns T."
-  (unlink.api:unlink-file file)
-  t)
-
 (defun uptime (&key (utmp-file uptime.api:+utmp-file+) check-pids
                     (stream *standard-output*))
   "Report system uptime, logged-in user count, and load averages to STREAM.
