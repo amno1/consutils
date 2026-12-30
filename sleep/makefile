@@ -10,7 +10,7 @@ all: ../bin/sleep
 	@mkdir -p ../bin
 	rm -f ../bin/sleep
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "sleep")'
+		--eval '(build-program "sleep/cli")'
 
 clean:
 	rm -f ../bin/sleep src/*.fasl

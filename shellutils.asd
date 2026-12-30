@@ -88,7 +88,7 @@
                "readlink"
                "runcon"
                "seq"
-               "sleep/api"
+               "sleep"
                "stat/api"
                "stdbuf/api"
                "stty/api"

@@ -18,7 +18,8 @@
 
 (defpackage #:shellutils
   (:use #:cl)
-  (:shadow #:sleep)
+  (:shadowing-import-from #:sleep
+   #:sleep)
   (:import-from #:head
    #:head
    #:head-string)

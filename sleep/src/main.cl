@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :sleep)
+(in-package #:sleep.driver)
 
 (define-main ("sleep")
   (%setlocale +lc-all+ "")

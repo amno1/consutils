@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of sleep for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,29 +16,10 @@
 
 (in-package #:cl-user)
 
-(defpackage #:sleep.cli
-  (:nicknames #:sleep)
-  (:use #:cl #:sleep.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:*invocation-name*
-   #:define-main
-   #:diag
-   #:diag-errno
-   #:parse-standard-args
-   #:print-version-info
-   #:quote-arg
-   #:write-try-help
-   #:with-help-and-version
-   #:%setlocale
-   #:+lc-all+
-   #:+exit-failure+)
+;;; The package SLEEP holds what a Lisp program needs, nothing else.
+(defpackage #:sleep
+  (:use)
   (:export
-   #:parse-duration
-   #:xnanosleep
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:sleep))
 
 ;;; packages.cl ends here

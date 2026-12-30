@@ -62,7 +62,7 @@
    (cons "readlink" #'readlink.cli::main)
    (cons "runcon"   #'runcon.cli::main)
    (cons "seq"      #'seq.cli::main)
-   (cons "sleep"    #'sleep::main)
+   (cons "sleep"    #'sleep.cli::main)
    (cons "stat"     #'stat::main)
    (cons "stdbuf"   #'stdbuf::main)
    (cons "stty"     #'stty::main)

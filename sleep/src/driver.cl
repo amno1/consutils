@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :sleep)
+(in-package #:sleep.driver)
 
 (defun run (intervals)
   "Validate the strings INTERVALS, sum them and sleep; return 0 or 1."

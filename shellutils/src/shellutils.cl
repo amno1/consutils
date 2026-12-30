@@ -116,27 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun sleep (&rest intervals)
-  "Pause execution for the sum of INTERVALS (numbers or GNU duration strings
-like \"0.5s\", \"2m\", \"1h\"). Returns T."
-  ;; Public Lisp API: arguments are whatever the caller passes (strings,
-  ;; designators, numbers, streams).
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((total 0.0d0))
-    (dolist (arg intervals)
-      (if (numberp arg)
-          (progn
-            (when (< arg 0) (error "sleep: invalid negative interval ~s" arg))
-            (incf total (coerce arg 'double-float)))
-          (let ((secs (sleep.api:parse-duration (princ-to-string arg))))
-            (unless secs
-              (error "sleep: invalid time interval ~s" arg))
-            (incf total secs))))
-    (let ((err (sleep.api:xnanosleep total)))
-      (when err
-        (error "sleep: cannot read realtime clock: ~a" (strerror err))))
-    t))
-
 (defun %stat-one-fs (file format escapes-p delim dereference)
   "Print the status of the file system of FILE; return true on success."
   ;; Public Lisp API: arguments are whatever the caller passes.

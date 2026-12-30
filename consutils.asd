@@ -90,7 +90,7 @@
                "readlink/cli"
                "runcon/cli"
                "seq/cli"
-               "sleep"
+               "sleep/cli"
                "stat"
                "stdbuf"
                "stty"

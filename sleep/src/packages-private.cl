@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -27,4 +27,23 @@
    #:dtimespec-bound
    #:xnanosleep))
 
-;;; packages-api.cl ends here
+;;; The package SLEEP.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:sleep.driver
+  (:use #:cl #:sleep.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:*invocation-name*
+   #:define-main
+   #:diag
+   #:diag-errno
+   #:parse-standard-args
+   #:print-version-info
+   #:quote-arg
+   #:write-try-help
+   #:with-help-and-version
+   #:%setlocale
+   #:+lc-all+
+   #:+exit-failure+))
+
+;;; packages-private.cl ends here

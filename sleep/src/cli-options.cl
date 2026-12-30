@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :sleep)
+(in-package #:sleep.driver)
 
 (defun print-help (&optional (stream *standard-output*))
   (format stream "Usage: ~a NUMBER[SUFFIX]...
