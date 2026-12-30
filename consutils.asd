@@ -65,7 +65,7 @@
                "chroot/cli"
                "cut/cli"
                "date/cli"
-               "dirname"
+               "dirname/cli"
                "du"
                "echo"
                "env"

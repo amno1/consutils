@@ -42,6 +42,9 @@
   (:import-from #:date
    #:date
    #:date-string)
+  (:import-from #:dirname
+   #:dirname
+   #:dirname-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -63,6 +66,7 @@
    #:date
    #:date-string
    #:dirname
+   #:dirname-string
    #:du
    #:echo
    #:env

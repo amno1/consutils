@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -33,4 +33,19 @@
    #:shell-quote
    #:needs-shell-quote-p))
 
-;;; packages-api.cl ends here
+;;; The package DIRNAME.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:dirname.driver
+  (:use #:cl #:dirname.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:program-usage-failure
+   #:usage-failure
+   #:*invocation-name*
+   #:write-name-lines
+   #:listing-quoting-style
+   #:with-cli-args
+   #:print-version-info))
+
+;;; packages-private.cl ends here

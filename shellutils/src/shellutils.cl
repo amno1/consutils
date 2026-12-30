@@ -116,24 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun dirname (names &key zero quote stream)
-  "Strip the last non-slash component and trailing slashes from NAMES.
-Returns a string when NAMES is a string or pathname, or a list of strings when
-NAMES is a list. If STREAM is non-nil, writes formatted output to STREAM."
-  (if (or (stringp names) (pathnamep names))
-      (let ((name (if (pathnamep names) (namestring names) names)))
-        (if stream
-            (dirname.api:output-dirname name :zero zero :quote quote
-                                        :stream stream)
-            (dirname.api:dirname name)))
-      (let* ((list (mapcar (lambda (n) (if (pathnamep n) (namestring n) n))
-                           names))
-             (results (mapcar #'dirname.api:dirname list)))
-        (when stream
-          (dirname.api:dirname-batch list :zero zero :quote quote
-                                     :stream stream))
-        results)))
-
 (defun %du-block-size (block-size human-options)
   "Return the block size BLOCK-SIZE asks for and the options for it."
   ;; Public Lisp API: arguments are whatever the caller passes.

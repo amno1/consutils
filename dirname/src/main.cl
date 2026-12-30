@@ -23,7 +23,7 @@
 
 ;;; Code:
 
-(in-package :dirname)
+(in-package #:dirname.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

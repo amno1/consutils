@@ -63,7 +63,7 @@
                "chroot"
                "cut"
                "date"
-               "dirname/api"
+               "dirname"
                "du/api"
                "echo/api"
                "env/api"

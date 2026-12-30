@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of dirname for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,34 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:dirname.cli
-  (:nicknames #:dirname)
-  (:use #:cl #:dirname.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:program-usage-failure
-   #:usage-failure
-   #:*invocation-name*
-   #:write-name-lines
-   #:listing-quoting-style
-   #:with-cli-args
-   #:print-version-info)
+;;; The package DIRNAME holds what a Lisp program needs, nothing else.
+(defpackage #:dirname
+  (:use)
   (:export
    #:dirname
-   #:dir-len
-   #:last-component-start
-   #:output-dirname
-   #:dirname-batch
-   #:dirname-config
-   #:make-dirname-config
-   #:dirname-config-names
-   #:dirname-config-zero
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:shell-quote
-   #:needs-shell-quote-p
-   #:main))
+   #:dirname-string))
 
 ;;; packages.cl ends here
