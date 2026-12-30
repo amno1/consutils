@@ -205,25 +205,15 @@ A file being copied to itself is only read up to the size it had."
            (type sb-sys:system-area-pointer sap))
   ;; The pointer given to FULL-WRITE is a raw word.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (loop with left of-type index = count
-        while (plusp left)
-        for n of-type fixnum = (%read in sap +buffer-size+)
-        do (cond ((> n 0)
-                  (multiple-value-bind (end missing)
-                      (if delim
-                          (simd-find-nth-u8-sap-forward sap 0 n delim left)
-                          (values (min n left) (max 0 (- left n))))
-                    (declare (type index end missing))
-                    (setf left missing)
-                    (when (and (zerop missing) (< end n))
-                      (let ((failed (full-write out (sb-sys:sap+ sap end)
-                                                (- n end))))
-                        (when failed
-                          (return (values :write failed)))))))
-                 ((= n 0) (return (values :end nil)))
-                 ((/= (errno) sb-posix:eintr)
-                  (return (values :read (errno)))))
-        finally (return (values nil nil))))
+  (flet ((copy-rest (n end done)
+           (declare (type fixnum n)
+                    (type fixnum end))
+           (and done
+                (< end n)
+                (full-write out (sb-sys:sap+ sap end) (- n end)))))
+    (declare (dynamic-extent #'copy-rest))
+    (read-through-units in count delim sap +buffer-size+ +buffer-size+
+                        #'copy-rest)))
 
 (defun %skip (in out count delim)
   "Read past the first COUNT lines or bytes of IN.

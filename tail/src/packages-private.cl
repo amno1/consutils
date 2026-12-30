@@ -43,9 +43,8 @@
   (:import-from #:conslib.lastn
    #:last-lines-offset
    #:*presume-input-pipe*
-   #:holdback-copy)
-  (:import-from #:cons-re
-   #:simd-find-nth-u8-sap-forward)
+   #:holdback-copy
+   #:read-through-units)
   (:export
    #:tail-fd
    #:dump
