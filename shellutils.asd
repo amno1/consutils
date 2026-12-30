@@ -77,7 +77,7 @@
                "lbracket"
                "link"
                "logname"
-               "nice/api"
+               "nice"
                "nohup/api"
                "nproc/api"
                "pathchk/api"

@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :nice)
+(in-package #:nice.driver)
 
 (defun %print-niceness ()
   "Print the current niceness and return the exit status."

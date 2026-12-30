@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-cli.cl -- the package of nice's command line
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,33 +16,21 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nice.api
-  (:use #:cl)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p
-   #:whitespace-char-p)
-  (:import-from #:conslib.common
-   #:errno
-   #:with-cstrings
-   #:clear-errno
-   #:exec-command
-   #:spawn-process
-   #:wait-process
-   #:+spawn-set-priority+
-   #:+spawn-reset-signals+
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:diag
-   #:diag-errno
-   #:quote-arg
-   #:%getpriority
-   #:%setpriority)
+;;; The package NICE.CLI is for a program that runs the command line, as
+;;; the program nice does.
+(defpackage #:nice.cli
+  (:use)
+  (:import-from #:nice.driver
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version)
   (:export
-   #:parse-adjustment
-   #:get-niceness
-   #:adjust-niceness
-   #:exec-command
-   #:spawn-nice))
+   #:main
+   #:run
+   #:parse-cli-args
+   #:print-help
+   #:print-version))
 
-;;; packages-api.cl ends here
+;;; packages-cli.cl ends here

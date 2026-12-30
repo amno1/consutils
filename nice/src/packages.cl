@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of nice for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,51 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:nice.cli
-  (:nicknames #:nice)
-  (:use #:cl #:nice.api)
-  (:import-from #:character-classes
-   #:decimal-digit-char-p)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:with-cli-args
-   #:with-cstrings
-   #:quote-arg
-   #:print-version-info
-   #:*invocation-name*
-   #:program-usage-failure
-   #:maybe-exit
-   #:%setlocale
-   #:+lc-all+
-   #:diag
-   #:diag-errno
-   #:+exit-canceled+
-   #:+exit-cannot-invoke+
-   #:+exit-enoent+
-   #:integer-octets
-   #:*out*
-   #:out-byte
-   #:out-octets
-   #:flush-output-buffer
-   #:with-help-and-version)
-  (:import-from #:nice.api
-   #:+nzero+)
+;;; The package NICE holds what a Lisp program needs, nothing else.
+(defpackage #:nice
+  (:use)
   (:export
-   #:parse-adjustment
-   #:get-niceness
-   #:adjust-niceness
-   #:exec-command
-   #:spawn-nice
-   #:nice-config
-   #:make-nice-config
-   #:nice-config-action
-   #:nice-config-adjustment
-   #:nice-config-command
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:run
-   #:main))
+   #:nice
+   #:nice-string))
 
 ;;; packages.cl ends here

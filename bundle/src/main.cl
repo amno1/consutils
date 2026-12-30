@@ -51,7 +51,7 @@
    (cons "id"       #'id.cli::main)
    (cons "link"     #'link.cli::main)
    (cons "logname"  #'logname.cli::main)
-   (cons "nice"     #'nice::main)
+   (cons "nice"     #'nice.cli::main)
    (cons "nohup"    #'nohup::main)
    (cons "nproc"    #'nproc::main)
    (cons "pathchk"  #'pathchk::main)

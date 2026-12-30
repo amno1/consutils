@@ -21,7 +21,7 @@
 
 ;;; Code:
 
-(in-package :nice)
+(in-package #:nice.driver)
 
 (defstruct (nice-config (:copier nil))
   (action :run :type (member :run :help :version))

@@ -10,7 +10,7 @@ all: ../bin/nice
 	@mkdir -p ../bin
 	rm -f ../bin/nice
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "nice")'
+		--eval '(build-program "nice/cli")'
 
 clean:
 	rm -f ../bin/nice src/*.fasl

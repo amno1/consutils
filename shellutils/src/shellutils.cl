@@ -116,26 +116,6 @@ writing output to STREAM. Uses basenc's streaming/SIMD path; returns 0 or 1."
                         :wrap wrap :out-fd fd :error-stream error-stream))
    (list infile)))
 
-(defun nice (&key command adjustment)
-  "Get current scheduling niceness (when COMMAND is NIL), or spawn COMMAND in
-a child process with niceness adjusted by ADJUSTMENT (default 10)."
-  (let ((cmd-list (%ensure-list command)))
-    (when (null cmd-list)
-      (multiple-value-bind (prio err) (nice.api:get-niceness)
-        (when err
-          (error "nice: cannot get niceness: ~a" (strerror err)))
-        (return-from nice prio)))
-    (let ((adj (cond ((null adjustment) 10)
-                     ((integerp adjustment) adjustment)
-                     (t (or (nice.api:parse-adjustment
-                             (princ-to-string adjustment))
-                            (error "nice: invalid adjustment ~s"
-                                   adjustment))))))
-      (let ((conslib.common:*program-name* "nice"))
-        (multiple-value-bind (status code)
-            (nice.api:spawn-nice cmd-list :adjustment adj :wait t)
-          (or status code))))))
-
 (defun nohup (command &optional home-dir)
   "Spawn COMMAND in a child immune to SIGHUP, redirecting TTY stdout/stderr
 to nohup.out (or HOME-DIR/nohup.out) and TTY stdin from /dev/null. Returns the

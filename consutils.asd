@@ -79,7 +79,7 @@
                "lbracket/cli"
                "link/cli"
                "logname/cli"
-               "nice"
+               "nice/cli"
                "nohup"
                "nproc"
                "pathchk"

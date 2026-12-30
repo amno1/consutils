@@ -20,7 +20,7 @@
 
 ;;; Code:
 
-(in-package :nice)
+(in-package #:nice.driver)
 
 (define-main ("nice" :error-code +exit-canceled+
                      :usage-exit-code +exit-canceled+)

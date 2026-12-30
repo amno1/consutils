@@ -79,6 +79,9 @@
   (:import-from #:logname
    #:logname
    #:logname-string)
+  (:import-from #:nice
+   #:nice
+   #:nice-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -124,6 +127,7 @@
    #:logname
    #:logname-string
    #:nice
+   #:nice-string
    #:nohup
    #:nproc
    #:pathchk
