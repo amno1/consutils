@@ -138,6 +138,9 @@
   (:import-from #:users
    #:users
    #:users-string)
+  (:import-from #:who
+   #:who
+   #:who-string)
   (:import-from #:conslib.common
    #:strerror)
   (:import-from #:conslib.io
@@ -227,6 +230,7 @@
    #:users-string
    #:wc
    #:who
+   #:who-string
    #:whoami
    #:yes
    #:[))

@@ -102,7 +102,7 @@
                "uptime"
                "users"
                "wordcount/api"
-               "who/api"
+               "who"
                "whoami/api"
                "yes/api")
   :components ((:module "shellutils/src"

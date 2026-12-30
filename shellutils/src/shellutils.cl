@@ -159,45 +159,6 @@ formatted lines to STREAM when non-nil."
                     counts (and path (plusp (length path)) path)))))
       (values results any-errors))))
 
-(defun %who-config (options)
-  "Return the who configuration that the option keys OPTIONS ask for."
-  ;; Public Lisp API: the keys are characters or keywords.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((config (who.api:make-who-config))
-        (assumptions t))
-    (dolist (key options)
-      (when (eq (who.api:apply-who-option config key) :assumptions-off)
-        (setf assumptions nil)))
-    (who.api:finish-who-config config assumptions)
-    config))
-
-(defun who (&key (utmp-file who.api:+utmp-file+)
-                 all boot dead heading idle login lookup mesg process
-                 runlevel short time users writable count am-i
-                 (stream *standard-output*))
-  "Report information about currently logged-in users to STREAM, supporting GNU
-who options (-a -b -d -H -u -l --lookup -T -p -r -q -s -t -w -m).  USERS and
-IDLE
-both stand for -u, COUNT for -q. Returns 0."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((config (%who-config
-                 (loop for (given key)
-                         in (list (list all #\a) (list boot #\b)
-                                  (list dead #\d) (list heading #\H)
-                                  (list (or users idle) #\u)
-                                  (list login #\l) (list lookup :lookup)
-                                  (list (or mesg writable) #\T)
-                                  (list process #\p) (list runlevel #\r)
-                                  (list count #\q) (list short #\s)
-                                  (list time #\t) (list am-i #\m))
-                       when given collect key)))
-        (*standard-output* (or stream (make-broadcast-stream))))
-    ;; As GNU, only the records of the system's own file are checked.
-    (who.api:who config utmp-file
-                 (equal (princ-to-string utmp-file) who.api:+utmp-file+))
-    0))
-
 (defun whoami (&key stream)
   "Return the effective username of the current user, writing to STREAM if
 non-nil."

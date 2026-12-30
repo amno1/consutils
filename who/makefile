@@ -11,7 +11,7 @@ all: ../bin/who
 	@mkdir -p ../bin
 	rm -f ../bin/who
 	$(LISP) $(LISPFLAGS) --load ../tools/build-program.lisp \
-		--eval '(build-program "who")'
+		--eval '(build-program "who/cli")'
 
 clean:
 	rm -f ../bin/who *.fasl src/*.fasl

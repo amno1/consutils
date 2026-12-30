@@ -77,7 +77,7 @@
    (cons "uptime"   #'uptime.cli::main)
    (cons "users"    #'users.cli::main)
    (cons "wc"       #'wordcount::main)
-   (cons "who"      #'who::main)
+   (cons "who"      #'who.cli::main)
    (cons "whoami"   #'whoami::main)
    (cons "yes"      #'yes::main))
   "Alist mapping applet names to their CLI entry-point functions.")

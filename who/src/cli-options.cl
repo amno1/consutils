@@ -13,7 +13,7 @@
 
 ;;; Code:
 
-(in-package :who)
+(in-package #:who.driver)
 
 (declaim (optimize (speed 3) (safety 1)))
 

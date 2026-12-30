@@ -103,7 +103,7 @@
                "unlink/cli"
                "uptime/cli"
                "users/cli"
-               "who"
+               "who/cli"
                "whoami"
                "wordcount"
                "yes")

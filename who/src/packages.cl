@@ -1,4 +1,4 @@
-;;; packages.cl
+;;; packages.cl -- the package of who for Lisp programs
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -16,57 +16,11 @@
 
 (in-package #:cl-user)
 
-(defpackage #:who.cli
-  (:nicknames #:who)
-  (:use #:cl #:who.api)
-  (:import-from #:conslib.common
-   #:*help-header*
-   #:define-main
-   #:*invocation-name*
-   #:program-usage-failure
-   #:quote-arg
-   #:usage-failure
-   #:with-cli-args
-   #:print-version-info
-   #:with-help-and-version)
-  (:import-from #:who.api
-   #:who-config-my-line-only)
+;;; The package WHO holds what a Lisp program needs, nothing else.
+(defpackage #:who
+  (:use)
   (:export
-   #:utmp-entry
-   #:+empty+
-   #:+run-lvl+
-   #:+boot-time+
-   #:+new-time+
-   #:+old-time+
-   #:+init-process+
-   #:+login-process+
-   #:+user-process+
-   #:+dead-process+
-   #:+utmp-file+
-   #:+wtmp-file+
-   #:read-utmp
-   #:idle-string
-   #:time-string
-   #:format-time-string
-   #:extract-trimmed-name
-   #:is-tty-writable-p
-   #:hard-locale-time-p
-   #:print-line
-   #:print-user
-   #:print-boottime
-   #:print-deadprocs
-   #:print-login
-   #:print-initspawn
-   #:print-clockchange
-   #:print-runlevel
-   #:print-heading
-   #:who-config
-   #:scan-entries
-   #:list-entries-who
    #:who
-   #:parse-cli-args
-   #:print-help
-   #:print-version
-   #:main))
+   #:who-string))
 
 ;;; packages.cl ends here

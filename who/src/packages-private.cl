@@ -1,4 +1,4 @@
-;;; packages-api.cl
+;;; packages-private.cl
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -89,6 +89,26 @@
    #:who
    #:make-who-config
    #:apply-who-option
-   #:finish-who-config))
+   #:finish-who-config
 
-;;; packages-api.cl ends here
+   ;; For who.driver.
+   #:who-config-my-line-only))
+
+;;; The package WHO.DRIVER is private: the code behind the Lisp function
+;;; and the command.  Nothing is exported from it.
+(defpackage #:who.driver
+  (:use #:cl #:who.api)
+  (:import-from #:conslib.common
+   #:*help-header*
+   #:define-main
+   #:*invocation-name*
+   #:program-usage-failure
+   #:quote-arg
+   #:usage-failure
+   #:with-cli-args
+   #:print-version-info
+   #:with-help-and-version)
+  (:import-from #:who.api
+   #:who-config-my-line-only))
+
+;;; packages-private.cl ends here
