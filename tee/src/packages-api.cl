@@ -31,7 +31,13 @@
    #:diag
    #:argmatch
    #:%tee
-   #:%poll)
+   #:poll-two
+   #:+pollin+
+   #:+pollout+
+   #:+pollerr+
+   #:+pollhup+
+   #:+pollnval+
+   #:+pollrdband+)
   (:import-from #:conslib.io
    #:%write
    #:%splice

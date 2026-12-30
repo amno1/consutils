@@ -32,45 +32,13 @@
 
 ;;; poll(2): iopoll.c
 
-(defconstant +pollin+ 1)
-(defconstant +pollerr+ 8)
-(defconstant +pollhup+ #x10)
-(defconstant +pollnval+ #x20)
-(defconstant +pollrdband+ #x80)
-(defconstant +pollout+ 4)
-
-(defun %poll-two (fdin fdout events-in events-out block)
-  "poll(2) on two descriptors (-1 for none).  Returns the revents of
-   each as two values, or NIL on timeout (non-blocking), or :error."
-  ;; Buffers and poll structures are raw pointers.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  ;; struct pollfd[2], on the stack.
-  (sb-alien:with-alien ((pair (array (sb-alien:unsigned 8) 16)))
-    (let ((fds (sb-alien:alien-sap pair)))
-      (loop
-        (setf (sb-sys:sap-ref-32 fds 0) (ldb (byte 32 0) fdin)
-              (sb-sys:sap-ref-16 fds 4) events-in
-              (sb-sys:sap-ref-16 fds 6) 0
-              (sb-sys:sap-ref-32 fds 8) (ldb (byte 32 0) fdout)
-              (sb-sys:sap-ref-16 fds 12) events-out
-              (sb-sys:sap-ref-16 fds 14) 0)
-        (let ((r (%poll fds 2 (if block -1 0))))
-          (cond ((> r 0)
-                 (return
-                   (values (sb-sys:sap-ref-16 fds 6)
-                           (sb-sys:sap-ref-16 fds 14))))
-                ((and (= r 0) (not block))
-                 (return nil))
-                ((and (< r 0) (/= (errno) sb-posix:eintr))
-                 (return :error))))))))
-
 (defun iopoll (fdin fdout)
   "Wait for FDIN to become readable or FDOUT to become a broken pipe.
    Returns :READY, :BROKEN-OUTPUT or :ERROR."
   ;; Buffers and poll structures are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (rin rout)
-      (%poll-two fdin fdout (logior +pollin+ +pollrdband+) +pollrdband+ t)
+      (poll-two fdin fdout (logior +pollin+ +pollrdband+) +pollrdband+ -1)
     (cond ((eq rin :error)
            :error)
           ((and rin (/= rin 0))
@@ -92,7 +60,7 @@
   "After EAGAIN: wait until FD can be written.  True if it can."
   ;; Buffers and poll structures are raw pointers.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((r (%poll-two -1 fd 0 +pollout+ t)))
+  (let ((r (poll-two -1 fd 0 +pollout+ -1)))
     (and r (not (eq r :error)))))
 
 (defun write-wait (fd sap n)
