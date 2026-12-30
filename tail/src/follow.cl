@@ -206,3 +206,178 @@ BLOCKING is 0 or 1 as reads of it may block or not."
            (%record-open spec fd info (if stdin -1 blocking))))))
 
 
+;;; One turn
+
+(defun %match-blocking (spec fd blocking)
+  "Make reads of FD, the file of SPEC, block or not as BLOCKING says."
+  (declare (type spec spec)
+           (type fixnum fd blocking))
+  (unless (= (spec-blocking spec) blocking)
+    (let* ((old (%fcntl fd sb-posix:f-getfl 0))
+           (new (logior old (if (eql blocking 1) 0 sb-posix:o-nonblock))))
+      (cond ((or (minusp old)
+                 (and (/= new old) (minusp (%fcntl fd sb-posix:f-setfl new))))
+             ;; This happens with a file that may only be appended to.
+             (unless (and (mode-type-p (spec-mode spec) +s-ifreg+)
+                          (= (errno) sb-posix:eperm))
+               (%die "~a: cannot change nonblocking mode: ~a"
+                     (quote-name (spec-pretty spec)) (strerror (errno)))))
+            (t
+             (setf (spec-blocking spec) (if (eql blocking 1) 1 0)))))))
+
+(defun %unchangedp (spec info)
+  "True if INFO says that nothing was done to the file of SPEC."
+  (declare (type spec spec)
+           (type file-status info))
+  (and (= (spec-mode spec) (file-status-mode info))
+       (or (not (mode-type-p (file-status-mode info) +s-ifreg+))
+           (= (spec-read-pos spec) (file-status-size info)))
+       (= (spec-mtime-sec spec) (file-status-mtime-sec info))
+       (= (spec-mtime-nsec spec) (file-status-mtime-nsec info))))
+
+(defun %note-change (spec info read-unchanged)
+  "Record in SPEC the status INFO of its changed file, and print a header if
+another file was printed last."
+  (declare (type spec spec)
+           (type file-status info))
+  (let ((regular (mode-type-p (spec-mode spec) +s-ifreg+)))
+    (setf (spec-mtime-sec spec) (file-status-mtime-sec info)
+          (spec-mtime-nsec spec) (file-status-mtime-nsec info)
+          (spec-mode spec) (file-status-mode info))
+    (unless read-unchanged
+      (setf (spec-unchanged spec) 0))
+    ;; A file that shrank is taken to have been emptied.
+    (when (and regular (< (file-status-size info) (spec-read-pos spec)))
+      (diag "~a: file truncated" (quote-name (spec-pretty spec)))
+      (setf (spec-read-pos spec)
+            (or (seek (spec-fd spec) 0 sb-posix:seek-set) 0)))
+    (unless (eq spec *last*)
+      (when *headers*
+        (%write-header (spec-pretty spec)))
+      (setf *last* spec))))
+
+(defun %look (spec fd several)
+  "Check the status of FD, the file of SPEC, before reading it.
+Returns NIL if there is nothing to read, else what to read: :ALL or a number
+of bytes, and whether the file looked unchanged."
+  (declare (type spec spec)
+           (type fixnum fd))
+  ;; The count may be boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((info (fd-status fd))
+        (read-unchanged nil))
+    (when (null info)
+      (setf (spec-fd spec) -1
+            (spec-errnum spec) (errno))
+      (diag "~a: ~a" (quote-name (spec-pretty spec)) (strerror (errno)))
+      (%close fd)
+      (return-from %look nil))
+    (when (%unchangedp spec info)
+      (when (and (<= (tail-config-max-unchanged *config*)
+                     (shiftf (spec-unchanged spec) (1+ (spec-unchanged spec))))
+                 (eq (tail-config-follow *config*) :name))
+        (%recheck spec (spec-blocking spec))
+        (setf (spec-unchanged spec) 0))
+      (if (or (/= fd (spec-fd spec))
+              (mode-type-p (file-status-mode info) +s-ifreg+)
+              several)
+          (return-from %look nil)
+          (setf read-unchanged t)))
+    (let ((regular (mode-type-p (spec-mode spec) +s-ifreg+)))
+      (%note-change spec info read-unchanged)
+      ;; A remote file may hold more than its status says.
+      (values (if (and regular (spec-remote spec))
+                  (max 0 (- (file-status-size info) (spec-read-pos spec)))
+                  :all)
+              read-unchanged))))
+
+(defun %poll-spec (spec blocking several)
+  "Look once at the file of SPEC and print what was added to it.
+BLOCKING is 0 or 1 as reads may block or not.  Returns true if it printed."
+  (declare (type spec spec)
+           (type fixnum blocking))
+  (when (spec-ignore spec)
+    (return-from %poll-spec nil))
+  (let ((fd (spec-fd spec))
+        (read-unchanged nil)
+        (count 0))
+    (declare (type fixnum fd count))
+    (when (minusp fd)
+      (%recheck spec blocking)
+      (return-from %poll-spec nil))
+    (%match-blocking spec fd blocking)
+    (if (eql (spec-blocking spec) 0)
+        (multiple-value-bind (wanted unchanged) (%look spec fd several)
+          (unless wanted
+            (return-from %poll-spec nil))
+          (setf read-unchanged unchanged
+                count (%copy-added spec fd (if (eq wanted :all)
+                                               +largest-count+
+                                               wanted))))
+        (setf count (%read-one-buffer spec fd)))
+    (when (plusp count)
+      (when (mode-type-p (spec-mode spec) +s-ifreg+)
+        (setf (spec-read-pos spec)
+              (min +largest-count+ (+ (spec-read-pos spec) count))))
+      (when read-unchanged
+        (setf (spec-unchanged spec) 0))
+      t)))
+
+
+;;; The loop
+
+(defun %any-live-files (specs)
+  "True while some file of SPECS may still give data."
+  (declare (type list specs))
+  (let ((retry (tail-config-retry *config*)))
+    (or (and retry (eq (tail-config-follow *config*) :name))
+        (some (lambda (spec)
+                (or (>= (spec-fd spec) 0)
+                    (and retry (not (spec-ignore spec)))))
+              specs))))
+
+(defun %blockingp (specs)
+  "True if there is one file and reading it may simply wait for data."
+  (declare (type list specs))
+  (let ((spec (first specs)))
+    (and (null *pids*)
+         (eq (tail-config-follow *config*) :descriptor)
+         (null (rest specs))
+         (>= (spec-fd spec) 0)
+         (not (mode-type-p (spec-mode spec) +s-ifreg+)))))
+
+(defun %wait-a-turn ()
+  "Sleep until the next turn.  Returns false when the watched processes are
+gone and there is no more to do."
+  (cond ((tail-config-pids *config*)
+         (cond ((null *pids*) nil)
+               ;; One more turn without sleeping, in case they wrote last.
+               ((%some-writers-exist)
+                (%pause-between-turns)
+                t)
+               (t t)))
+        (t
+         (%pause-between-turns)
+         t)))
+
+(defun %tail-forever (specs)
+  "Print what is added to the files of SPECS until there is no more to do."
+  (declare (type list specs))
+  (loop with several = (and (rest specs) t)
+        with debugged = nil
+        initially (setf *last* (car (last specs)))
+        for blocking = (if (%blockingp specs) 1 0)
+        for any = nil
+        do (when (and (tail-config-debug *config*) (not debugged))
+             (setf debugged t)
+             (diag "using ~a mode" (if (eql blocking 1) "blocking" "polling")))
+           (dolist (spec specs)
+             (when (%poll-spec spec blocking several)
+               (setf any t)))
+           (unless (%any-live-files specs)
+             (%die "no files remaining"))
+           (%check-output-alive)
+           (unless (or any (%wait-a-turn))
+             (return))))
+
+;;; follow.cl ends here
