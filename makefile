@@ -15,9 +15,9 @@ CONSUTILS_DEPS := \
 # Standalone programs, each built by the makefile in its own directory
 MAKE_PROGS := \
 	arch basename basenc cat chroot cut date dirname du echo env expr factor \
-	false groups head hostid id lbracket link logname nice nohup nproc pathchk \
-	pinky printenv printf pwd readlink runcon seq sleep stat stdbuf stty \
-	tail tee \
+	false groups head hostid id lbracket link logname nice nl nohup nproc \
+	pathchk pinky printenv printf pwd readlink runcon seq sleep stat stdbuf \
+	stty tail tee \
 	timeout true tty uname unlink uptime users wc who whoami yes
 
 PROGS := $(sort $(MAKE_PROGS))
@@ -25,7 +25,7 @@ PROGS := $(sort $(MAKE_PROGS))
 # Programs whose tests/test-gnu.sh takes ./<prog> from inside <prog>/
 GNU_SH_PROGS := \
 	arch chroot cut date du echo env expr factor false groups head hostid id \
-	link logname nice nohup nproc pathchk pinky printenv printf \
+	link logname nice nl nohup nproc pathchk pinky printenv printf \
 	readlink runcon seq sleep stat stdbuf tail tee timeout tty uname
 
 TESTABLE_PROGS := $(sort $(GNU_SH_PROGS) basenc cat lbracket stty wc who)
@@ -54,7 +54,7 @@ SW_BINS := $(addprefix $(SW_DIR)/,$(SW_PROGS))
 .PHONY: shrinkwrap shrinkwrap-bins clean-shrinkwrap
 
 .PHONY: all bundle multicall symlinks programs build-all test test-shellutils test-all \
-	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-head bench-tail \
+	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-head bench-nl bench-tail \
 	bench-wc bench-wc-fastlwc bench-wc-in-memory bench-wc-array-vs-alien bench-wc-threshold \
 	$(WC_BENCH_TARGETS) \
 	clean clean-progs clean-all help \
@@ -94,6 +94,7 @@ help:
 	@echo "  bench-cat          Quick best-of-$(BENCH_RUNS) cat vs GNU cat (BENCH_FILE, BENCH_RUNS)"
 	@echo "  bench-cat-hyperfine Full hyperfine cat benchmark -> cat/tools/bench-report.md (HYPERFINE_RUNS)"
 	@echo "  bench-head         Run head 3x3 vs GNU head -> head/tests/bench/3x3-result.txt"
+	@echo "  bench-nl           Run nl 3x3 vs GNU and fcoreutils nl -> nl/tests/bench/3x3-result.txt"
 	@echo "  bench-tail         Run tail 3x3 vs GNU tail -> tail/tests/bench/3x3-result.txt"
 	@echo "  bench-wc           Run wc CLI benchmarks (avx512, scaling, chunk-size) on BENCH_FILE"
 	@echo "  bench-wc-avx512    wc AVX-512 vs AVX-2 benchmark"
@@ -292,6 +293,9 @@ bench-cat-hyperfine: build-cat $(BENCH_DATA_DEP)
 
 bench-head: build-head
 	$(LISP) --script head/tests/bench/3x3.lisp head/tests/bench/3x3-result.txt
+
+bench-nl: build-nl
+	$(LISP) --script nl/tests/bench/3x3.lisp nl/tests/bench/3x3-result.txt
 
 bench-tail: build-tail
 	$(LISP) --script tail/tests/bench/3x3.lisp tail/tests/bench/3x3-result.txt

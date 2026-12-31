@@ -18,7 +18,7 @@ I had to use a small C `LD_PRELOAD` helper (`stdbuf/src/libstdbuf.c`) for
 library too, but would be costly in terms of load time and memory, and more
 complex to implement. GNU stdbuf does the same, nothing new we do there.
 
-Currently all of `shellutils` (52 commands) are provided alongside heavily
+Currently all of `shellutils` (53 commands) are provided alongside heavily
 optimized `basenc`, `cat`, `cut` and `wc`. The rest is planned over time. `grep`
 and `sed` are not coreutils; they have repositories of their own, but they are
 also staples of command line so they are also implemented. For each utility, GNU
@@ -158,8 +158,8 @@ library once from a REPL that has Quicklisp loaded:
 (ql:quickload "with-user-abort")
 ```
 
-You will need `conslib`, `sb-notify` for `tail`, and (for `cut`, `head`, `tail`
-and utilities using Unicode character classes) `cons-re` and
+You will need `conslib`, `sb-notify` for `tail`, and (for `cut`, `head`, `nl`,
+`tail` and utilities using Unicode character classes) `cons-re` and
 [`character-classes`](https://github.com/amno1/character-classes) cloned next to
 this directory, in the same parent.
 

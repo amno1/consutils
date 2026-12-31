@@ -41,7 +41,7 @@
 (defparameter *programs*
   '("arch" "base32" "base64" "basename" "basenc" "cat" "chroot" "cut"
     "date" "dirname" "du" "echo" "env" "expr" "factor" "false" "groups"
-    "head" "hostid" "id" "lbracket" "link" "logname" "nice" "nohup"
+    "head" "hostid" "id" "lbracket" "link" "logname" "nice" "nl" "nohup"
     "nproc" "pathchk" "pinky" "printenv" "printf" "pwd" "readlink"
     "runcon" "seq" "sleep" "stat" "stdbuf" "stty" "tail" "tee" "timeout"
     "true" "tty" "uname" "unlink" "uptime" "users" "wc" "who" "whoami"

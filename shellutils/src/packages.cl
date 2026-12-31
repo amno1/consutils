@@ -83,6 +83,9 @@
   (:import-from #:nice
    #:nice
    #:nice-string)
+  (:import-from #:nl
+   #:nl
+   #:nl-string)
   (:import-from #:nohup
    #:nohup)
   (:import-from #:nproc
@@ -208,6 +211,8 @@
    #:logname-string
    #:nice
    #:nice-string
+   #:nl
+   #:nl-string
    #:nohup
    #:nproc
    #:nproc-string

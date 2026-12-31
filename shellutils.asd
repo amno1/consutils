@@ -28,10 +28,10 @@
           (subdir '("arch" "basename" "basenc" "cat" "chroot" "cut" "date"
                     "dirname" "du" "echo" "env" "expr" "factor" "false"
                     "groups" "head" "hostid" "id" "lbracket" "link" "logname"
-                    "nice" "nohup" "nproc" "pathchk" "pinky" "printenv"
+                    "nice" "nl" "nohup" "nproc" "pathchk" "pinky" "printenv"
                     "printf" "pwd" "readlink" "runcon" "seq" "sleep"
-                    "stat" "stdbuf" "stty" "tail" "tee" "timeout" "true" "tty"
-                    "uname" "unlink" "uptime" "users" "wc" "who" "whoami"
+                    "stat" "stdbuf" "stty" "tail" "tee" "timeout" "true"
+                    "tty" "uname" "unlink" "uptime" "users" "wc" "who" "whoami"
                     "yes"))
         (let ((dir (merge-pathnames
                     (make-pathname :directory (list :relative subdir))
@@ -78,6 +78,7 @@
                "link"
                "logname"
                "nice"
+               "nl"
                "nohup"
                "nproc"
                "pathchk"
