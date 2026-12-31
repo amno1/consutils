@@ -520,3 +520,53 @@ NEXT   is where the next line starts.  It equals END if there is no newline."
         finally (when (< line end)
                   (%put-line nl sap line end end)))
   (%flush nl))
+
+
+;;; Running
+
+(defun start-numbering (nl out)
+  "Prepare NL for numbering.  OUT is the descriptor to write to."
+  (declare (type numberer nl)
+           (type fixnum out))
+  ;; The buffer address is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%use-style nl (numberer-body nl))
+  (setf (numberer-number nl) (numberer-start nl)
+        (numberer-overflow nl) nil
+        (numberer-margin-length nl) 0
+        (numberer-blanks nl) 0
+        (numberer-out nl) out
+        (numberer-fill nl) 0
+        (numberer-buffer nl) (alloc-pages +output-size+)))
+
+(defun stop-numbering (nl)
+  "Free the output buffer of NL."
+  (declare (type numberer nl))
+  ;; The buffer address is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (%free (numberer-buffer nl))
+  (setf (numberer-buffer nl) (sb-sys:int-sap 0)))
+
+(defun number-fd (nl in)
+  "Number the lines read from the descriptor IN.
+
+Returns NIL, :OVERFLOW if a line number got too large, or :READ or :WRITE and
+the errno of the call that failed."
+  (declare (type numberer nl)
+           (type fixnum in))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (catch 'stop
+    (flet ((lines (sap start end eofp)
+             (declare (ignore eofp))
+             (%put-lines nl sap start end)
+             nil))
+      (declare (dynamic-extent #'lines))
+      (let ((errno (nth-value 1 (stream-fd-lines
+                                 in 10 #'lines
+                                 :find-delim-backward
+                                 #'simd-find-u8-sap-backward))))
+        (when errno
+          (values :read errno))))))
+
+;;; api.cl ends here
