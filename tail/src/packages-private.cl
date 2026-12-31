@@ -94,6 +94,7 @@
    #:+pollin+
    #:%raise
    #:%open
+   #:%relocate-fd-above-2
    #:%close
    #:cstr
    #:with-cstrings)

@@ -191,8 +191,10 @@ BLOCKING is 0 or 1 as reads of it may block or not."
          (previous (spec-errnum spec))
          (fd (if stdin
                  0
-                 (%open (spec-name spec)
-                        (if (eql blocking 1) 0 sb-posix:o-nonblock) 0)))
+                 (%relocate-fd-above-2
+                   (%open (spec-name spec)
+                          (if (eql blocking 1) 0 sb-posix:o-nonblock)
+                          0))))
          (open-errno (if (minusp fd) (errno) 0))
          (info (%examine spec fd open-errno)))
     (declare (type fixnum fd previous))

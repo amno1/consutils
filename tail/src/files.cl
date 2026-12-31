@@ -240,7 +240,8 @@ files.  Returns true if all went well."
                     0))
          (fd (if stdin
                  0
-                 (%open (spec-name spec) flags 0))))
+                 (%relocate-fd-above-2
+                   (%open (spec-name spec) flags 0)))))
     (declare (type fixnum fd))
     (setf (spec-tailable spec) nil)
     (if (minusp fd)

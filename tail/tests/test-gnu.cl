@@ -135,7 +135,7 @@
   (check-piped "numbers" "-f" "-n" "2" "-"))
 
 (defun check-failures ()
-  "Check a full device and a closed standard input."
+  "Check a full device and closed standard descriptors."
   ;; A short output fails when GNU tail flushes it, with other words.
   (check "tail -n 100000 numbers > /dev/full" '("-n" "100000" "numbers")
          :output "/dev/full")
@@ -144,7 +144,9 @@
   (check "tail -n +2 numbers > /dev/full" '("-n" "+2" "numbers")
          :output "/dev/full")
   (check "tail numbers <&-" '("numbers") :input '(:closed))
-  (check "tail <&-" '() :input '(:closed)))
+  (check "tail <&-" '() :input '(:closed))
+  ;; The file that is followed must not take the place of the closed output.
+  (check "tail -f /dev/null >&-" '("-f" "/dev/null") :output :closed))
 
 (defun check-copies ()
   "Check the output into a file that is appended to, a pipe and /dev/null."
