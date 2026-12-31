@@ -54,8 +54,8 @@ SW_BINS := $(addprefix $(SW_DIR)/,$(SW_PROGS))
 .PHONY: shrinkwrap shrinkwrap-bins clean-shrinkwrap
 
 .PHONY: all bundle multicall symlinks programs build-all test test-shellutils test-all \
-	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-head bench-wc \
-	bench-wc-fastlwc bench-wc-in-memory bench-wc-array-vs-alien bench-wc-threshold \
+	bench bench-basenc bench-basenc-cli bench-basenc-data bench-cat bench-cat-hyperfine bench-head bench-tail \
+	bench-wc bench-wc-fastlwc bench-wc-in-memory bench-wc-array-vs-alien bench-wc-threshold \
 	$(WC_BENCH_TARGETS) \
 	clean clean-progs clean-all help \
 	$(addprefix build-,$(PROGS) base64 base32) \
@@ -93,7 +93,8 @@ help:
 	@echo "  bench-basenc-cli   Run basenc 3x3 all-encodings CLI benchmark -> basenc/tests/bench/3x3-cli-result.txt"
 	@echo "  bench-cat          Quick best-of-$(BENCH_RUNS) cat vs GNU cat (BENCH_FILE, BENCH_RUNS)"
 	@echo "  bench-cat-hyperfine Full hyperfine cat benchmark -> cat/tools/bench-report.md (HYPERFINE_RUNS)"
-	@echo "  bench-head         head vs GNU head, to /dev/null, a file and a pipe"
+	@echo "  bench-head         Run head 3x3 vs GNU head -> head/tests/bench/3x3-result.txt"
+	@echo "  bench-tail         Run tail 3x3 vs GNU tail -> tail/tests/bench/3x3-result.txt"
 	@echo "  bench-wc           Run wc CLI benchmarks (avx512, scaling, chunk-size) on BENCH_FILE"
 	@echo "  bench-wc-avx512    wc AVX-512 vs AVX-2 benchmark"
 	@echo "  bench-wc-scaling   wc thread scaling benchmark"
@@ -290,7 +291,10 @@ bench-cat-hyperfine: build-cat $(BENCH_DATA_DEP)
 	@echo "Wrote cat/tools/bench-report.md"
 
 bench-head: build-head
-	$(LISP) --script head/tests/bench/benchmark.cl bin/head
+	$(LISP) --script head/tests/bench/3x3.lisp head/tests/bench/3x3-result.txt
+
+bench-tail: build-tail
+	$(LISP) --script tail/tests/bench/3x3.lisp tail/tests/bench/3x3-result.txt
 
 bench-wc-avx512: build-wc $(BENCH_DATA_DEP)
 	bash wc/tools/bench-avx512-vs-avx2.sh "$(BENCH_FILE)"
