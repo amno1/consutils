@@ -223,7 +223,7 @@ Uses cut's streaming SIMD/SWAR/parallel engine."
                           (format *error-output* "cut: ~a: ~a~%"
                                   name (conslib.common:strerror errno))
                           (setf ok nil)))
-                   (unless (zerop fd)
+                   (unless (string= name "-")
                      (sb-posix:close fd))))))
            (let ((werr (cut.api:outbuf-flush out)))
              (when werr

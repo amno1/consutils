@@ -125,7 +125,9 @@ and return NIL. \"-\" is standard input."
              (when errno
                (diag "~a: ~a" (quote-name name) (strerror errno)))
              (null errno))
-        (unless (zerop fd)
+        ;; With standard input closed, a file can be opened as descriptor
+        ;; 0, so the name tells whether it is standard input.
+        (unless (string= name "-")
           (sb-posix:close fd))))))
 
 (defun run (config)
