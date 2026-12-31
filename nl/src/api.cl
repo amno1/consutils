@@ -393,3 +393,130 @@ number does not fit to the left of the old one."
     (if (<= columns +margin-size+)
         (%put-margin nl (numberer-gap nl) columns)
         (%put-repeated nl 32 columns))))
+
+
+;;; Lines
+
+(declaim (inline %delimiter-start-p))
+(defun %delimiter-start-p (nl sap start end)
+  "Return true if the line from START to END of SAP starts like a delimiter."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  (and (< start end)
+       (let ((delimiter (numberer-delimiter nl)))
+         (and (plusp (length delimiter))
+              (= (sb-sys:sap-ref-8 sap start) (aref delimiter 0))))))
+
+(defun %section (nl sap start end)
+  "Check if the line from START to END of SAP is a section delimiter.
+Return :HEADER, :BODY or :FOOTER if it is, and NIL if it is text."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  (let* ((delimiter (numberer-delimiter nl))
+         (size (length delimiter))
+         (length (- end start)))
+    (declare (type fixnum length))
+    (when (and (plusp size)
+               (<= size length (* 3 size))
+               (zerop (rem length size))
+               (loop for i of-type fixnum below length
+                     always (= (sb-sys:sap-ref-8 sap (+ start i))
+                               (aref delimiter (rem i size)))))
+      (case (truncate length size)
+        (3 :header)
+        (2 :body)
+        (t :footer)))))
+
+(defun %use-style (nl style)
+  "Use STYLE to number the following lines."
+  (declare (type numberer nl))
+  (setf (numberer-style nl) style
+        (numberer-registers nl) (and (not (symbolp style))
+                                     (make-regexp-registers style))))
+
+(defun %new-section (nl section)
+  "Start SECTION.  Its delimiter line is printed as an empty line."
+  (declare (type numberer nl))
+  (%use-style nl (ecase section
+                   (:header (numberer-header nl))
+                   (:body (numberer-body nl))
+                   (:footer (numberer-footer nl))))
+  (when (numberer-renumber nl)
+    (setf (numberer-number nl) (numberer-start nl)
+          (numberer-overflow nl) nil
+          (numberer-margin-length nl) 0))
+  (%put-byte nl 10))
+
+(declaim (inline %all-numbered-p))
+(defun %all-numbered-p (nl emptyp)
+  "Return true if the style :ALL numbers this line.
+EMPTYP is true if the line is empty."
+  (declare (type numberer nl))
+  ;; Only every JOIN'th line in a run of empty lines gets a number.
+  (cond ((< (numberer-join nl) 2) t)
+        ((or (not emptyp)
+             (= (incf (numberer-blanks nl)) (numberer-join nl)))
+         (setf (numberer-blanks nl) 0)
+         t)))
+
+(declaim (inline %numbered-p))
+(defun %numbered-p (nl sap start end)
+  "Return true if the line from START to END of SAP gets a number."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  ;; The style is a keyword or a regexp.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((style (numberer-style nl)))
+    (case style
+      (:nonempty (< start end))
+      (:all (%all-numbered-p nl (= start end)))
+      (:none nil)
+      (t (search-sap style sap start end start end end
+                     (numberer-registers nl))))))
+
+(declaim (inline %put-line))
+(defun %put-line (nl sap start end next)
+  "Add one line of SAP to the output, with a number if it gets one.
+
+START  is where the text of the line starts.
+END    is where the text ends.
+NEXT   is where the next line starts.  It equals END if there is no newline."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end)
+           (type fixnum next))
+  (let ((section (and (%delimiter-start-p nl sap start end)
+                      (%section nl sap start end))))
+    (cond (section (%new-section nl section))
+          (t (if (%numbered-p nl sap start end)
+                 (%number-line nl)
+                 (%put-gap nl))
+             (%put-sap nl sap start next)
+             (when (= next end)
+               (%put-byte nl 10))))))
+
+(defun %put-lines (nl sap start end)
+  "Number the lines from START to END of SAP and write them out."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  (loop with line of-type fixnum = start
+        with newlines = (numberer-newlines nl)
+        for base of-type fixnum from start below end by +batch+
+        do (loop for k of-type fixnum
+                   below (simd-find-all-u8-sap
+                          sap base (min end (+ base +batch+)) 10 newlines)
+                 for newline of-type fixnum = (+ base (aref newlines k))
+                 do (%put-line nl sap line newline (1+ newline))
+                    (setf line (1+ newline)))
+        finally (when (< line end)
+                  (%put-line nl sap line end end)))
+  (%flush nl))
