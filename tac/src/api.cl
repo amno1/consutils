@@ -149,3 +149,80 @@ BEFORE   is true if a match belongs to the record after it."
                       (setf past (+ at skip)
                             limit at))
         finally (%put-record out sap 0 past)))
+
+;; Each search goes backwards and may not reach into the separator that was
+;; found before, which is how GNU tac searches.
+(defun %reverse-matches (reverser sap size)
+  "Write the SIZE bytes at SAP, the last record first, using the regexp."
+  (declare (type reverser reverser)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum size))
+  ;; The match positions are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with regexp = (reverser-regexp reverser)
+        with registers = (reverser-registers reverser)
+        with before = (reverser-before reverser)
+        with out = (reverser-out reverser)
+        with past of-type fixnum = size
+        with at of-type fixnum = size
+        for start = (and (plusp at)
+                         (search-sap regexp sap (1- at) 0 0 at at registers))
+        while start
+        do (let ((cut (if before start (aref registers 1))))
+             (declare (type fixnum cut))
+             (%put-record out sap cut past)
+             (setf past cut
+                   at start))
+        finally (%put-record out sap 0 past)))
+
+
+(declaim (inline %try-line))
+(defun %try-line (reverser sap start at past)
+  "Write a record if the regexp matches at START, the start of a line.
+
+AT    is where the match found before starts.
+PAST  is the end of what is not written yet.
+Returns the new values of AT and PAST."
+  (declare (type reverser reverser)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum at)
+           (type fixnum past))
+  (let ((registers (reverser-registers reverser)))
+    (declare (type (simple-array fixnum (*)) registers))
+    (cond ((and (< start at)
+                (search-sap (reverser-regexp reverser) sap start start 0 at at
+                            registers))
+           (let ((cut (if (reverser-before reverser)
+                          start
+                          (aref registers 1))))
+             (declare (type fixnum cut))
+             (%put-record (reverser-out reverser) sap cut past)
+             (values start cut)))
+          (t (values at past)))))
+
+;; The same as %REVERSE-MATCHES, but the regexp is only tried where a line
+;; starts, and those places are found as %REVERSE-RECORDS finds separators.
+(defun %reverse-line-matches (reverser sap size)
+  "Write the SIZE bytes at SAP in reverse, for a regexp anchored with ^."
+  (declare (type reverser reverser)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum size))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with positions = (reverser-positions reverser)
+        with at of-type fixnum = size
+        with past of-type fixnum = size
+        for top of-type fixnum = size then base
+        for base of-type fixnum = (max 0 (- top +batch+))
+        while (plusp top)
+        do (loop for k of-type fixnum
+                   downfrom (1- (simd-find-all-u8-sap sap base top 10
+                                                      positions))
+                   to 0
+                 do (multiple-value-setq (at past)
+                      (%try-line reverser sap (+ base (aref positions k) 1)
+                                 at past)))
+        finally (multiple-value-setq (at past)
+                  (%try-line reverser sap 0 at past))
+                (%put-record (reverser-out reverser) sap 0 past)))
