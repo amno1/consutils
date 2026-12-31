@@ -1,0 +1,23 @@
+nl (GNU coreutils) 9.12
+fnl: /home/arthur/repos/fcoreutils/target/release/fnl, nl (fcoreutils) 0.1.0
+ours: /home/arthur/repos/cl/consutils/bin/nl
+CPU:  AMD Ryzen AI 9 365 w/ Radeon 880M, Linux 7.4.0-6-cachyos
+clock limit 2.0 GHz, governor powersave, on AC: yes
+input 64 MiB; 3 sets of 3 runs, median of the set bests
+program pinned to core 2, feeder to 3, reader to 4
+every time includes /bin/sh and taskset: /usr/bin/true takes 3.9 ms
+
+| Case, GNU / fnl / ours in ms = ratios to ours | to `/dev/null` | to a file | to a pipe | spread% |
+|---|---|---|---|---|
+| default, file | 271.8 / 40.1 / 57.4 = 4.74x, 0.70x | 327.6 / 72.9 / 98.0 = 3.34x, 0.74x | 303.5 / 51.0 / 68.7 = 4.42x, 0.74x | 8 |
+| default, pipe | 276.8 / 53.0 / 57.6 = 4.81x, 0.92x | 335.0 / 84.2 / 98.5 = 3.40x, 0.86x | 306.4 / 62.8 / 68.6 = 4.47x, 0.91x | 7 |
+| `-ba`, file | 282.1 / 36.1 / 60.8 = 4.64x, 0.59x | 342.5 / 69.7 / 101.7 = 3.37x, 0.69x | 311.9 / 47.7 / 72.6 = 4.30x, 0.66x | 8 |
+| `-ba`, pipe | 287.6 / 49.5 / 61.1 = 4.71x, 0.81x | 346.0 / 80.4 / 103.3 = 3.35x, 0.78x | 319.4 / 58.1 / 71.8 = 4.45x, 0.81x | 7 |
+| `-ba -n rz`, file | 284.1 / 35.8 / 60.5 = 4.70x, 0.59x | 344.5 / 69.4 / 103.0 = 3.34x, 0.67x | 316.1 / 48.9 / 73.7 = 4.29x, 0.66x | 10 |
+| `-ba -n rz`, pipe | 289.6 / 48.8 / 60.9 = 4.76x, 0.80x | 348.6 / 80.9 / 102.3 = 3.41x, 0.79x | 321.4 / 58.8 / 72.1 = 4.46x, 0.82x | 11 |
+| `-bp^;`, file | 297.2 / 50.8 / 132.8 = 2.24x, 0.38x | 359.8 / 83.8 / 177.4 = 2.03x, 0.47x | 329.5 / 62.1 / 146.5 = 2.25x, 0.42x | 6 |
+| `-bp^;`, pipe | 302.6 / 63.1 / 133.8 = 2.26x, 0.47x | 362.9 / 94.9 / 176.0 = 2.06x, 0.54x | 334.4 / 73.7 / 145.7 = 2.30x, 0.51x | 6 |
+| `-bn`, file | 143.7 / 47.1 / 47.4 = 3.03x, 0.99x | 202.9 / 80.5 / 88.7 = 2.29x, 0.91x | 175.8 / 58.4 / 59.9 = 2.94x, 0.98x | 4 |
+| `-bn`, pipe | 149.2 / 60.5 / 47.7 = 3.13x, 1.27x | 204.9 / 91.9 / 88.6 = 2.31x, 1.04x | 179.7 / 72.2 / 59.2 = 3.03x, 1.22x | 11 |
+| geomean GNU / ours | 3.74x | 2.82x | 3.57x | |
+| geomean fnl / ours | 0.71x | 0.73x | 0.74x | |
