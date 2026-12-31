@@ -226,3 +226,77 @@ Returns the new values of AT and PAST."
         finally (multiple-value-setq (at past)
                   (%try-line reverser sap 0 at past))
                 (%put-record (reverser-out reverser) sap 0 past)))
+
+
+;;; Input
+
+(defun %reverse-mapped (reverser fd size)
+  "Map the SIZE bytes of the file open on FD and write them in reverse.
+Return false if the file cannot be mapped."
+  (declare (type reverser reverser)
+           (type fixnum fd)
+           (type fixnum size))
+  ;; The address and the size are raw words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((sap (handler-case (sb-posix:mmap nil size sb-posix:prot-read
+                                          sb-posix:map-private fd 0)
+               (sb-posix:syscall-error () nil))))
+    (when sap
+      (unwind-protect
+           (cond ((reverser-line-start reverser)
+                  (%reverse-line-matches reverser sap size))
+                 ((reverser-regexp reverser)
+                  (%reverse-matches reverser sap size))
+                 (t (%reverse-records reverser sap size)))
+        (sb-posix:munmap sap size))
+      t)))
+
+(defun %spool-directory ()
+  "Return the directory for temporary files, which is TMPDIR or /tmp."
+  ;; The mode is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((name (sb-ext:posix-getenv "TMPDIR")))
+    (if (and name
+             (handler-case
+                 (sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:stat name)))
+               (sb-posix:syscall-error () nil)))
+        name
+        "/tmp")))
+
+(defun %copy-and-reverse (reverser fd spool name)
+  "Copy what FD holds to SPOOL, a temporary file called NAME, and write that in
+reverse.  The values are those of REVERSE-FD."
+  (declare (type reverser reverser)
+           (type fixnum fd)
+           (type fixnum spool)
+           (type string name))
+  ;; The errno and the size are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (kind errno)
+      (copy-descriptor fd spool most-positive-fixnum)
+    (case kind
+      (:read (values :read errno))
+      (:write (values :spool errno name))
+      (t (let ((size (sb-posix:lseek spool 0 sb-posix:seek-end)))
+           (when (and (plusp size)
+                      (not (%reverse-mapped reverser spool size)))
+             (values :read (errno))))))))
+
+(defun %reverse-spooled (reverser fd)
+  "Write what FD holds in reverse, by way of a temporary file."
+  (declare (type reverser reverser)
+           (type fixnum fd))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((directory (%spool-directory)))
+    (multiple-value-bind (spool name)
+        (handler-case
+            (sb-posix:mkstemp (format nil "~a/tacXXXXXX" directory))
+          (sb-posix:syscall-error (e)
+            (return-from %reverse-spooled
+              (values :create (sb-posix:syscall-errno e) directory))))
+      (sb-posix:unlink name)
+      ;; A closed standard descriptor must not be taken by the file.
+      (setf spool (%relocate-fd-above-2 spool))
+      (unwind-protect (%copy-and-reverse reverser fd spool name)
+        (sb-posix:close spool)))))
