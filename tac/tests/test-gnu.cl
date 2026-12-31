@@ -83,3 +83,102 @@ xaaay+z")
       (check-args "-b" "-r" "-s" pattern name))))
 
 ;;; Separators of several bytes
+
+(defun reversed (text separator before)
+  "Return TEXT with its records reversed, one byte to a character."
+  (loop with length = (length separator)
+        with past = (length text)
+        with parts = '()
+        for at = (search separator text :from-end t :end2 past)
+          then (search separator text :from-end t :end2 at)
+        while at
+        do (let ((cut (if before at (+ at length))))
+             (push (subseq text cut past) parts)
+             (setf past cut))
+        finally (push (subseq text 0 past) parts)
+                (return (format nil "~{~a~}" (nreverse parts)))))
+
+(defun check-long (name text separator)
+  "Check SEPARATOR on TEXT, which is written to NAME, against REVERSED."
+  (put name text)
+  (dolist (before '(nil t))
+    (let ((ours (first (run *ours* (append (and before '("-b"))
+                                           (list "-s" separator name))))))
+      (if (equal ours (reversed text separator before))
+          (record-pass)
+          (record-fail (format nil "tac ~:[~;-b ~]-s of ~d bytes, ~a"
+                               before (length separator) name)
+                       "~a" " differs from the reversal in Lisp")))))
+
+(defun check-separators ()
+  "Check separators that overlap, are long, or cross a batch or the buffer."
+  (dolist (separator '("::" ":::" "ab" "aa" "xyzzy"))
+    (check-args "-s" separator "colons")
+    (check-args "-b" "-s" separator "colons"))
+  (check-args "-s" ":" "-b" "sep-start")
+  (dolist (size '(4095 4096 4097 8191 8192 70000 131071 131072 131073))
+    (let ((x (make-string size :initial-element #\x)))
+      (check-long "across" (format nil "~aab~aaaa~aab" x x x) "ab")
+      (check-long "across" (format nil "ab~aaaaa~a" x x) "aa")))
+  (check-long "long-sep"
+              (format nil "~{~a~}" (loop repeat 3000 collect "<sep>record"))
+              "<sep>")
+  (let ((head (make-string 5000 :initial-element #\y))
+        (tail (make-string 9000 :initial-element #\y))
+        (separator (make-string 4000 :initial-element #\y)))
+    (check-long "wide-sep" (format nil "~az~a" head tail) separator)))
+
+;;; Command lines
+
+;; An unmatched [ is left out, as cons-re words that error differently.
+(defparameter *command-lines*
+  '(("one") ("one" "nonl" "empty") ("one" "nope" "nonl") ("nope" "one")
+    ("adir" "one") ("a b" "nope b") ("-b" "nonl" "nonl")
+    ("-r" "-s" "" "one") ("-r" "-s" "\\(" "one") ("-r" "-s" "\\)" "one")
+    ("-r" "-s" "\\" "one")
+    ("-r" "-s" "\\1" "one")
+    ("-s") ("--separator") ("-x" "one") ("--nothing" "one") ("-bx" "-Z" "one")
+    ("--sep=:" "colons") ("--reg" "-s" "a+" "colons") ("--be" "blanks")
+    ("--" "-b") ("-s" ":" "-s" "a" "colons") ("one" "-b")
+    ("-brs" ":" "colons")))
+
+(defun check-operands ()
+  "Check whole command lines, including several files and standard input."
+  (loop for args in *command-lines*
+        do (apply #'check-args args))
+  (check-piped "numbers" "-")
+  (check-piped "numbers" "-s" "1" "-" "one" "-")
+  (check-piped "random")
+  (check-piped "longlines" "-b")
+  (check-piped "empty")
+  (check-slow "numbers" "-b")
+  (check-file "numbers" "-" "-")
+  (check-args "/proc/version")
+  (check-args "-r" "-s" " +" "/proc/version"))
+
+(defun check-failures ()
+  "Check a full device and a closed standard input."
+  (check "tac numbers > /dev/full" '("numbers") :output "/dev/full")
+  (check "tac one > /dev/full" '("one") :output "/dev/full")
+  (check "tac <&-" '() :input '(:closed))
+  (check "tac - - <&-" '("-" "-") :input '(:closed))
+  (check "tac one - one <&-" '("one" "-" "one") :input '(:closed))
+  (check "tac - >&-" '("one") :output :closed))
+
+(defun run-checks ()
+  "Write the input files and run every case."
+  (make-files)
+  (loop for name in *files*
+        do (check-options name))
+  (check-regexps)
+  (check-separators)
+  (check-operands)
+  (check-failures))
+
+(setf *max-fail-prints* 12)
+
+(with-temp-dir (dir "tac-test-")
+  (let ((*dir* dir))
+    (run-checks)))
+
+(report-and-exit)
