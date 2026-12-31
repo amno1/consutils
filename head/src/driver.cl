@@ -60,8 +60,13 @@ diagnostic."
 printed.  Returns whether all went well and whether a header is still due."
   (declare (type head-config config)
            (type string file))
+  ;; The file name is a string of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; With standard input closed, a file can be opened as descriptor 0, so the
+  ;; name tells whether it is standard input.
   (let* ((fd (%open-input file))
-         (name (if (eql fd 0) "standard input" file)))
+         (stdinp (string= file "-"))
+         (name (if stdinp "standard input" file)))
     (if (null fd)
         (values nil first)
         (unwind-protect
@@ -70,7 +75,7 @@ printed.  Returns whether all went well and whether a header is still due."
                  (write-header-or-throw 'head-exit name first))
                (values (%head-open config fd name)
                        (and first (not headers))))
-          (unless (eql fd 0)
+          (unless stdinp
             (sb-posix:close fd))))))
 
 (defun run (config &key close-stdin)

@@ -125,7 +125,9 @@
          :output "/dev/full")
   (check "head -c -1 numbers > /dev/full" '("-c" "-1" "numbers")
          :output "/dev/full")
-  (check "head numbers <&-" '("numbers") :input '(:closed)))
+  (check "head numbers <&-" '("numbers") :input '(:closed))
+  (check "head - one <&-" '("-" "one") :input '(:closed))
+  (check "head one - one <&-" '("one" "-" "one") :input '(:closed)))
 
 (defun check-copies ()
   "Check that the count holds whichever way the copy is made."
