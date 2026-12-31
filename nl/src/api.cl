@@ -215,3 +215,44 @@ If they are more than the buffer can hold, write them directly."
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-sys:with-pinned-objects (octets)
     (%put-sap nl (sb-sys:vector-sap octets) start (length octets))))
+
+
+;;; Numbers
+
+(defun %render (number digits)
+  "Write the digits of NUMBER, without the sign, to the end of DIGITS.
+Return the index of the first digit."
+  (declare (type (signed-byte 64) number)
+           (type octets digits))
+  (loop with at of-type fixnum = (length digits)
+        with left of-type (unsigned-byte 64) = (abs number)
+        do (multiple-value-bind (quotient digit) (truncate left 10)
+             (decf at)
+             (setf (aref digits at) (+ 48 digit)
+                   left quotient))
+        until (zerop left)
+        finally (return at)))
+
+(defun %put-number (nl)
+  "Add the line number and the separator to the output."
+  (declare (type numberer nl))
+  ;; The number is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((number (numberer-number nl))
+         (format (numberer-format nl))
+         (digits (numberer-digits nl))
+         (at (%render number digits))
+         (sign (if (minusp number) 1 0))
+         (used (+ sign (- (length digits) at)))
+         (pad (max 0 (- (numberer-width nl) used))))
+    (declare (type fixnum at))
+    (when (eq format :rn)
+      (%put-repeated nl 32 pad))
+    (when (minusp number)
+      (%put-byte nl 45))
+    (when (eq format :rz)
+      (%put-repeated nl 48 pad))
+    (%put-octets nl digits at)
+    (when (eq format :ln)
+      (%put-repeated nl 32 pad))
+    (%put-octets nl (numberer-separator nl) 0)))
