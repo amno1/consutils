@@ -60,6 +60,11 @@ check one one - nope
 check one -l one nope two
 check one -c one dir two
 check one -m -w one nope two
+check one -m -w nope one two
+check one nope one two
+check one nope dir one
+check one nope nope
+check closed - one two
 check one --total=always one nope
 check one --total=only one nope two
 check one --total=never one dir two

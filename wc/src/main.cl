@@ -54,19 +54,19 @@ or \"-\" means standard input."
   (declare (type list files))
   ;; Sizes are integers of any size.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((statuses (mapcar #'%input-status files))
-        (minimum-width 1)
-        (regular-total 0))
-    (cond
-      ;; No width is worked out when the first input has no status.
-      ((null (first statuses)) 1)
-      (t (dolist (status statuses)
-           (when status
-             (if (mode-type-p (file-status-mode status) +s-ifreg+)
+  ;; An input with no status, such as a missing file, adds nothing.
+  (loop with minimum-width = 1
+        with regular-total = 0
+        for file in files
+        for status = (%input-status file)
+        when status
+          do (if (mode-type-p (file-status-mode status) +s-ifreg+)
                  (incf regular-total (file-status-size status))
-                 (setf minimum-width 7))))
-         (max minimum-width
-              (length (write-to-string regular-total :base 10 :radix nil)))))))
+                 (setf minimum-width 7))
+        finally (return (max minimum-width
+                             (length (write-to-string regular-total
+                                                      :base 10
+                                                      :radix nil))))))
 
 (declaim (ftype (function (list fixnum t t t) (values fixnum &optional))
                 compute-number-width))
