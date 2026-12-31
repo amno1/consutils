@@ -23,6 +23,9 @@
   (:import-from #:head
    #:head
    #:head-string)
+  (:import-from #:tac
+   #:tac
+   #:tac-string)
   (:import-from #:tail
    #:tail
    #:tail-string)
@@ -237,6 +240,8 @@
    #:stdbuf
    #:stty
    #:stty-string
+   #:tac
+   #:tac-string
    #:tail
    #:tail-string
    #:tee

@@ -67,6 +67,7 @@
    (cons "stat"     #'stat.cli::main)
    (cons "stdbuf"   #'stdbuf.cli::main)
    (cons "stty"     #'stty.cli::main)
+   (cons "tac"      #'tac.cli::main)
    (cons "tail"     #'tail.cli::main)
    (cons "tee"      #'tee.cli::main)
    (cons "test"     #'lbracket.cli::main)
