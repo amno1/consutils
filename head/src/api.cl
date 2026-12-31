@@ -42,9 +42,11 @@
            (declare (type fixnum n)
                     (type fixnum end))
            (or (full-write out buffer end)
-               ;; todo: clarify this comment
-               ;; A pipe or a terminal cannot seek back over the rest, and
-               ;; then there is nothing to do.
+               ;; head usually reads more than it prints.  Once the last line
+               ;; is written, we move the file position back to just after
+               ;; that line, so whatever reads the file next starts there.
+               ;; Pipes and terminals can't do that.  There the seek fails,
+               ;; and we ignore it.
                (progn (when done
                         (seek in (the fixnum (- end n)) sb-posix:seek-cur))
                       nil))))
