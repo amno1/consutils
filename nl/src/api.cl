@@ -116,3 +116,102 @@ UTF8    is true if OCTETS are UTF-8."
   (if (%one-character-p octets utf8)
       (concatenate 'octets octets #(58))
       octets))
+
+
+;;; Output
+
+(defun %flush (nl)
+  "Write the buffered output.  If the write fails, stop NUMBER-FD."
+  (declare (type numberer nl))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((errno (full-write (numberer-out nl) (numberer-buffer nl)
+                           (numberer-fill nl))))
+    (setf (numberer-fill nl) 0)
+    (when errno
+      (throw 'stop (values :write errno)))))
+
+(declaim (inline %put-byte))
+(defun %put-byte (nl byte)
+  "Add BYTE to the output buffer."
+  (declare (type numberer nl)
+           (type (unsigned-byte 8) byte))
+  (when (= (numberer-fill nl) +output-size+)
+    (%flush nl))
+  (setf (sb-sys:sap-ref-8 (numberer-buffer nl) (numberer-fill nl)) byte)
+  (incf (numberer-fill nl)))
+
+(defun %put-repeated (nl byte count)
+  "Add BYTE to the output buffer COUNT times."
+  (declare (type numberer nl)
+           (type (unsigned-byte 8) byte)
+           (type fixnum count))
+  ;; The address is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((fill (numberer-fill nl)))
+    (if (<= (+ fill count) +output-size+)
+        (loop with buffer = (numberer-buffer nl)
+              for i of-type fixnum from fill below (+ fill count)
+              do (setf (sb-sys:sap-ref-8 buffer i) byte)
+              finally (setf (numberer-fill nl) (+ fill count)))
+        (loop repeat count
+              do (%put-byte nl byte)))))
+
+(declaim (inline %copy-bytes))
+(defun %copy-bytes (from start to at count)
+  "Copy COUNT bytes from FROM, starting at START, to TO, starting at AT."
+  (declare (type sb-sys:system-area-pointer from)
+           (type fixnum start)
+           (type sb-sys:system-area-pointer to)
+           (type fixnum at)
+           (type fixnum count))
+  ;; For short lines these loops are faster than SYSTEM-AREA-UB8-COPY.  The
+  ;; last word overlaps the one before it, so that no byte loop is needed.
+  (cond ((> count 128)
+         (sb-kernel:system-area-ub8-copy from start to at count))
+        ((>= count 8)
+         (loop with last of-type fixnum = (- count 8)
+               for i of-type fixnum from 0 below last by 8
+               do (setf (sb-sys:sap-ref-64 to (+ at i))
+                        (sb-sys:sap-ref-64 from (+ start i)))
+               finally (setf (sb-sys:sap-ref-64 to (+ at last))
+                             (sb-sys:sap-ref-64 from (+ start last)))))
+        (t
+         (loop for i of-type fixnum from 0 below count
+               do (setf (sb-sys:sap-ref-8 to (+ at i))
+                        (sb-sys:sap-ref-8 from (+ start i)))))))
+
+(declaim (inline %put-sap))
+(defun %put-sap (nl sap start end)
+  "Add the bytes from START to END of SAP to the output.
+
+If they are more than the buffer can hold, write them directly."
+  (declare (type numberer nl)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  ;; The pointers are raw words.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((count (- end start)))
+    (declare (type fixnum count))
+    (when (> (+ (numberer-fill nl) count) +output-size+)
+      (%flush nl))
+    (if (> count +output-size+)
+        (let ((errno (full-write (numberer-out nl) (sb-sys:sap+ sap start)
+                                 count)))
+          (when errno
+            (throw 'stop (values :write errno))))
+        (progn
+          (%copy-bytes sap start (numberer-buffer nl) (numberer-fill nl)
+                       count)
+          (incf (numberer-fill nl) count)))))
+
+(defun %put-octets (nl octets start)
+  "Add OCTETS to the output, starting at index START."
+  (declare (type numberer nl)
+           (type octets octets)
+           (type fixnum start))
+  ;; The pointer to the octets is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (sb-sys:with-pinned-objects (octets)
+    (%put-sap nl (sb-sys:vector-sap octets) start (length octets))))
