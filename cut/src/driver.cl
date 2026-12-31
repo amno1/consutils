@@ -103,14 +103,17 @@ single byte."
        :scanner (and (null delim-bytes)
                      (%config-scanner config fields-p utf8-p delim))))))
 
-(defun %open-input (name)
-  "Open the input NAME and return its descriptor. If that fails, print a message
-and return NIL. \"-\" is standard input."
+(defun %open-input (name out)
+  "Open the input NAME and return its descriptor.  \"-\" is standard input.
+
+If NAME cannot be opened, write what OUT holds, print a message and return NIL."
   (declare (type cstring name))
   (if (string= name "-")
       0
       (handler-case (sb-posix:open name sb-posix:o-rdonly)
         (sb-posix:syscall-error (e)
+          ;; The output of the inputs before this one goes first, as in GNU.
+          (outbuf-flush out)
           (diag "~a: ~a" (quote-name name)
                 (strerror (sb-posix:syscall-errno e)))
           nil))))
@@ -118,11 +121,12 @@ and return NIL. \"-\" is standard input."
 (defun %cut-input (plan out name)
   "Cut the input NAME to OUT. Returns true if that worked without an error."
   (declare (type cstring name))
-  (let ((fd (%open-input name)))
+  (let ((fd (%open-input name out)))
     (when fd
       (unwind-protect
            (let ((errno (cut-fd plan fd out)))
              (when errno
+               (outbuf-flush out)
                (diag "~a: ~a" (quote-name name) (strerror errno)))
              (null errno))
         ;; With standard input closed, a file can be opened as descriptor

@@ -71,6 +71,24 @@ check () {
     fi
 }
 
+# check_merged NAME ARGS...   compare what goes to one file, output and
+# messages in their order.  Standard input is closed.
+check_merged () {
+    name=$1; shift
+    for who in gnu ours; do
+        if [ $who = gnu ]; then prog=$GNU; else prog=$OURS; fi
+        "$prog" "$@" > "$WORK/$who/all" 2>&1 <&-
+        echo $? >> "$WORK/$who/all"
+        sed "s|$prog|cut|g" "$WORK/$who/all" > "$WORK/$who/all.n"
+    done
+    if cmp -s "$WORK/gnu/all.n" "$WORK/ours/all.n"; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+        echo "FAIL: $name: cut $*"
+    fi
+}
+
 for f in lines colon tabs nonl zero empty random csv longline; do
     for list in 1 3 1-3 2- -4 1,3 1,1 2-4,3-6 5-7,1-2 1-,3 3-,1 2,4,6 \
                 1-2,4-5,9 9-20 20 1-100 100- 1,3,5-; do
@@ -325,6 +343,11 @@ check "closed, - twice" closed -c1- - -
 check "closed, - file" closed -c1- - "$file"
 check "closed, file - file" closed -c1- "$file" - "$file"
 check "closed, file only" closed -c1- "$file"
+
+check_merged "order, missing file" -c1- "$file" nope "$file"
+check_merged "order, two missing" -c1- nope "$file" nope
+check_merged "order, directory" -c1- "$file" "$WORK/in" "$file"
+check_merged "order, closed input" -c1- "$file" - "$file"
 
 echo "cut: $pass passed, $fail failed"
 [ "$fail" = 0 ]
