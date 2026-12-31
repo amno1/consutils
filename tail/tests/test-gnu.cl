@@ -145,7 +145,8 @@
          :output "/dev/full")
   (check "tail numbers <&-" '("numbers") :input '(:closed))
   (check "tail <&-" '() :input '(:closed))
-  ;; The file that is followed must not take the place of the closed output.
+  ;; If standard output is closed, the followed file must not get its
+  ;; descriptor.
   (check "tail -f /dev/null >&-" '("-f" "/dev/null") :output :closed))
 
 (defun check-copies ()
