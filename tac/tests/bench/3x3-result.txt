@@ -1,0 +1,23 @@
+tac (GNU coreutils) 9.12
+ftac: /home/arthur/repos/fcoreutils/target/release/ftac, tac (fcoreutils) 0.1.0
+ours: /home/arthur/repos/cl/consutils/bin/tac
+CPU:  AMD Ryzen AI 9 365 w/ Radeon 880M, Linux 7.4.0-6-cachyos
+clock limit 2.0 GHz, governor powersave, on AC: yes
+input 64 MiB; 3 sets of 3 runs, median of the set bests
+program pinned to core 2, feeder to 3, reader to 4
+every time includes /bin/sh and taskset: /usr/bin/true takes 3.9 ms
+
+| Case, GNU / ftac / ours in ms = ratios to ours | to `/dev/null` | to a file | to a pipe | spread% |
+|---|---|---|---|---|
+| default, file | 60.5 / 39.6 / 38.4 = 1.57x, 1.03x | 99.2 / 69.0 / 69.4 = 1.43x, 0.99x | 77.8 / 48.6 / 49.5 = 1.57x, 0.98x | 19 |
+| default, pipe | 91.6 / 64.1 / 61.7 = 1.49x, 1.04x | 130.2 / 91.4 / 90.2 = 1.44x, 1.01x | 108.3 / 76.9 / 74.8 = 1.45x, 1.03x | 4 |
+| `-b`, file | 59.8 / 39.6 / 37.7 = 1.59x, 1.05x | 100.2 / 67.5 / 70.0 = 1.43x, 0.96x | 78.7 / 49.4 / 50.1 = 1.57x, 0.99x | 9 |
+| `-b`, pipe | 91.9 / 65.4 / 61.4 = 1.50x, 1.06x | 130.6 / 92.6 / 90.5 = 1.44x, 1.02x | 109.3 / 77.0 / 74.0 = 1.48x, 1.04x | 6 |
+| `-s ' '`, file | 126.5 / 160.7 / 123.2 = 1.03x, 1.30x | 167.0 / 191.3 / 155.3 = 1.08x, 1.23x | 145.4 / 174.7 / 136.6 = 1.06x, 1.28x | 3 |
+| `-s ' '`, pipe | 158.0 / 178.8 / 146.5 = 1.08x, 1.22x | 198.6 / 207.0 / 175.2 = 1.13x, 1.18x | 177.5 / 198.7 / 161.0 = 1.10x, 1.23x | 2 |
+| `-s line`, file | 66.6 / 39.4 / 45.0 = 1.48x, 0.88x | 107.2 / 67.2 / 77.5 = 1.38x, 0.87x | 85.0 / 47.7 / 58.2 = 1.46x, 0.82x | 3 |
+| `-s line`, pipe | 97.2 / 63.8 / 68.7 = 1.41x, 0.93x | 137.7 / 91.5 / 98.6 = 1.40x, 0.93x | 116.7 / 74.0 / 82.7 = 1.41x, 0.90x | 4 |
+| `-r -s ';'`, file | 1113.0 / 887.0 / 75.6 = 14.72x, 11.73x | 1142.8 / 919.0 / 107.9 = 10.59x, 8.51x | 1135.4 / 897.4 / 90.0 = 12.62x, 9.97x | 11 |
+| `-b -r -s '^a line'`, file | 1288.0 / 2968.8 / 158.4 = 8.13x, 18.74x | 1334.1 / 3004.5 / 191.0 = 6.99x, 15.73x | 1309.6 / 2982.7 / 172.5 = 7.59x, 17.29x | 2 |
+| geomean GNU / ours | 2.08x | 1.94x | 2.04x | |
+| geomean ftac / ours | 1.79x | 1.66x | 1.70x | |
