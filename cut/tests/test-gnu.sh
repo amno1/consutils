@@ -43,7 +43,8 @@ head -c 600000 /dev/zero | tr '\0' 'z' > "$WORK/in/longnodelim"
 pass=0
 fail=0
 
-# check NAME INPUT ARGS...   (INPUT is a file name under in/, or - for none)
+# check NAME INPUT ARGS...   (INPUT is a file name under in/, - for none or
+#                             closed for a closed standard input)
 check () {
     name=$1; infile=$2; shift 2
     for who in gnu ours; do
@@ -51,6 +52,8 @@ check () {
         ( cd "$WORK/$who" || exit 99
           if [ "$infile" = - ]; then
               "$prog" "$@" > stdout 2> stderr < /dev/null
+          elif [ "$infile" = closed ]; then
+              "$prog" "$@" > stdout 2> stderr <&-
           else
               "$prog" "$@" < "$WORK/in/$infile" > stdout 2> stderr
           fi
@@ -314,6 +317,14 @@ if LC_ALL=C.UTF-8 true 2>/dev/null; then
     done
     check "utf8 -F" utf8ws -F 1,2
 fi
+
+file=$WORK/in/lines
+check "closed, no file" closed -c1-
+check "closed, -" closed -c1- -
+check "closed, - twice" closed -c1- - -
+check "closed, - file" closed -c1- - "$file"
+check "closed, file - file" closed -c1- "$file" - "$file"
+check "closed, file only" closed -c1- "$file"
 
 echo "cut: $pass passed, $fail failed"
 [ "$fail" = 0 ]

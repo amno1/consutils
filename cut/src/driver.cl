@@ -130,20 +130,34 @@ and return NIL. \"-\" is standard input."
         (unless (string= name "-")
           (sb-posix:close fd))))))
 
-(defun run (config)
-  "Cut the inputs in CONFIG to standard output. Returns the exit status."
-  (let ((plan (%config-plan config)))
+(defun %stdin-close-failed-p (names)
+  "Close standard input if it is one of NAMES.  Return true if that failed,
+after printing a message."
+  (declare (type list names))
+  ;; The names are strings of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (and (member "-" names :test #'string=)
+       (catch 'cut-exit
+         (close-input-or-throw 'cut-exit)
+         nil)))
+
+(defun run (config &key close-stdin)
+  "Cut the inputs in CONFIG to standard output. Returns the exit status.
+
+CLOSE-STDIN is true to close standard input at the end, if it was used."
+  (let ((plan (%config-plan config))
+        (files (or (cut-config-files config) '("-"))))
     (with-outbuf (out 1)
       (let* ((ok (loop with ok = t
-                       for name of-type cstring
-                         in (mapcar #'cstr (or (cut-config-files config)
-                                               '("-")))
+                       for name of-type cstring in (mapcar #'cstr files)
                        unless (%cut-input plan out name)
                          do (setf ok nil)
                        finally (return ok)))
              (errno (outbuf-flush out)))
         (when errno
           (diag "write error: ~a" (strerror errno)))
+        (when (and close-stdin (%stdin-close-failed-p files))
+          (setf ok nil))
         (if (and ok (null errno)) 0 1)))))
 
 ;;; driver.cl ends here

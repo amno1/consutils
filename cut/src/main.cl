@@ -28,6 +28,6 @@
   (multiple-value-bind (config action)
       (parse-cli-args (rest sb-ext:*posix-argv*))
     (with-help-and-version action
-      (run config))))
+      (run config :close-stdin t))))
 
 ;;; main.cl ends here

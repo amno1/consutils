@@ -107,6 +107,8 @@
    #:strerror
    #:*invocation-name*
    #:with-cli-args
-   #:print-version-info))
+   #:print-version-info)
+  (:import-from #:conslib.util
+   #:close-input-or-throw))
 
 ;;; packages-private.cl ends here
