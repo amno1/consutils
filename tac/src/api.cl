@@ -300,3 +300,53 @@ reverse.  The values are those of REVERSE-FD."
       (setf spool (%relocate-fd-above-2 spool))
       (unwind-protect (%copy-and-reverse reverser fd spool name)
         (sb-posix:close spool)))))
+
+
+;;; Running
+
+(defun start-reversing (reverser out)
+  "Prepare REVERSER.  OUT is the descriptor to write to."
+  (declare (type reverser reverser)
+           (type fixnum out))
+  (let ((regexp (reverser-regexp reverser)))
+    (when regexp
+      (setf (reverser-registers reverser) (make-regexp-registers regexp))))
+  (setf (reverser-out reverser) (make-outbuf out)))
+
+(defun finish-reversing (reverser)
+  "Write what is left.  Return NIL, or the errno of a write that failed."
+  (declare (type reverser reverser))
+  (outbuf-flush (reverser-out reverser)))
+
+(defun stop-reversing (reverser)
+  "Free the output buffer of REVERSER."
+  (declare (type reverser reverser))
+  (free-outbuf (reverser-out reverser))
+  (setf (reverser-out reverser) nil))
+
+(defun reverse-fd (reverser fd)
+  "Write the records read from the descriptor FD, the last one first.
+
+Returns NIL if that worked.  If not, the first value is :READ or :WRITE with the
+errno of the call that failed, :CREATE with the errno and the directory where no
+temporary file could be made, or :SPOOL with the errno and the name of the
+temporary file that could not be written."
+  (declare (type reverser reverser)
+           (type fixnum fd))
+  ;; The errno and the size are boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (catch 'stop
+    (let ((status (fd-status fd)))
+      ;; A file in /proc has the size 0 and is copied like a pipe.
+      (if (and status
+               (sb-posix:s-isreg (file-status-mode status))
+               (plusp (file-status-size status))
+               (%reverse-mapped reverser fd (file-status-size status)))
+          ;; Leave the position where GNU tac leaves it.
+          (progn (sb-posix:lseek fd (min (file-status-size status)
+                                         +gnu-read-size+)
+                                 sb-posix:seek-set)
+                 nil)
+          (%reverse-spooled reverser fd)))))
+
+;;; api.cl ends here
