@@ -16,9 +16,9 @@
 
 ;;; Commentary:
 
-;;; The four things head does: the first N bytes or lines, and all but the
-;;; last N bytes or lines.  Each takes the descriptors to read and write and
-;;; returns NIL, or :READ or :WRITE and the errno of the call that failed.
+;;; Head returns the first N bytes or lines, or all but the last N bytes or
+;;; lines. It takes the descriptors to read and write and returns NIL, or :READ
+;;; or :WRITE and the errno of the call that failed.
 
 ;;; Code:
 
@@ -31,7 +31,6 @@
 (defconstant +first-read+ 8192)
 (defconstant +largest-read+ (* 256 1024))
 
-
 ;;; The first part
 
 (defun %copy-lines (in out count delim buffer)
@@ -43,6 +42,7 @@
            (declare (type fixnum n)
                     (type fixnum end))
            (or (full-write out buffer end)
+               ;; todo: clarify this comment
                ;; A pipe or a terminal cannot seek back over the rest, and
                ;; then there is nothing to do.
                (progn (when done
@@ -64,7 +64,6 @@
   (let ((buffer (alloc-pages +largest-read+)))
     (unwind-protect (%copy-lines in out count delim buffer)
       (%free buffer))))
-
 
 ;;; All but the last part
 
