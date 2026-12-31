@@ -1,4 +1,4 @@
-;;; bench3x3.lisp -- 3x3 timing of a program against GNU's, for head and tail
+;;; bench3x3.lisp -- 3x3 timing of a program against GNU's and others
 ;;; Copyright (C) 2026  Arthur Miller
 
 ;;; This program is free software; you can redistribute it and/or modify
@@ -18,8 +18,9 @@
 
 ;;; A benchmark file loads this one and calls RUN with its cases.  Each case
 ;;; is timed with three sinks, in 3 sets of 3 runs.  The best run of each set
-;;; is kept and the median of the three is reported.  The two programs take
-;;; turns at going first, and their output is compared before they are timed.
+;;; is kept and the median of the three is reported.  The programs take turns
+;;; at going first, and their output is compared before they are timed.  A
+;;; benchmark file can name other programs to time next to GNU's and ours.
 ;;;
 ;;; The data and a copy of our program are put in one directory on disk, and
 ;;; not in /tmp, where a program takes more page faults.
@@ -34,7 +35,7 @@
 
 (in-package #:bench3x3)
 
-(defconstant +data-size+ (* 64 1024 1024))
+(defparameter *data-size* (* 64 1024 1024))
 (defconstant +sets+ 3)
 (defconstant +runs+ 3)
 
@@ -105,68 +106,95 @@ PIPE says to feed it through a pipe."
   (* 100 (/ (- (reduce #'max numbers) (reduce #'min numbers))
             (median numbers))))
 
-(defun best-of-set (one other set)
-  "Return the best times of the commands ONE and OTHER in the set numbered SET."
-  (loop with best-one = most-positive-double-float
-        with best-other = most-positive-double-float
+(defun best-of-set (commands set)
+  "Return the best time of each of COMMANDS in the set numbered SET."
+  (loop with count = (length commands)
+        with best = (make-list count
+                               :initial-element most-positive-double-float)
         for i below +runs+
-        do (if (evenp (+ set i))
-               (setf best-one (min best-one (milliseconds one))
-                     best-other (min best-other (milliseconds other)))
-               (setf best-other (min best-other (milliseconds other))
-                     best-one (min best-one (milliseconds one))))
-        finally (return (values best-one best-other))))
+        do (loop for k below count
+                 for at = (mod (+ set i k) count)
+                 do (setf (nth at best)
+                          (min (nth at best)
+                               (milliseconds (nth at commands)))))
+        finally (return best)))
 
-(defun measure (one other)
-  "Time the commands ONE and OTHER.
-Returns the median of the set bests of each, and the larger of their spreads."
-  (loop with ones = '()
-        with others = '()
-        for set below +sets+
-        do (multiple-value-bind (a b) (best-of-set one other set)
-             (push a ones)
-             (push b others))
-        finally (return (values (median ones)
-                                (median others)
-                                (max (spread ones) (spread others))))))
+(defun measure (commands)
+  "Time COMMANDS.
+Returns the median of the set bests of each, and the largest of their spreads."
+  (loop for set below +sets+
+        collect (best-of-set commands set) into sets
+        finally (let ((bests (apply #'mapcar #'list sets)))
+                  (return (values (mapcar #'median bests)
+                                  (reduce #'max (mapcar #'spread bests)))))))
 
 ;;; The table
 
-(defun run-case (label pipe options gnu program)
+(defun time-sink (commands sink)
+  "Time COMMANDS with their output sent to SINK and print the table cell.
+Returns the ratios of each time to the last one, and the largest spread."
+  (multiple-value-bind (times spread)
+      (measure (loop for command in commands
+                     collect (concatenate 'string command sink)))
+    (let* ((ours (first (last times)))
+           (ratios (loop for time in (butlast times)
+                         collect (/ time ours))))
+      (format t "~{ ~,1f~^ /~} =~{ ~,2fx~^,~} |" times ratios)
+      (values ratios spread))))
+
+(defun check-outputs (label commands)
+  "Compare what COMMANDS write.  The first is GNU's and the last is ours.
+Ours has to match GNU's.  Returns LABEL, with a star if another one differs."
+  (let ((sums (mapcar #'checksum commands)))
+    (unless (string= (first sums) (first (last sums)))
+      (error "the outputs differ: ~a" label))
+    (if (every (lambda (sum) (string= sum (first sums))) sums)
+        label
+        (format nil "~a *" label))))
+
+(defun run-case (label pipe options programs)
   "Time one case with every sink and print its row.
-Returns the ratios of the time of GNU to that of PROGRAM, one for each sink."
-  (loop with theirs = (command gnu pipe options)
-        with ours = (command program pipe options)
+Returns, for each sink, the ratios of the time of each program to ours."
+  (loop with commands = (loop for program in programs
+                              collect (command program pipe options))
         with widest = 0
-        initially (unless (string= (checksum theirs) (checksum ours))
-                    (error "the outputs differ: ~a" label))
-                  (format t "| ~a |" label)
+        initially (format t "| ~a |" (check-outputs label commands))
         for sink in (sinks)
-        collect (multiple-value-bind (a b spread)
-                    (measure (concatenate 'string theirs sink)
-                             (concatenate 'string ours sink))
+        collect (multiple-value-bind (ratios spread)
+                    (time-sink commands sink)
                   (setf widest (max widest spread))
-                  (format t " ~,1f / ~,1f = ~,2fx |" a b (/ a b))
-                  (/ a b))
-          into ratios
+                  ratios)
+          into row
         finally (format t " ~d |~%" (round widest))
                 (finish-output)
-                (return ratios)))
+                (return row)))
 
 (defun geomean (numbers)
   "Return the geometric mean of NUMBERS."
   (exp (/ (reduce #'+ numbers :key #'log) (length numbers))))
 
-(defun run-table (cases gnu program)
-  "Print the whole table for CASES, comparing GNU with PROGRAM."
-  (format t "| Case, GNU / ours in ms = ratio | to `/dev/null` | to a file ~
-             | to a pipe | spread% |~%|---|---|---|---|---|~%")
+(defun print-geomeans (rows names)
+  "Print for each of NAMES the geometric means of its ratios to ours."
+  (loop for name in names
+        for k from 0
+        do (format t "| geomean ~a |~{ ~,2fx |~} |~%"
+                   (if (rest names) (format nil "~a / ours" name) "ratio")
+                   (loop for sink below (length (first rows))
+                         collect (geomean
+                                  (loop for row in rows
+                                        collect (nth k (nth sink row))))))))
+
+(defun run-table (cases programs names)
+  "Print the whole table for CASES.
+
+PROGRAMS are the files to run, GNU's first and ours last.
+NAMES    are what all but ours are called in the table."
+  (format t "| Case, ~{~a / ~}ours in ms = ratio~a | to `/dev/null` ~
+             | to a file | to a pipe | spread% |~%|---|---|---|---|---|~%"
+          names (if (rest names) "s to ours" ""))
   (loop for (label pipe options) in cases
-        collect (run-case label pipe options gnu program) into rows
-        finally (format t "| geomean ratio |~{ ~,2fx |~} |~%"
-                        (loop for i below (length (first rows))
-                              collect (geomean (loop for row in rows
-                                                     collect (nth i row)))))))
+        collect (run-case label pipe options programs) into rows
+        finally (print-geomeans rows names)))
 
 ;;; What the numbers were measured on
 
@@ -177,9 +205,16 @@ Returns the ratios of the time of GNU to that of PROGRAM, one for each sink."
         collect (milliseconds command) into times
         finally (return (median times))))
 
-(defun print-conditions (gnu program)
-  "Print the machine and the programs that the table below was measured on."
-  (format t "~a~%" (shell-output (format nil "~a --version | head -n 1" gnu)))
+(defun version-line (program)
+  "Return the first line that PROGRAM --version writes."
+  (shell-output (format nil "~a --version 2>&1 | head -n 1" program)))
+
+(defun print-conditions (gnu program others)
+  "Print the machine and the programs that the table below was measured on.
+OTHERS is a list of the name and the file of each other program."
+  (format t "~a~%" (version-line gnu))
+  (loop for (name file) in others
+        do (format t "~a: ~a, ~a~%" name file (version-line file)))
   (format t "ours: ~a~%" program)
   (format t "CPU: ~a, Linux ~a~%"
           (shell-output "grep -m1 'model name' /proc/cpuinfo | cut -d: -f2")
@@ -194,7 +229,7 @@ Returns the ratios of the time of GNU to that of PROGRAM, one for each sink."
           (shell-output
            "grep -q 1 /sys/class/power_supply/A*/online && echo yes || echo no"))
   (format t "input ~d MiB; ~d sets of ~d runs, median of the set bests~%"
-          (floor +data-size+ (* 1024 1024)) +sets+ +runs+)
+          (floor *data-size* (* 1024 1024)) +sets+ +runs+)
   (format t "program pinned to core 2, feeder to 3, reader to 4~%")
   (format t "every time includes /bin/sh and taskset: /usr/bin/true takes ~
              ~,1f ms~%~%"
@@ -202,11 +237,10 @@ Returns the ratios of the time of GNU to that of PROGRAM, one for each sink."
 
 ;;; Setting up
 
-(defun make-data ()
-  "Write the text file that the cases read."
-  (shell (format nil "yes 'a line of ordinary text, about sixty bytes long' ~
-                      | /usr/bin/head -c ~d > big"
-                 +data-size+)))
+(defun make-data (lines)
+  "Write the text file that the cases read.
+LINES is a shell command that writes the lines of the file without end."
+  (shell (format nil "~a | /usr/bin/head -c ~d > big" lines *data-size*)))
 
 (defun install (program name)
   "Copy PROGRAM to NAME here, and read it into the page cache afresh."
@@ -215,9 +249,12 @@ Returns the ratios of the time of GNU to that of PROGRAM, one for each sink."
                       cat ~a > /dev/null"
                  program name name name name)))
 
-(defun call-in-bench-directory (name program function)
-  "Call FUNCTION in a new directory on disk that holds the data and PROGRAM,
-under the name NAME, and remove the directory afterwards."
+(defun call-in-bench-directory (programs lines function)
+  "Call FUNCTION in a new directory on disk that holds the data and PROGRAMS,
+and remove the directory afterwards.
+
+PROGRAMS is a list of the name to give each program there and its file.
+LINES    is what MAKE-DATA takes."
   ;; The directory is new, so that only our own files are removed.
   (let ((dir (sb-posix:mkdtemp
               (format nil "~a.cache/bench3x3-XXXXXX"
@@ -225,32 +262,51 @@ under the name NAME, and remove the directory afterwards."
         (old (sb-posix:getcwd)))
     (sb-posix:chdir dir)
     (unwind-protect
-         (progn (make-data)
-                (install program name)
+         (progn (make-data lines)
+                (loop for (name file) in programs
+                      do (install file name))
                 (funcall function))
-      (shell (format nil "rm -f big out ~a" name))
+      (shell (format nil "rm -f big out~{ ~a~}" (mapcar #'first programs)))
       (sb-posix:chdir old)
       (sb-posix:rmdir dir))))
 
-(defun run (name cases &key program output)
+(defun native (file)
+  "Return the full name of FILE, which has to exist."
+  (sb-ext:native-namestring (truename file)))
+
+(defparameter *lines*
+  "yes 'a line of ordinary text, about sixty bytes long'"
+  "The shell command that writes the input, unless a benchmark has its own.")
+
+(defun run (name cases &key program output others (lines *lines*))
   "Time the program NAME in CASES against GNU's and print the results.
 
-CASES is a list of a label, whether the input is a pipe, and the options.
-PROGRAM is the file to time.  OUTPUT, if given, is a file that gets a copy of
-what is printed."
+CASES   is a list of a label, whether the input is a pipe, and the options.
+PROGRAM is the file to time.
+OUTPUT  if given, is a file that gets a copy of what is printed.
+OTHERS  is a list of the name and the file of more programs to time.
+LINES   is a shell command that writes the lines of the input without end."
   ;; Programs writing to a closed pipe should die quietly, as in a shell.
   (sb-sys:enable-interrupt sb-unix:sigpipe :default)
-  (let ((gnu (format nil "/usr/bin/~a" name))
-        (path (sb-ext:native-namestring (truename program)))
-        (file (and output (sb-ext:native-namestring
-                           (merge-pathnames output))))
-        (text (make-string-output-stream)))
+  (let* ((gnu (format nil "/usr/bin/~a" name))
+         (path (native program))
+         (others (loop for (other file) in others
+                       collect (list other (native file))))
+         (file (and output (sb-ext:native-namestring
+                            (merge-pathnames output))))
+         (text (make-string-output-stream)))
     (let ((*standard-output* (make-broadcast-stream *standard-output* text)))
       (call-in-bench-directory
-       name path
+       (cons (list name path) others)
+       lines
        (lambda ()
-         (print-conditions gnu path)
-         (run-table cases gnu (format nil "./~a" name)))))
+         (print-conditions gnu path others)
+         (run-table cases
+                    (append (list gnu)
+                            (loop for (other) in others
+                                  collect (format nil "./~a" other))
+                            (list (format nil "./~a" name)))
+                    (cons "GNU" (mapcar #'first others))))))
     (when file
       (with-open-file (out file :direction :output :if-exists :supersede)
         (write-string (get-output-stream-string text) out)))))
