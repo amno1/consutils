@@ -1,0 +1,21 @@
+tail (GNU coreutils) 9.12
+ours: /home/arthur/repos/cl/consutils/bin/tail
+CPU:  AMD Ryzen AI 9 365 w/ Radeon 880M, Linux 7.4.0-6-cachyos
+clock limit 2.0 GHz, governor powersave, on AC: no
+input 64 MiB; 3 sets of 3 runs, median of the set bests
+program pinned to core 2, feeder to 3, reader to 4
+every time includes /bin/sh and taskset: /usr/bin/true takes 5.2 ms
+
+| Case, GNU / ours in ms = ratio | to `/dev/null` | to a file | to a pipe | spread% |
+|---|---|---|---|---|
+| 10 lines, file | 3.7 / 4.5 = 0.82x | 3.8 / 4.6 = 0.82x | 4.8 / 4.9 = 0.98x | 49 |
+| 10 lines, pipe | 31.2 / 15.0 = 2.08x | 32.2 / 15.6 = 2.06x | 31.4 / 15.8 = 1.99x | 9 |
+| `-n 1000000`, file | 33.4 / 13.0 = 2.57x | 71.6 / 40.1 = 1.79x | 49.0 / 14.8 = 3.30x | 14 |
+| `-n 1000000`, pipe | 52.4 / 31.8 = 1.65x | 86.2 / 59.4 = 1.45x | 65.5 / 41.9 = 1.57x | 8 |
+| `-n +10`, file | 14.4 / 6.3 = 2.29x | 71.4 / 48.2 = 1.48x | 37.3 / 11.2 = 3.34x | 27 |
+| `-n +10`, pipe | 19.1 / 7.1 = 2.67x | 67.4 / 42.1 = 1.60x | 37.8 / 12.8 = 2.96x | 10 |
+| `-c 50M`, file | 15.7 / 7.9 = 1.97x | 58.7 / 34.9 = 1.68x | 31.1 / 11.2 = 2.77x | 26 |
+| `-c 50M`, pipe | 40.0 / 34.7 = 1.15x | 82.4 / 58.2 = 1.41x | 50.8 / 43.0 = 1.18x | 10 |
+| `-c +10`, file | 17.1 / 6.2 = 2.75x | 74.3 / 49.2 = 1.51x | 41.3 / 12.6 = 3.27x | 26 |
+| `-c +10`, pipe | 19.4 / 7.3 = 2.66x | 67.6 / 42.9 = 1.58x | 40.4 / 12.9 = 3.13x | 14 |
+| geomean ratio | 1.93x | 1.50x | 2.25x | |
