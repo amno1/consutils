@@ -98,3 +98,161 @@ FORMAT is one of:
 
 
 ;;; Numbers
+
+(defun %number (string what low high &key clamp)
+  "Parse STRING and return the number.
+
+WHAT   is the first part of the error message.
+LOW    is the smallest number allowed.
+HIGH   is the largest number allowed.
+CLAMP  is true to return HIGH for a number above it.
+
+If STRING is not an allowed number, print an error and exit."
+  (declare (type string string))
+  ;; The number can be a bignum.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (multiple-value-bind (number end) (parse-integer string :junk-allowed t)
+    ;; The whole string has to be read.  PARSE-INTEGER also reads blanks after
+    ;; the number, which GNU nl does not allow, so the last one is checked.
+    (unless (and number
+                 (= end (length string))
+                 (digit-char-p (char string (1- end))))
+      (setf number nil))
+    (cond ((and number (<= low number high)) number)
+          ((and number clamp (> number high)) high)
+          (t (diag "~a: ~a~@[: ~a~]" what (quote-arg string)
+                   (cond ((null number) nil)
+                         ((or (> number high) (= low +int-min+))
+                          (strerror sb-posix:eoverflow))
+                         (t (strerror sb-posix:erange))))
+             (throw 'nl-exit 1)))))
+
+
+;;; Styles and formats
+
+(defun %pattern-style (pattern)
+  "Compile PATTERN, a basic regular expression, into a style.
+If it is not valid, print an error and exit."
+  (declare (type string pattern))
+  ;; The condition is of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (handler-case (compile-style (system-octets pattern) (utf8-locale-p))
+    (invalid-regexp (e)
+      (diag "~a" (invalid-regexp-message e))
+      (throw 'nl-exit 1))))
+
+(defun %style (value section)
+  "Return the style for VALUE, the argument of -h, -b or -f.
+
+SECTION is \"header\", \"body\" or \"footer\", for the error message.
+If VALUE is not a style, print an error and return NIL."
+  (declare (type string value)
+           (type string section))
+  ;; The argument is a string of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (case (and (plusp (length value)) (char value 0))
+    (#\a :all)
+    (#\t :nonempty)
+    (#\n :none)
+    (#\p (%pattern-style (subseq value 1)))
+    (t (diag "invalid ~a numbering style: ~a" section (quote-arg value))
+       nil)))
+
+(defun %format (value)
+  "Return the number format for VALUE.
+If VALUE is not a format, print an error and return NIL."
+  (declare (type string value))
+  ;; The argument is a string of any kind.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (cond ((string= value "ln") :ln)
+        ((string= value "rn") :rn)
+        ((string= value "rz") :rz)
+        (t (diag "invalid line numbering format: ~a" (quote-arg value))
+           nil)))
+
+
+;;; Options
+
+(defun %apply-style (numberer key value)
+  "Set the style for the option KEY, which is -h, -b or -f.
+Returns NIL if VALUE is not a style."
+  (declare (type numberer numberer)
+           (type string value))
+  (let ((style (%style value (case key
+                               (#\h "header")
+                               (#\b "body")
+                               (t "footer")))))
+    (when style
+      (case key
+        (#\h (setf (numberer-header numberer) style))
+        (#\b (setf (numberer-body numberer) style))
+        (t (setf (numberer-footer numberer) style)))
+      t)))
+
+(defun %apply-number (numberer key value)
+  "Set the number for the option KEY, which is -v, -i, -l or -w."
+  (declare (type numberer numberer)
+           (type string value))
+  (case key
+    (#\v (setf (numberer-start numberer)
+               (%number value "invalid starting line number"
+                        +int-min+ +int-max+)))
+    (#\i (setf (numberer-increment numberer)
+               (%number value "invalid line number increment"
+                        +int-min+ +int-max+)))
+    (#\l (setf (numberer-join numberer)
+               (%number value "invalid line number of blank lines"
+                        0 most-positive-fixnum :clamp t)))
+    (#\w (setf (numberer-width numberer)
+               (%number value "invalid line number field width"
+                        1 #x7fffffff)))))
+
+(defun %apply-option (numberer key value)
+  "Apply the option KEY with its argument VALUE to NUMBERER.
+Returns NIL if VALUE is not allowed, after printing an error."
+  (declare (type numberer numberer))
+  ;; VALUE is NIL if the argument is missing, and that error is already
+  ;; printed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (case (if (or value (eql key #\p)) key :missing)
+    ((#\h #\b #\f) (%apply-style numberer key value))
+    ((#\v #\i #\l #\w) (%apply-number numberer key value) t)
+    (#\n (let ((format (%format value)))
+           (when format
+             (setf (numberer-format numberer) format))))
+    (#\p (setf (numberer-renumber numberer) nil) t)
+    (#\s (setf (numberer-separator numberer) (system-octets value)) t)
+    (#\d (setf (numberer-delimiter numberer)
+               (section-delimiter (system-octets value) (utf8-locale-p)))
+         t)))
+
+(defun parse-cli-args (args)
+  "Parse ARGS, the command line without the program name.
+
+Returns the config and the action, which is :HELP, :VERSION or NIL.
+Exits on a usage error."
+  (declare (type list args))
+  (let* ((config (make-nl-config))
+         (numberer (nl-config-numberer config))
+         (ok t))
+    (flet ((complain (control &rest args)
+             (apply #'diag control args)
+             (setf ok nil)))
+      (setf (nl-config-files config)
+            (with-cli-args (args :long *long-options*
+                                 :short *short-options*
+                                 :fail #'complain
+                                 :key key
+                                 :value value)
+              ((:help :version)
+               (return-from parse-cli-args (values config key)))
+              (t
+               (unless (%apply-option numberer key value)
+                 (setf ok nil))))))
+    ;; Report all bad options before exiting, as GNU nl does.
+    (unless ok
+      (write-try-help)
+      (throw 'nl-exit 1))
+    (values config nil)))
+
+;;; cli-options.cl ends here
