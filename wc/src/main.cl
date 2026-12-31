@@ -125,40 +125,53 @@ or \"-\" means standard input."
                    (+ (the (unsigned-byte 62) (car cell))
                       (the fixnum (pop counts))))))
 
+(defun %take-result (config wanted width totals result)
+  "Print the line of RESULT and add its counts to TOTALS."
+  (let ((counts (butlast result)))
+    (when (cli-config-print-per-file config)
+      (print-count-line counts (car (last result)) width))
+    (%add-counts totals wanted counts)))
+
+(defun %count-inputs (config wanted utf8-p strict-p posixly-p)
+  "Count the inputs of CONFIG; return true if any failed.
+
+WANTED says which counts to work out.  UTF8-P, STRICT-P and POSIXLY-P are what
+the environment asks for."
+  (let ((files (cli-config-files config)))
+    (nth-value
+     1
+     (wc files :count-lines (first wanted)
+               :count-words (second wanted)
+               :count-characters (third wanted)
+               :count-bytes (fourth wanted)
+               :char-mode (cond ((or (cli-config-utf8-strict config)
+                                     strict-p
+                                     (and (third wanted) utf8-p))
+                                 :chars-strict)
+                                (t nil))
+               :utf8 (not (null (or utf8-p strict-p
+                                    (cli-config-utf8-strict config))))
+               :posixly-correct posixly-p
+               :implementation (cli-config-implementation config)
+               :number-threads (cli-config-number-threads config)
+               :chunk-size (cli-config-chunk-size config)
+               :debug (cli-config-debug config)
+               :close-fd (or (and files (cdr files))
+                             (cli-config-files0-from-supplied-p config))))))
+
 (defun %count-files (config wanted width)
   "Count and print the inputs of CONFIG; return true if any failed."
-  (let ((files (cli-config-files config))
-        (totals (list 0 0 0 0))
-        (threads (cli-config-number-threads config))
-        (chunk (cli-config-chunk-size config)))
+  (let ((totals (list 0 0 0 0))
+        (threads (cli-config-number-threads config)))
     (when (> threads 1)
-      (ensure-worker-pool threads chunk))
+      (ensure-worker-pool threads (cli-config-chunk-size config)))
     (multiple-value-bind (utf8-p strict-p posixly-p)
         (resolve-wc-environment (cli-config-encoding config) :auto)
-      (multiple-value-bind (results errors)
-          (wc files :count-lines (first wanted)
-                    :count-words (second wanted)
-                    :count-characters (third wanted)
-                    :count-bytes (fourth wanted)
-                    :char-mode (cond ((or (cli-config-utf8-strict config)
-                                          strict-p
-                                          (and (third wanted) utf8-p))
-                                      :chars-strict)
-                                     (t nil))
-                    :utf8 (not (null (or utf8-p strict-p
-                                         (cli-config-utf8-strict config))))
-                    :posixly-correct posixly-p
-                    :implementation (cli-config-implementation config)
-                    :number-threads threads
-                    :chunk-size chunk
-                    :debug (cli-config-debug config)
-                    :close-fd (or (and files (cdr files))
-                                  (cli-config-files0-from-supplied-p config)))
-        (dolist (result results)
-          (let ((counts (butlast result)))
-            (when (cli-config-print-per-file config)
-              (print-count-line counts (car (last result)) width))
-            (%add-counts totals wanted counts)))
+      (let* ((*each-result*
+               (lambda (result)
+                 (%take-result config wanted width totals result)))
+             (errors
+               (%count-inputs config wanted utf8-p strict-p posixly-p)))
         (when (%print-total-p config)
           (%print-total config (%selected wanted totals) width))
         errors))))
@@ -199,15 +212,25 @@ or \"-\" means standard input."
                 (strerror (sb-posix:syscall-errno e)))
         1))))
 
+(defun %write-pending (text)
+  "Write what the string stream TEXT holds.  Stop wc if that fails."
+  ;; GNU wc writes line by line, so it does not get past a failed write.
+  (unless (eql 0 (write-names (get-output-stream-string text)))
+    (throw 'write-failed 1)))
+
 (defun %run-and-write (config)
   "Run wc as CONFIG asks, write what it printed and return the exit status."
   ;; The status of %run-wc is not typed.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((status 0)
-         (text (with-output-to-string (*standard-output*)
-                 (setf status (%run-wc config))))
-         (written (write-names text)))
-    (the fixnum (max status written (%close-standard-input config)))))
+  ;; The output is written in one piece, unless a message has to follow some
+  ;; of it.
+  (catch 'write-failed
+    (let* ((text (make-string-output-stream))
+           (*before-error* (lambda () (%write-pending text)))
+           (status (let ((*standard-output* text))
+                     (%run-wc config)))
+           (written (write-names (get-output-stream-string text))))
+      (the fixnum (max status written (%close-standard-input config))))))
 
 (define-main ("wc" :handle-interrupt nil
                    :extra-handlers ((with-user-abort:user-abort ()

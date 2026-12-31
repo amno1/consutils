@@ -37,7 +37,8 @@ $(TEST-DATA): $(TEST-SEED) $(TOOLS_DIR)/append-file.cl
 		--load $(TOOLS_DIR)/append-file.cl \
 		--eval '(append-file:append-file "$(TEST-SEED)" "$(TEST-DATA)" :repeat-count $(TEST-DATA-REPEAT))'
 
-test: $(TEST-DATA)
+test: $(TEST-DATA) $(PROGRAM)
+	sh $(TESTS_DIR)/test-gnu.sh $(PROGRAM)
 	$(LISP) $(LISPFLAGS) --load $(TESTS_DIR)/test-avx512-kernels.lisp
 
 clean:
