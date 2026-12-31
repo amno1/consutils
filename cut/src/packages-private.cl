@@ -42,7 +42,30 @@
    #:+posix-fadv-sequential+
    #:alloc-pages
    #:full-pread
-   #:full-write)
+   #:full-write
+   ;; the output buffer
+   #:outbuf
+   #:make-outbuf
+   #:%make-borrowed-outbuf
+   #:free-outbuf
+   #:with-outbuf
+   #:outbuf-flush
+   #:outbuf-reserve
+   #:outbuf-fd
+   #:outbuf-size
+   #:outbuf-sap
+   #:outbuf-fill
+   #:outbuf-error
+   #:outbuf-owned-p
+   #:outbuf-write-fn
+   #:outbuf-put-byte
+   #:outbuf-put-span
+   #:outbuf-put-octets
+   #:%put-byte-inline
+   #:%put-octets-inline
+   #:%copy-small
+   #:%copy-bytes
+   #:%memcpy)
   (:export
    #:list-error
    #:list-error-text
