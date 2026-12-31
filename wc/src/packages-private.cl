@@ -67,6 +67,8 @@
    ;; Driver & Scheduler
    #:wc
    #:process-fd
+   #:*each-result*
+   #:*before-error*
 
    ;; Tier 1: Low-level SAP counters
    #:count-lines-sap
