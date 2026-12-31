@@ -88,7 +88,7 @@ ZERO-TERMINATED means that lines end in NUL."
         (conslib.lastn:skip-units octets (max 0 (- units count)) delim))))
 
 (defun tail:tail-string (input &key lines bytes from-start zero-terminated)
-  "Return the last part of INPUT, a string or a vector of octets.
+  "Return the last part of INPUT, a string or an octet vector.
 
 LINES           is how many lines to return, 10 if neither it nor BYTES is set.
 BYTES           is how many bytes to return instead.
@@ -96,7 +96,7 @@ FROM-START      means to return from line or byte number LINES or BYTES on.
 ZERO-TERMINATED means that lines end in NUL.
 
 A string gives a string.  BYTES counts the bytes of its UTF-8 form, and a
-character that is cut in two becomes a question mark."
+character cut in two becomes a question mark."
   ;; Public Lisp API: arguments are whatever the caller passes.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((number (min (or bytes lines 10) most-positive-fixnum))
