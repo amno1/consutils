@@ -256,3 +256,140 @@ Return the index of the first digit."
     (when (eq format :ln)
       (%put-repeated nl 32 pad))
     (%put-octets nl (numberer-separator nl) 0)))
+
+;;; The number and the spaces are copied from a vector in whole words.  That
+;;; is done for every line, so the number is not formatted from the start each
+;;; time, and the increment is added to the digits that are already there.
+
+(declaim (inline %put-margin))
+(defun %put-margin (nl margin length)
+  "Add the first LENGTH bytes of MARGIN to the output."
+  (declare (type numberer nl)
+           (type octets margin)
+           (type (integer 0 #.+margin-size+) length))
+  (when (> (+ (numberer-fill nl) +margin-size+) +output-size+)
+    (%flush nl))
+  ;; The bytes copied after LENGTH are overwritten by what comes next.
+  (loop with buffer = (numberer-buffer nl)
+        with fill of-type fixnum = (numberer-fill nl)
+        for i of-type fixnum from 0 below length by 8
+        do (setf (sb-sys:sap-ref-64 buffer (+ fill i))
+                 (sb-kernel:%vector-raw-bits margin (ash i -3)))
+        finally (setf (numberer-fill nl) (+ fill length))))
+
+(declaim (inline %columns))
+(defun %columns (nl)
+  "Return how many columns a number and the separator take."
+  (declare (type numberer nl))
+  (+ (numberer-width nl)
+     (length (the octets (numberer-separator nl)))))
+
+(declaim (inline %margin-fits-p))
+(defun %margin-fits-p (nl)
+  "Return true if a number and the separator fit in the margin."
+  (declare (type numberer nl))
+  ;; A number is at most 20 bytes long.
+  (<= (+ (max (numberer-width nl) 20)
+         (length (the octets (numberer-separator nl))))
+      +margin-size+))
+
+(defun %place-number (nl first sign pad)
+  "Write the number and the separator to the margin.
+
+FIRST  is where the digits start in the digits vector of NL.
+SIGN   is 1 if the number is negative and 0 if it is not.
+PAD    is the number of columns to fill up to the width."
+  (declare (type numberer nl)
+           (type (integer 0 20) first)
+           (type bit sign)
+           (type fixnum pad))
+  (let ((margin (numberer-margin nl))
+        (digits (numberer-digits nl))
+        (format (numberer-format nl))
+        (end (+ sign pad (- 20 first))))
+    (declare (type fixnum end))
+    (fill margin (if (eq format :rz) 48 32))
+    (when (= sign 1)
+      (setf (aref margin (if (eq format :rn) pad 0)) 45))
+    (replace margin digits
+             :start1 (if (eq format :ln) sign (+ sign pad))
+             :start2 first)
+    (replace margin (numberer-separator nl) :start1 end)
+    (setf (numberer-last-digit nl) (if (eq format :ln) (- end pad 1) (1- end))
+          (numberer-margin-length nl)
+          (+ end (length (numberer-separator nl))))))
+
+(defun %render-margin (nl)
+  "Write the line number and the separator to the margin."
+  (declare (type numberer nl))
+  ;; The number is a raw word.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let ((first (%render (numberer-number nl) (numberer-digits nl)))
+        (sign (if (minusp (numberer-number nl)) 1 0)))
+    (declare (type (integer 0 20) first))
+    (%place-number nl first sign
+                   (max 0 (- (numberer-width nl) sign (- 20 first))))))
+
+(declaim (inline %advance-margin))
+(defun %advance-margin (nl)
+  "Add the increment to the digits in the margin.
+
+The number and the increment must not be negative.  Return false if the new
+number does not fit to the left of the old one."
+  (declare (type numberer nl))
+  (loop with margin = (numberer-margin nl)
+        with carry of-type (unsigned-byte 64) = (numberer-increment nl)
+        for i of-type fixnum downfrom (numberer-last-digit nl)
+        while (plusp carry)
+        do (when (minusp i)
+             (return nil))
+           ;; A space to the left of the number counts as 0.
+           (let ((sum (+ carry (max 0 (- (aref margin i) 48)))))
+             (declare (type (unsigned-byte 64) sum))
+             (when (< sum 10)
+               (setf (aref margin i) (+ 48 sum))
+               (return t))
+             (multiple-value-bind (quotient digit) (truncate sum 10)
+               (setf (aref margin i) (+ 48 digit)
+                     carry quotient)))
+        finally (return t)))
+
+(declaim (inline %next-number))
+(defun %next-number (nl)
+  "Go to the next line number."
+  (declare (type numberer nl))
+  ;; The sum may need more than 64 bits.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (let* ((number (numberer-number nl))
+         (increment (numberer-increment nl))
+         (next (+ number increment)))
+    (if (typep next '(signed-byte 64))
+        (setf (numberer-number nl) next)
+        (setf (numberer-overflow nl) t))
+    (unless (and (>= number 0)
+                 (>= increment 0)
+                 (plusp (numberer-margin-length nl))
+                 (%advance-margin nl))
+      (setf (numberer-margin-length nl) 0))))
+
+(defun %number-line (nl)
+  "Add the line number to the output and go to the next number."
+  (declare (type numberer nl))
+  ;; Overflow is an error only if we have to print the number.
+  (when (numberer-overflow nl)
+    (%flush nl)
+    (throw 'stop :overflow))
+  (cond ((%margin-fits-p nl)
+         (when (zerop (numberer-margin-length nl))
+           (%render-margin nl))
+         (%put-margin nl (numberer-margin nl) (numberer-margin-length nl)))
+        (t (%put-number nl)))
+  (%next-number nl))
+
+(defun %put-gap (nl)
+  "Add the spaces that take the place of a number."
+  (declare (type numberer nl))
+  (let ((columns (%columns nl)))
+    (if (<= columns +margin-size+)
+        (%put-margin nl (numberer-gap nl) columns)
+        (%put-repeated nl 32 columns))))
