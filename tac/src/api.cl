@@ -95,3 +95,57 @@ BEFORE   is true if a match belongs to the record after it."
                  :line-start (and (%line-anchored-p pattern) t)
                  :regexp (compile-regexp pattern :dialect :emacs :utf8 utf8
                                                  :multiline t :longest t)))
+
+(declaim (inline %put-record))
+(defun %put-record (out sap start end)
+  "Add the bytes from START to END of SAP to OUT.  Stop if a write fails."
+  (declare (type outbuf out)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum start)
+           (type fixnum end))
+  (outbuf-put-span out sap start end)
+  (when (outbuf-error out)
+    (throw 'stop (values :write (outbuf-error out)))))
+
+(declaim (inline %rest-matches-p))
+(defun %rest-matches-p (sap at separator)
+  "Return true if SEPARATOR is at AT in SAP.  Its first byte is known to be."
+  (declare (type sb-sys:system-area-pointer sap)
+           (type fixnum at)
+           (type octets separator))
+  (loop for i of-type fixnum from 1 below (length separator)
+        always (= (sb-sys:sap-ref-8 sap (+ at i)) (aref separator i))))
+
+;; The first byte of the separator is searched for in batches, from the end of
+;; the file, and the places found are tried from the last one.
+(defun %reverse-records (reverser sap size)
+  "Write the SIZE bytes at SAP, the last record first."
+  (declare (type reverser reverser)
+           (type sb-sys:system-area-pointer sap)
+           (type fixnum size))
+  ;; The errno is boxed.
+  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (loop with separator = (reverser-separator reverser)
+        with skip of-type fixnum = (if (reverser-before reverser)
+                                       0
+                                       (length separator))
+        with positions = (reverser-positions reverser)
+        with out = (reverser-out reverser)
+        ;; PAST is the end of what is not written yet.  A separator has to
+        ;; end at LIMIT or before, so that two of them do not overlap.
+        with past of-type fixnum = size
+        with limit of-type fixnum = size
+        for top of-type fixnum = size then base
+        for base of-type fixnum = (max 0 (- top +batch+))
+        while (plusp top)
+        do (loop for k of-type fixnum
+                   downfrom (1- (simd-find-all-u8-sap
+                                 sap base top (aref separator 0) positions))
+                   to 0
+                 for at of-type fixnum = (+ base (aref positions k))
+                 when (and (<= (+ at (length separator)) limit)
+                           (%rest-matches-p sap at separator))
+                   do (%put-record out sap (+ at skip) past)
+                      (setf past (+ at skip)
+                            limit at))
+        finally (%put-record out sap 0 past)))
