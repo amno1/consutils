@@ -121,9 +121,29 @@ or \"-\" means standard input."
   (loop for cell on totals
         for keep in wanted
         when keep
-          do (setf (car cell)
-                   (+ (the (unsigned-byte 62) (car cell))
-                      (the fixnum (pop counts))))))
+          do (setf (car cell) (+ (car cell) (pop counts)))))
+
+(defconstant +largest-total+ (1- (expt 2 64))
+  "The largest total that is printed, as in GNU wc.")
+
+(defun %cap-totals (totals wanted)
+  "Lower each of the TOTALS in WANTED that is too large to +LARGEST-TOTAL+ and
+report it.  Return true if there was one."
+  ;; The totals can be bignums.
+  (declare (notinline >))
+  (loop with capped = nil
+        for cell on totals
+        for keep in wanted
+        for name in '("lines" "words" "characters" "bytes")
+        when (and keep (> (car cell) +largest-total+))
+          do (let ((before *before-error*))
+               (when before
+                 (funcall before)))
+             (format *error-output* "wc: total ~a: ~a~%"
+                     name (strerror sb-posix:eoverflow))
+             (setf (car cell) +largest-total+
+                   capped t)
+        finally (return capped)))
 
 (defun %take-result (config wanted width totals result)
   "Print the line of RESULT and add its counts to TOTALS."
@@ -172,9 +192,11 @@ the environment asks for."
                  (%take-result config wanted width totals result)))
              (errors
                (%count-inputs config wanted utf8-p strict-p posixly-p)))
-        (when (%print-total-p config)
-          (%print-total config (%selected wanted totals) width))
-        errors))))
+        (cond ((%print-total-p config)
+               (let ((capped (%cap-totals totals wanted)))
+                 (%print-total config (%selected wanted totals) width)
+                 (or capped errors)))
+              (t errors))))))
 
 (defun %run-wc (config)
   "Do what CONFIG asks and return the exit status."
