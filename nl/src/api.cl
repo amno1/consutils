@@ -36,7 +36,7 @@
 
 (deftype octets () '(simple-array (unsigned-byte 8) (*)))
 
-;; The constructor and accessors box the raw words.
+;; The accessors of the slots that hold raw words have to box them.
 (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (defstruct (numberer (:copier nil))
     "Settings and current state of one run of nl."
@@ -97,8 +97,6 @@ UTF8     is true if the pattern and the input are UTF-8."
 
 UTF8 is true if OCTETS are UTF-8."
   (declare (type octets octets))
-  ;; The decoded string is of any length.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (or (= (length octets) 1)
       (and utf8
            (handler-case
@@ -123,8 +121,6 @@ UTF8    is true if OCTETS are UTF-8."
 (defun %flush (nl)
   "Write the buffered output.  If the write fails, stop NUMBER-FD."
   (declare (type numberer nl))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((errno (full-write (numberer-out nl) (numberer-buffer nl)
                            (numberer-fill nl))))
     (setf (numberer-fill nl) 0)
@@ -146,8 +142,6 @@ UTF8    is true if OCTETS are UTF-8."
   (declare (type numberer nl)
            (type (unsigned-byte 8) byte)
            (type fixnum count))
-  ;; The address is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((fill (numberer-fill nl)))
     (if (<= (+ fill count) +output-size+)
         (loop with buffer = (numberer-buffer nl)
@@ -474,8 +468,6 @@ EMPTYP is true if the line is empty."
            (type sb-sys:system-area-pointer sap)
            (type fixnum start)
            (type fixnum end))
-  ;; The style is a keyword or a regexp.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((style (numberer-style nl)))
     (case style
       (:nonempty (< start end))
@@ -532,8 +524,6 @@ NEXT   is where the next line starts.  It equals END if there is no newline."
   "Prepare NL for numbering.  OUT is the descriptor to write to."
   (declare (type numberer nl)
            (type fixnum out))
-  ;; The buffer address is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%use-style nl (numberer-body nl))
   (setf (numberer-number nl) (numberer-start nl)
         (numberer-overflow nl) nil
@@ -546,10 +536,10 @@ NEXT   is where the next line starts.  It equals END if there is no newline."
 (defun stop-numbering (nl)
   "Free the output buffer of NL."
   (declare (type numberer nl))
-  ;; The buffer address is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (%free (numberer-buffer nl))
-  (setf (numberer-buffer nl) (sb-sys:int-sap 0)))
+  ;; A pointer is boxed when it is stored in a slot.
+  (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+    (setf (numberer-buffer nl) (sb-sys:int-sap 0))))
 
 (defun number-fd (nl in)
   "Number the lines read from the descriptor IN.
@@ -558,8 +548,6 @@ Returns NIL, :OVERFLOW if a line number got too large, or :READ or :WRITE and
 the errno of the call that failed."
   (declare (type numberer nl)
            (type fixnum in))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (catch 'stop
     (flet ((lines (sap start end eofp)
              (declare (ignore eofp))
