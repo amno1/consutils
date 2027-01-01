@@ -156,14 +156,13 @@ grows if that leaves no room. NEW-START is where cutting continues."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((sap (reader-sap reader))
          (fill (reader-fill reader))
          (walk (reader-walk reader))
          (start (reader-start reader))
          (safe-end (max start (%chars-holdback-end sap start fill)))
-         (consumed (walk-chars-tail plan out walk sap start safe-end fill)))
+         (consumed (with-boxing
+                     (walk-chars-tail plan out walk sap start safe-end fill))))
     (declare (type fixnum fill start safe-end consumed))
     (setf (walk-line-start walk) 0
           (walk-field-start walk) 0)
@@ -174,15 +173,14 @@ grows if that leaves no room. NEW-START is where cutting continues."
   (declare (type cut-plan plan)
            (type outbuf out)
            (type reader reader))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((sap (reader-sap reader))
          (fill (reader-fill reader))
          (walk (reader-walk reader))
          (start (reader-start reader))
          (tail-end (max start (%ws-holdback-end plan sap start fill))))
     (declare (type fixnum fill start tail-end))
-    (walk-ws-tail plan out walk sap start tail-end fill)
+    (with-boxing
+      (walk-ws-tail plan out walk sap start tail-end fill))
     (let ((keep-from (min tail-end (%walk-ws-keep-from plan walk tail-end))))
       (declare (type fixnum keep-from))
       (%shift-ws-walk-offsets walk (eq (cut-plan-whitespace plan) :trimmed)
@@ -251,10 +249,9 @@ input, or minus the errno if the read failed."
 
 (defun %same-regular-file-p (in-st out-st)
   "True if IN-ST and OUT-ST refer to the same regular file."
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (and in-st out-st
-       (sb-posix:s-isreg (file-status-mode in-st))
-       (sb-posix:s-isreg (file-status-mode out-st))
+       (mode-type-p (file-status-mode in-st) +s-ifreg+)
+       (mode-type-p (file-status-mode out-st) +s-ifreg+)
        (= (file-status-dev in-st) (file-status-dev out-st))
        (= (file-status-ino in-st) (file-status-ino out-st))))
 
@@ -314,21 +311,21 @@ workers on large regular files when beneficial (or when THREADS / CUT_THREADS
 requests > 1). Returns NIL on success or write failure, or a read errno."
   (declare (type cut-plan plan)
            (type fixnum fd)
-           (type outbuf out)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type outbuf out))
   (when (outbuf-error out)
     (return-from cut-fd nil))
   (let ((in-st (fd-status fd)))
-    (when (and in-st (sb-posix:s-isreg (file-status-mode in-st)))
+    (when (and in-st (mode-type-p (file-status-mode in-st) +s-ifreg+))
       (%posix-fadvise fd 0 0 +posix-fadv-sequential+)
-      (let* ((pos (seek fd 0 sb-posix:seek-cur))
-             (size (file-status-size in-st))
-             (remaining (and pos (- size pos))))
+      (let* ((pos (the (or null fixnum) (seek fd 0 sb-posix:seek-cur)))
+             (size (the fixnum (file-status-size in-st)))
+             (remaining (and pos (the fixnum (- size pos)))))
         (when (and remaining (> remaining 0)
                    (null (outbuf-write-fn out))
                    (not (%same-regular-file-p in-st
                                               (fd-status (outbuf-fd out)))))
-          (let ((nthreads (%parallel-threads plan remaining threads)))
+          (let ((nthreads (the fixnum (%parallel-threads plan remaining
+                                                         threads))))
             (when (> nthreads 1)
               (when (outbuf-flush out)
                 (return-from cut-fd nil))
