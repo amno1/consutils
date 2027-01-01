@@ -314,6 +314,8 @@ requests > 1). Returns NIL on success or write failure, or a read errno."
            (type outbuf out))
   (when (outbuf-error out)
     (return-from cut-fd nil))
+  (when (%one-record-p plan)
+    (return-from cut-fd (%cut-record-fd plan fd out)))
   (let ((in-st (fd-status fd)))
     (when (and in-st (mode-type-p (file-status-mode in-st) +s-ifreg+))
       (%posix-fadvise fd 0 0 +posix-fadv-sequential+)
@@ -368,7 +370,11 @@ a fresh (SIMPLE-ARRAY (UNSIGNED-BYTE 8) (*)). Uses no temporary files or FDs."
                   (incf total n)))
               nil))
       (sb-sys:with-pinned-objects (octets)
-        (%cut-region plan out (make-walk) (sb-sys:vector-sap octets) len))
+        (if (%one-record-p plan)
+            (with-boxing
+              (%cut-record plan out (sb-sys:vector-sap octets) len))
+            (%cut-region plan out (make-walk) (sb-sys:vector-sap octets)
+                         len)))
       (outbuf-flush out))
     (cond
       ((null chunks)
