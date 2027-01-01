@@ -87,6 +87,57 @@ Zero IMULs; works for both ASCII Tier 0 and UTF-8 SWAR."
                 (incf ,words))
               (setf ,prev-in-word 1))))))
 
+;;; The C locale
+
+;; A word in the C locale is a run of bytes with no white space in it, so the
+;; kernels keep one mask, that of the white space.  A word starts where a byte
+;; is not white space and the byte before it is, and one bit or one vector
+;; carries that over to the next chunk.  White space is 9 to 13, 32 and the
+;; no-break space #xA0, which POSIXLY_CORRECT takes away.
+
+(declaim (inline c-nbsp))
+(defun c-nbsp (posixly-correct)
+  "The byte that is white space besides 9 to 13 and 32.  It is the no-break
+space, or 32 again when POSIXLY-CORRECT is true."
+  (if posixly-correct 32 #xA0))
+
+(defmacro c-space-p (byte nbsp)
+  "True if BYTE is white space in the C locale.  NBSP is what C-NBSP returns."
+  (let ((b (gensym "B")))
+    `(let ((,b ,byte))
+       (or (= ,b 32) (<= 9 ,b 13) (= ,b ,nbsp)))))
+
+(defmacro c-word-step! (byte nbsp words in-word)
+  "Count BYTE in WORDS.  IN-WORD is 1 when the byte before it is in a word,
+and NBSP is the byte from C-NBSP."
+  (let ((now (gensym "NOW")))
+    `(let ((,now (if (c-space-p ,byte ,nbsp) 0 1)))
+       (incf ,words (logandc2 ,now ,in-word))
+       (setf ,in-word ,now))))
+
+(defmacro c-word-values (lines words chars in-word sap size nbsp)
+  "The values of a C-locale kernel that counts words.  The last two tell the
+scheduler if there are any bytes, and if the first of them is in a word."
+  `(values ,lines ,words ,chars ,in-word
+           (if (plusp ,size) 1 0)
+           (if (and (plusp ,size)
+                    (not (c-space-p (sb-sys:sap-ref-8 ,sap 0) ,nbsp)))
+               1
+               0)))
+
+(defmacro c-word-tail (sap from size nbsp words in-word &optional lines)
+  "Count the bytes of SAP from FROM up to SIZE one at a time and return the
+kernel's values.  WORDS, IN-WORD and LINES are what was counted before them."
+  `(loop with words of-type fixnum = ,words
+         with in-word of-type bit = ,in-word
+         ,@(when lines `(with lines of-type fixnum = ,lines))
+         for j of-type fixnum from ,from below ,size
+         for byte of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 ,sap j)
+         do ,@(when lines `((when (= byte 10) (incf lines))))
+            (c-word-step! byte ,nbsp words in-word)
+         finally (return (c-word-values ,(if lines 'lines nil) words nil
+                                        in-word ,sap ,size ,nbsp))))
+
 (declaim (inline utf8-step-byte)
          (ftype (function ((unsigned-byte 8) (unsigned-byte 10))
                           (values (integer 0 4) (unsigned-byte 10) &optional))
@@ -273,6 +324,22 @@ say.  With STRICT-P the UTF-8 state is returned as well."
                (logand (sse4.1:u64.2-elt sum 1) max))
             255))))
 
+  (defmacro c-ws-32 (chunk v0 v4 v9 v32 vnbsp)
+    "The white space lanes of the 32 bytes of CHUNK, with all bits set."
+    (let ((c (gensym "C")))
+      `(let ((,c ,chunk))
+         (u8.32-or (u8.32= (u8.32-sat- (u8.32- ,c ,v9) ,v4) ,v0)
+                   (u8.32-or (u8.32= ,c ,v32) (u8.32= ,c ,vnbsp))))))
+
+  (defmacro c-starts-32 (ws prev)
+    "The lanes where a word starts.  WS and PREV are the white space lanes of
+these 32 bytes and of the 32 before them."
+    `(u8.32-andc1 ,ws (u8.32-alignr ,ws (u8.32-permute128 ,prev ,ws #x21) 15)))
+
+  (defmacro add-lanes! (sum lanes v0)
+    "Add the set lanes of LANES to SUM, which SUM-LANES turns into a count."
+    `(setf ,sum (u64.4+ ,sum (u8.32-sad ,lanes ,v0))))
+
   (defmacro ws-bits-32 (chunk v0 v9 v4 v32)
     (let ((c (gensym "C")))
       `(let ((,c ,chunk))
@@ -455,6 +522,20 @@ say.  With STRICT-P the UTF-8 state is returned as well."
            (optimize (speed 3) (safety 1))
            (sb-ext:muffle-conditions sb-ext:compiler-note))
   (mask64-bits (avx512bw:u8.64-mask<= (avx512bw:u8.64- chunk v33) v93)))
+
+#+wc-avx512
+(defmacro c-ws-64 (chunk ws-lut vnbsp)
+  "The white space mask of the 64 bytes of CHUNK."
+  (let ((c (gensym "C")))
+    `(let ((,c ,chunk))
+       (logior (ws-bits-512 ,c ,ws-lut)
+               (mask64-bits (avx512bw:u8.64-mask= ,c ,vnbsp))))))
+
+#+wc-avx512
+(defmacro c-starts-64 (ws prev-ws)
+  "The mask of the bytes where a word starts.  WS is the white space mask, and
+PREV-WS is 1 when the byte before these 64 is white space."
+  `(logandc2 (logior (ldb (byte 64 0) (ash ,ws 1)) ,prev-ws) ,ws))
 
 #+wc-avx512
 (defmacro step-3state-64! (ws-bits vis-bits prev-in-word words-acc
