@@ -110,13 +110,14 @@ is not valid. Endpoints are compared in 64 bits before clamping to +OPEN-END+."
       (cond
         ((and (item-dash item) (= lo +no-number+) (= hi +no-number+))
          (list-failure "invalid range with no endpoint: -"))
-        ((or (= lo 0) (= hi 0)
+        ((or (= lo 0)
              (and (= lo +no-number+) (not (item-dash item))))
          (list-failure "~a" numbered))
         ((not (item-dash item))
          (let ((clamped (min lo +open-end+)))
            (cons clamped clamped)))
-        ((and (/= lo +no-number+) (/= hi +no-number+) (> lo hi))
+        ;; A range like -0 or 2-0 ends before it starts.
+        ((and (/= hi +no-number+) (> (if (= lo +no-number+) 1 lo) hi))
          (list-failure "invalid decreasing range"))
         (t (cons (if (= lo +no-number+) 1 (min lo +open-end+))
                  (if (= hi +no-number+) +open-end+ (min hi +open-end+))))))))
