@@ -372,8 +372,7 @@ say.  With STRICT-P the UTF-8 state is returned as well."
 #+wc-avx512
 (defun popcount64 (m)
   (declare (type (unsigned-byte 64) m)
-           (optimize (speed 3) (safety 1))
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (optimize (speed 3) (safety 1)))
   (the (unsigned-byte 64) (fpopcount m)))
 
 #+wc-avx512

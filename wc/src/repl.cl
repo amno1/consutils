@@ -34,8 +34,6 @@
 stdin) according to GNU wc options. Defaults to lines, words, and bytes when no
 count flag is given. Returns (VALUES RESULTS ANY-ERRORS-P), and prints
 formatted lines to STREAM when non-nil."
-  ;; Public Lisp API: accepts designators/lists/streams.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((file-list (mapcar #'princ-to-string
                             (conslib.lisp:ensure-list files)))
          (default-p (not (or lines words chars bytes)))
@@ -61,7 +59,9 @@ formatted lines to STREAM when non-nil."
           (let ((counts (butlast row))
                 (path (car (last row))))
             (format stream "~{~d~^ ~}~@[ ~a~]~%"
-                    counts (and path (plusp (length path)) path)))))
+                    counts (and path
+                                    (plusp (length (the string path)))
+                                    path)))))
       (values results any-errors))))
 
 (defun wc:wc-string (input &rest options)

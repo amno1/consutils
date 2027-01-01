@@ -80,8 +80,8 @@
 
 Returns the stream, the descriptor if it is ours, and whether standard input is
 not a regular file."
-  ;; Names are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; The name is compared once, with the general STRING=.
+  (declare (notinline string=))
   (flet ((bytes-from (fd)
            (sb-sys:make-fd-stream fd :input t
                                      :element-type '(unsigned-byte 8)
@@ -103,8 +103,8 @@ not a regular file."
 (defun %files0-name (octets from-file)
   "Return the file name that OCTETS spell.  If they cannot be a file name,
 print a message and return NIL."
-  ;; Names are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; A name is read once per file, so the general functions are fast enough.
+  (declare (notinline coerce length string=))
   (let ((name (system-string (coerce octets
                                      '(simple-array (unsigned-byte 8) (*)))
                              (length octets))))
