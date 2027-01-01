@@ -529,20 +529,21 @@ no heap spill). Returns T on abort."
            (type walk walk)
            (type sb-sys:system-area-pointer in)
            (type fixnum k))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((file-start (pjob-start job))
          (file-end (pjob-end job))
          (chunk (pjob-chunk job))
-         (off (+ file-start (* k chunk)))
+         (off (the fixnum (+ file-start (the fixnum (* k chunk)))))
          (nominal (min chunk (- file-end off)))
          (nback (if (> k 0) 1 0))
-         (tail-want (min +parallel-tail-size+ (- file-end (+ off nominal))))
+         (tail-want (min +parallel-tail-size+
+                         (- file-end (the fixnum (+ off nominal)))))
          (want (+ nback nominal tail-want)))
     (declare (type fixnum file-start file-end chunk off nominal nback
                    tail-want want))
     (multiple-value-bind (got err)
-        (full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want
-                    (- off nback))
+        (with-boxing
+          (full-pread (pjob-fd job) (sb-sys:sap+ in (- nback)) want
+                      (- off nback)))
       (declare (type fixnum got))
       (when err
         (pjob-fail job :read err)
@@ -622,10 +623,10 @@ stop."
 and output buffer."
   (declare (type pjob job)
            (type sb-sys:system-area-pointer buf-sap))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((out (%make-borrowed-outbuf (pjob-out-fd job)
-                                     (sb-sys:sap+ buf-sap (pjob-in-cap job))
-                                     (pjob-out-cap job)))
+  (let* ((out (with-boxing
+                (%make-borrowed-outbuf (pjob-out-fd job)
+                                       (sb-sys:sap+ buf-sap (pjob-in-cap job))
+                                       (pjob-out-cap job))))
          (walk (make-walk))
          (turn (make-pturn))
          (done nil))
@@ -696,12 +697,12 @@ and output buffer."
 pool workers. Returns NIL, or (VALUES :READ/:WRITE ERRNO)."
   (declare (type cut-plan plan)
            (type fixnum fd out-fd start end threads chunk))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when (>= start end)
     (return-from cut-fd-parallel nil))
-  (let* ((nchunks (ceiling (- end start) chunk))
+  (let* ((nchunks (ceiling (the fixnum (- end start)) chunk))
          (nthreads (max 1 (min threads nchunks)))
-         (in-cap (logand (+ chunk +parallel-tail-size+ 63) (lognot 63)))
+         (in-cap (logand (the fixnum (+ chunk +parallel-tail-size+ 63))
+                         (lognot 63)))
          (out-cap in-cap)
          (job (make-pjob :plan plan
                          :fd fd
@@ -720,7 +721,7 @@ pool workers. Returns NIL, or (VALUES :READ/:WRITE ERRNO)."
                     (type sb-sys:system-area-pointer buf-sap)
                     (ignore tid actual-n))
            (%pjob-worker job buf-sap))
-         :buffer-size (+ in-cap out-cap)
+         :buffer-size (the fixnum (+ in-cap out-cap))
          :pad-before 64
          :pad-after 64)
       (declare (ignore actual))
