@@ -316,14 +316,10 @@ lines, words, characters and bytes, and why counting failed, if it did."
 
 (defun %seek-quietly (fd position)
   "Move FD to POSITION; ignore a failure."
-  ;; The new offset is a signed word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (ignore-errors (sb-posix:lseek fd position sb-posix:seek-set)))
+  (seek fd position sb-posix:seek-set))
 
 (defun %count-bytes-only (fd cur end implementation buf-size)
   "Return the counts of FD from CUR to END when only bytes are wanted."
-  ;; Offsets are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (declare (type fixnum fd)
            (type fixnum cur)
            (type fixnum end)
@@ -350,13 +346,11 @@ lines, words, characters and bytes, and why counting failed, if it did."
       ;; Otherwise (size not a multiple of page size):
       (t
        (sb-posix:lseek fd (if (= fd 0) end cur) sb-posix:seek-set)
-       (values 0 0 0 (- end cur) nil)))))
+       (values 0 0 0 (the fixnum (- end cur)) nil)))))
 
 (defun %count-region (fd cur end mask char-mode implementation nthreads
                       buf-size utf8-words-p posixly-correct)
   "Count what MASK asks for of FD from CUR to END."
-  ;; Offsets are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (declare (type fixnum fd)
            (type fixnum cur)
            (type fixnum end)
