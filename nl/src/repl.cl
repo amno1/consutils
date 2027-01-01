@@ -58,8 +58,6 @@ Returns true if there was no error."
   (declare (type numberer numberer)
            (type fixnum fd)
            (type string name))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno) (number-fd numberer fd)
     (when kind
       (format *error-output* "nl: ~a: ~a~%" name

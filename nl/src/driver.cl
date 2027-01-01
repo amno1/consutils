@@ -46,8 +46,6 @@ Returns NIL if reading failed, and true otherwise."
   (declare (type numberer numberer)
            (type fixnum fd)
            (type string name))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno) (number-fd numberer fd)
     (case kind
       (:write (diag "write error: ~a" (strerror errno))
@@ -62,8 +60,8 @@ Returns NIL if reading failed, and true otherwise."
   "Number the lines of FILE.  Returns true if there was no error."
   (declare (type numberer numberer)
            (type string file))
-  ;; The file name is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; A file name is compared once per file, with the general STRING=.
+  (declare (notinline string=))
   ;; With standard input closed, a file can be opened as descriptor 0, so
   ;; the name tells whether it is standard input.
   (let ((fd (%open-input file)))
