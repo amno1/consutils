@@ -36,20 +36,17 @@
     (pushnew :cut-swar *features*)))
 
 (declaim (inline %memmove))
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-alien:define-alien-routine ("memmove" %memmove)
-                                 sb-sys:system-area-pointer
-    (to sb-sys:system-area-pointer)
-    (from sb-sys:system-area-pointer)
-    (n sb-alien:unsigned-long)))
+(sb-alien:define-alien-routine ("memmove" %memmove) sb-alien:void
+  (to sb-sys:system-area-pointer)
+  (from sb-sys:system-area-pointer)
+  (n sb-alien:unsigned-long))
 
 (declaim (inline find-byte find-last-byte))
 (defun find-byte (sap start end byte)
   "The offset of the first BYTE in SAP[START..END), or -1 if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
-           (type (unsigned-byte 8) byte)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type (unsigned-byte 8) byte))
   (if (>= start end)
       -1
       (simd-find-u8-sap-forward sap start end byte)))
@@ -58,8 +55,7 @@
   "The offset of the last BYTE in SAP[START..END), or -1 if there is none."
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum start end)
-           (type (unsigned-byte 8) byte)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type (unsigned-byte 8) byte))
   (if (>= start end)
       -1
       (simd-find-u8-sap-backward sap start end byte)))
@@ -68,8 +64,7 @@
   "Compact OLD-SAP[SRC-OFFSET..SRC-OFFSET+KEPT) to offset 0, doubling the page
 allocation when KEPT equals OLD-SIZE. Returns (VALUES NEW-SAP NEW-SIZE GREW-P)."
   (declare (type sb-sys:system-area-pointer old-sap)
-           (type fixnum old-size src-offset kept)
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type fixnum old-size src-offset kept))
   (let* ((grow-p (= kept old-size))
          (new-size (if grow-p (* 2 old-size) old-size))
          (new-sap (if grow-p (alloc-pages new-size) old-sap)))
