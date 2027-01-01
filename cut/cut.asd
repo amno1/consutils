@@ -44,7 +44,8 @@
                              (src "masks")
                              (src "walk")
                              (src "scheduler")
-                             (src "api")))))
+                             (src "api")
+                             (src "record")))))
 
 (defsystem :cut/repl
   :description "cut program, as a function; no command line"
