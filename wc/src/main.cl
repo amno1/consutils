@@ -52,8 +52,8 @@ or \"-\" means standard input."
 (defun %width-of (files)
   "Compute the field width for the counts of FILES as wc.c does."
   (declare (type list files))
-  ;; Sizes are integers of any size.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; The sum of the sizes can be a bignum, and it is added up once per run.
+  (declare (notinline + file-status-size))
   ;; An input with no status, such as a missing file, adds nothing.
   (loop with minimum-width = 1
         with regular-total = 0
@@ -116,8 +116,8 @@ or \"-\" means standard input."
 
 (defun %add-counts (totals wanted counts)
   "Add the selected COUNTS of one file to the four TOTALS."
-  ;; The totals are boxed in a list.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; A total can be a bignum, and it is added up once per file.
+  (declare (notinline +))
   (loop for cell on totals
         for keep in wanted
         when keep
@@ -197,8 +197,6 @@ the environment asks for."
 
 (defun %close-standard-input (config)
   "Close standard input if CONFIG read it; return the exit status."
-  ;; sb-posix returns boxed objects.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((files (cli-config-files config)))
     (handler-case
         (progn
@@ -220,8 +218,6 @@ the environment asks for."
 
 (defun %run-and-write (config)
   "Run wc as CONFIG asks, write what it printed and return the exit status."
-  ;; The status of %run-wc is not typed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   ;; The output is written in one piece, unless a message has to follow some
   ;; of it.
   (catch 'write-failed
@@ -230,7 +226,9 @@ the environment asks for."
            (status (let ((*standard-output* text))
                      (%run-wc config)))
            (written (write-names (get-output-stream-string text))))
-      (the fixnum (max status written (%close-standard-input config))))))
+      (max (the fixnum status)
+           (the fixnum written)
+           (the fixnum (%close-standard-input config))))))
 
 (define-main ("wc" :handle-interrupt nil
                    :extra-handlers ((with-user-abort:user-abort ()

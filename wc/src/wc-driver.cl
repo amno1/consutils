@@ -54,9 +54,6 @@
 (defun %wc-counted (label lines words chars bytes err)
   "Return the counts.  If ERR stopped them from being complete, the second value
 is a list of LABEL and ERR."
-  ;; The counts are boxed in a list.  A count that stops short is kept, as wc
-  ;; does.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (values (list lines words chars bytes) (and err (list label err))))
 
 (defun %wc-stream (count label)
