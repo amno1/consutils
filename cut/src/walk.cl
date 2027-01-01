@@ -1700,8 +1700,6 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index start end))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with tier = (%resolve-simd-tier (cut-plan-scanner plan))
         with ranges = (cut-plan-ranges plan)
         with max-field = (%max-field ranges)
@@ -1721,7 +1719,8 @@ length in 64-byte slices when no SIMD/SWAR tier ran in WALK-CHUNK)."
              (declare (type (unsigned-byte 64) nl dl))
              (unless (zerop (logior nl dl))
                (when (walk-open walk)
-                 (%flush-open-prefix plan out walk sap pos))
+                 (with-boxing
+                   (%flush-open-prefix plan out walk sap pos)))
                (%ensure-room out (%block-need walk pos dl out-delim-len sup
                                               ranges))
                (setf (outbuf-fill out)
@@ -1951,7 +1950,6 @@ peeking up to END for 3-byte UTF-8 blanks."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index start to end))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with tier = (%resolve-simd-tier (cut-plan-scanner plan))
         with ranges = (cut-plan-ranges plan)
         with max-field = (%max-field ranges)
@@ -2111,7 +2109,6 @@ offset actually consumed."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index start limit end))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with tier = (%resolve-simd-tier (cut-plan-scanner plan))
         with ranges = (cut-plan-ranges plan)
         with ranges-len = (length ranges)
@@ -2121,19 +2118,21 @@ offset actually consumed."
         with pos of-type buffer-index = start
         while (and (< pos limit) (null (outbuf-error out)))
         do (multiple-value-bind (nl cs nbytes)
-               (%scalar-utf8-char-starts-and-nl
-                sap pos (min limit (the buffer-index (+ pos 64))) end ld)
+               (with-boxing
+                 (%scalar-utf8-char-starts-and-nl
+                  sap pos (min limit (the buffer-index (+ pos 64))) end ld))
              (declare (type (unsigned-byte 64) nl cs)
                       (type (integer 1 64) nbytes))
              (%ensure-room out block-need)
              (setf (outbuf-fill out)
-                   (%tier-call tier (%walk-chars-word/avx512
-                                     %walk-chars-word/avx2
-                                     %walk-chars-word/swar
-                                     %walk-chars-word/scalar)
-                               walk sap (outbuf-sap out) (outbuf-fill out)
-                               pos nl cs nbytes nil ranges ranges-len
-                               out-delim ld))
+                   (with-boxing
+                     (%tier-call tier (%walk-chars-word/avx512
+                                       %walk-chars-word/avx2
+                                       %walk-chars-word/swar
+                                       %walk-chars-word/scalar)
+                                 walk sap (outbuf-sap out) (outbuf-fill out)
+                                 pos nl cs nbytes nil ranges ranges-len
+                                 out-delim ld)))
              (setf pos (the buffer-index (+ pos nbytes))))
         finally (return pos)))
 

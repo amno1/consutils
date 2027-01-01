@@ -435,16 +435,15 @@ POS, LAST-RANGE and PRINTED."
            (type outbuf out)
            (type sb-sys:system-area-pointer sap)
            (type fixnum start len r lo0 pos last-range))
-  ;; The pointer is boxed in the copy of this function that is not inlined.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (c-start c-end)
       (%utf8-char-span-at sap start lo0 pos len)
     (declare (type fixnum c-start c-end))
     (cond
       ((< c-start lo0)
        (multiple-value-bind (new-last new-printed)
-           (%put-split-char plan out sap start c-start c-end r
-                            last-range printed)
+           (with-boxing
+             (%put-split-char plan out sap start c-start c-end r
+                              last-range printed))
          (declare (type fixnum new-last))
          (values c-end new-last new-printed)))
       (t

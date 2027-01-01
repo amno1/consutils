@@ -32,7 +32,10 @@
    #:file-status-dev
    #:file-status-ino
    #:file-status-mode
-   #:file-status-size)
+   #:file-status-size
+   #:mode-type-p
+   #:+s-ifreg+
+   #:with-boxing)
   (:import-from #:cons-re
    #:simd-find-literal-sap-forward
    #:simd-find-u8-sap-backward
