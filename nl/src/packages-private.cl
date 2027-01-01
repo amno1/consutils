@@ -27,6 +27,7 @@
   (:import-from #:conslib.common
    #:%free)
   (:import-from #:conslib.io
+   #:%memcpy
    #:alloc-pages
    #:full-write
    #:stream-fd-lines)

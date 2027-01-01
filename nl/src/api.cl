@@ -165,10 +165,10 @@ UTF8    is true if OCTETS are UTF-8."
            (type sb-sys:system-area-pointer to)
            (type fixnum at)
            (type fixnum count))
-  ;; For short lines these loops are faster than SYSTEM-AREA-UB8-COPY.  The
+  ;; For short lines these loops are faster than MEMCPY.  The
   ;; last word overlaps the one before it, so that no byte loop is needed.
   (cond ((> count 128)
-         (sb-kernel:system-area-ub8-copy from start to at count))
+         (%memcpy (sb-sys:sap+ to at) (sb-sys:sap+ from start) count))
         ((>= count 8)
          (loop with last of-type fixnum = (- count 8)
                for i of-type fixnum from 0 below last by 8
@@ -190,15 +190,17 @@ If they are more than the buffer can hold, write them directly."
            (type sb-sys:system-area-pointer sap)
            (type fixnum start)
            (type fixnum end))
-  ;; The pointers are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((count (- end start)))
     (declare (type fixnum count))
     (when (> (+ (numberer-fill nl) count) +output-size+)
       (%flush nl))
     (if (> count +output-size+)
-        (let ((errno (full-write (numberer-out nl) (sb-sys:sap+ sap start)
-                                 count)))
+        (let ((errno
+                ;; A pointer is boxed when it is passed to a function.
+                (locally
+                    (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+                  (full-write (numberer-out nl) (sb-sys:sap+ sap start)
+                              count))))
           (when errno
             (throw 'stop (values :write errno))))
         (progn
@@ -211,8 +213,6 @@ If they are more than the buffer can hold, write them directly."
   (declare (type numberer nl)
            (type octets octets)
            (type fixnum start))
-  ;; The pointer to the octets is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (sb-sys:with-pinned-objects (octets)
     (%put-sap nl (sb-sys:vector-sap octets) start (length octets))))
 
