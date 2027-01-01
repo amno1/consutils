@@ -59,6 +59,14 @@ an executable made by asdf:make does."
       (error "NATIVE_CPU=1 needs sbcl-512."))
     '(:native-cpu t)))
 
+(defun code-order-arguments (entry)
+  "Return the arguments for SAVE-LISP-AND-DIE which place first the functions
+in the :CODE-ORDER property of the symbol ENTRY."
+  ;; sbcl-512 orders the code this way.  Stock SBCL ignores the argument.
+  (let ((functions (get entry :code-order)))
+    (when functions
+      (list :root-structures functions))))
+
 (defun save-program (plan)
   "Load the steps in PLAN and save the executable it describes.
 PLAN is a list of the output file, the name of the function to call, and the
@@ -66,10 +74,12 @@ steps that load the program."
   (destructuring-bind (output entry steps) plan
     (mapc #'load-step steps)
     (skip-finalizer-thread)
-    (let ((function (fdefinition (read-from-string entry))))
+    (let* ((symbol (read-from-string entry))
+           (function (fdefinition symbol)))
       (apply #'sb-ext:save-lisp-and-die
              output
              :executable t
              :save-runtime-options t
              :toplevel (lambda () (run-program-entry function))
-             (native-cpu-arguments)))))
+             (append (code-order-arguments symbol)
+                     (native-cpu-arguments))))))
