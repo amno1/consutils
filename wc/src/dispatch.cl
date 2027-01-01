@@ -125,4 +125,36 @@ arguments that are bound where this form is used."
                 0 0 0
                 (the (unsigned-byte 24) (or v4 0))))))
 
+;; Where a function lies in memory changes its speed.  The build places these
+;; first, so that changes elsewhere don't move them.  A change to one of them
+;; can still move the ones after it, so the AVX kernels come last.
+(defun code-order ()
+  "Return the functions whose code should lie first in a saved program, in the
+order it should lie in."
+  (loop with kernels =
+          '("COUNT-LINES-ASCII" "COUNT-CHARS-ASCII" "COUNT-WORDS-ASCII"
+            "COUNT-LINES-AND-WORDS-ASCII" "COUNT-LINES-AND-CHARS-ASCII"
+            "COUNT-WORDS-AND-CHARS-ASCII" "COUNT-LINES-WORDS-AND-CHARS-ASCII"
+            "COUNT-CHARS-UTF8" "COUNT-CHARS-UTF8-STRICT" "COUNT-WORDS-UTF8"
+            "COUNT-LINES-AND-WORDS-UTF8" "COUNT-LINES-AND-CHARS-UTF8"
+            "COUNT-LINES-AND-CHARS-UTF8-STRICT" "COUNT-WORDS-AND-CHARS-UTF8"
+            "COUNT-WORDS-AND-CHARS-UTF8-STRICT"
+            "COUNT-LINES-WORDS-AND-CHARS-UTF8"
+            "COUNT-LINES-WORDS-AND-CHARS-UTF8-STRICT")
+        with runners =
+          '("%SWAR-UTF8-GEN-W" "%SWAR-UTF8-GEN-LW" "%SWAR-UTF8-GEN-WC"
+            "%SWAR-UTF8-GEN-LWC")
+        for name in (append
+                     runners
+                     (loop for suffix in '("" "-AVX2" "-AVX512")
+                           nconc (loop for kernel in kernels
+                                       collect (format nil "~a~a"
+                                                       kernel suffix)))
+                     '("COUNT-LINES-512" "COUNT-WORDS-512"
+                       "COUNT-LINES-AND-WORDS-512"))
+        ;; A build without SIMD lacks some of them.
+        for symbol = (find-symbol name :wordcount.api)
+        when (and symbol (fboundp symbol))
+          collect (fdefinition symbol)))
+
 ;;; dispatch.cl ends here

@@ -258,4 +258,7 @@ the environment asks for."
   (with-user-abort:with-user-abort
     (%run-and-write (parse-cli-args (rest sb-ext:*posix-argv*)))))
 
+;; tools/save-program.lisp reads this when it saves the program.
+(setf (get 'main :code-order) (code-order))
+
 ;;; main.cl ends here

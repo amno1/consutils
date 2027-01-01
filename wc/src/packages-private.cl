@@ -68,6 +68,7 @@
 
    ;; Driver & Scheduler
    #:wc
+   #:code-order
    #:process-fd
    #:*each-result*
    #:*before-error*
