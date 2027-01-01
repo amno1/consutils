@@ -26,12 +26,27 @@
 (declaim (optimize (speed 3) (safety 1)))
 
 
+;;; Counts
+
+;; A count can be a bignum, so the general functions are called.
+(declaim (ftype (function (integer)
+                        (values (and fixnum unsigned-byte)
+                                boolean &optional))
+                %count-and-sign))
+(defun %count-and-sign (number)
+  "Return how many units NUMBER asks for, as a fixnum, and whether they are
+counted from the end."
+  (declare (type integer number))
+  (declare (notinline abs min minusp))
+  (values (the (and fixnum unsigned-byte)
+               (min (abs number) most-positive-fixnum))
+          (minusp number)))
+
+
 ;;; Files
 
 (defun %head-one (name fd out count delim elide)
   "Copy the asked-for part of FD to OUT.  Returns true unless it failed."
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno)
       (head.api:head-fd fd out count delim elide)
     (when kind
@@ -50,26 +65,24 @@ QUIET           means to write no headers and VERBOSE to always write them.
 ZERO-TERMINATED means that lines end in NUL.
 
 A negative LINES or BYTES writes all but the last that many."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type (or null integer) lines)
+           (type (or null integer) bytes))
   (let* ((items (if (listp files) (or files '("-")) (list files)))
-         (number (or bytes lines 10))
          (delim (and (not bytes) (if zero-terminated 0 10)))
          (headers (or verbose (and (not quiet) (rest items))))
          (status 0))
-    (conslib.io:call-with-output-fd
-     stream
-     (lambda (out)
-       (loop for item in items
-             for header = (and headers :first) then (and headers :next)
-             unless (conslib.util:call-with-input-item
-                     "head" item out header
-                     (lambda (name fd)
-                       (%head-one name fd out
-                                  (min (abs number) most-positive-fixnum)
-                                  delim (minusp number))))
-               do (setf status 1))
-       status))))
+    (multiple-value-bind (count elide) (%count-and-sign (or bytes lines 10))
+      (conslib.io:call-with-output-fd
+       stream
+       (lambda (out)
+         (loop for item in items
+               for header = (and headers :first) then (and headers :next)
+               unless (conslib.util:call-with-input-item
+                       "head" item out header
+                       (lambda (name fd)
+                         (%head-one name fd out count delim elide)))
+                 do (setf status 1))
+         status)))))
 
 
 ;;; Strings
