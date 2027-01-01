@@ -181,8 +181,17 @@ or 1..4 (valid completed character length)."
     ((<= byte #xF3) (values 0 #b0000100000))
     (t (values 0 0))))
 
-(defmacro %swar-kernel-word
-    ((c prev any start state) clines cwords mode)
+(defmacro c-word-starts-swar! (chunk nbsps prev-ws words)
+  "Count in WORDS the words that start in the 8 bytes of CHUNK.  NBSPS has the
+byte from C-NBSP in every lane, and PREV-WS is #x80 after white space."
+  (let ((ws (gensym "WS")))
+    `(let ((,ws (logior (swar:gen-white-space-mask ,chunk)
+                        (swar:gen-eq-mask (logxor ,chunk ,nbsps) 0))))
+       (declare (type (unsigned-byte 64) ,ws))
+       (incf ,words (swar:word-crossing-count ,ws ,prev-ws))
+       (setf ,prev-ws (ldb (byte 8 56) ,ws)))))
+
+(defmacro %swar-kernel-word ((c prev-ws nbsps state) clines cwords mode)
   "Count the 8 bytes of the word C.  CLINES and CWORDS say if lines and words
 are counted, and MODE is :STRICT, :FAST or NIL for the characters.  The other
 parameters are the kernel's state variables."
@@ -190,10 +199,7 @@ parameters are the kernel's state variables."
      ,@(when clines
          `((incf lines (swar:new-line-count ,c))))
      ,@(when cwords
-         `((step-3state-swar! (swar:gen-white-space-mask ,c)
-                              (swar:gen-ascii-vis-mask ,c)
-                              ,prev words
-                              ,any ,start)))
+         `((c-word-starts-swar! ,c ,nbsps ,prev-ws words)))
      ,@(case mode
          (:strict `((multiple-value-bind (c-count next-state)
                         (swar:utf8-count-strict ,c ,state)
@@ -201,14 +207,13 @@ parameters are the kernel's state variables."
                       (setf ,state next-state))))
          (:fast `((incf chars (swar:utf8-count-fast ,c)))))))
 
-(defmacro %swar-kernel-byte
-    ((b prev any start state) clines cwords mode)
+(defmacro %swar-kernel-byte ((b in-word nbsp state) clines cwords mode)
   "Count the byte B.  The parameters are as in %SWAR-KERNEL-WORD."
   `(progn
      ,@(when clines
          `((when (= ,b 10) (incf lines))))
      ,@(when cwords
-         `((ascii-word-step! ,b words ,prev ,any ,start)))
+         `((c-word-step! ,b ,nbsp words ,in-word)))
      ,@(case mode
          (:strict `((multiple-value-bind (end-len next-state)
                         (utf8-step-byte ,b ,state)
@@ -217,24 +222,16 @@ parameters are the kernel's state variables."
          (:fast `((unless (= (logand ,b #xC0) #x80)
                     (incf chars)))))))
 
-(defmacro %swar-kernel-values
-    ((prev any start state) clines cwords cchars strict-p)
-  "Return the values of a kernel that counts what CLINES, CWORDS and CCHARS
-say.  With STRICT-P the UTF-8 state is returned as well."
-  (cond
-    ((and cwords (and cchars strict-p))
-     `(values ,(if clines 'lines 'nil) words chars ,prev ,any ,start ,state))
-    (cwords
-     `(values ,(if clines 'lines 'nil) words ,(if cchars 'chars 'nil)
-              ,prev ,any ,start))
-    ((and cchars strict-p)
-     `(values ,(if clines 'lines 'nil) nil chars ,state))
-    (t
-     `(values ,(if clines 'lines 'nil) nil ,(if cchars 'chars 'nil)))))
+(defmacro %swar-kernel-values (state clines cchars strict-p)
+  "Return the values of a kernel that counts what CLINES and CCHARS say, and no
+words.  With STRICT-P the UTF-8 state is returned as well."
+  (if (and cchars strict-p)
+      `(values ,(if clines 'lines 'nil) nil chars ,state)
+      `(values ,(if clines 'lines 'nil) nil ,(if cchars 'chars 'nil))))
 
 (defmacro gen-swar-kernel
     (sap size clines cwords cchars utf8
-     &optional (init-in-word 0) (init-utf8-state 0))
+     &optional (init-in-word 0) (init-utf8-state 0) posixly-correct)
   (let* ((strict-p (and utf8 (or (eq utf8 'strict)
                                  (and (consp utf8)
                                       (or (eq (car utf8) 'quote)
@@ -246,66 +243,79 @@ say.  With STRICT-P the UTF-8 state is returned as well."
          (c (gensym "C"))
          (j (gensym "J"))
          (b (gensym "B"))
-         (prev-in-word (gensym "PREV-IN-WORD"))
-         (any-event (gensym "ANY-EVENT"))
-         (starts-with-vis (gensym "STARTS-WITH-VIS"))
+         (nbsp (gensym "NBSP"))
+         (nbsps (gensym "NBSPS"))
+         (prev-ws (gensym "PREV-WS"))
+         (in-word (gensym "IN-WORD"))
          (utf8-state (gensym "UTF8-STATE")))
     `(let* ((,loop-end (logandc2 ,size 7))
             ,@(when clines `((lines 0)))
-            ,@(when cwords `((words 0)))
+            ,@(when cwords
+                `((words 0)
+                  (,nbsp (c-nbsp ,posixly-correct))
+                  (,nbsps (* ,nbsp #x0101010101010101))
+                  (,prev-ws (if (zerop ,init-in-word) #x80 0))
+                  (,in-word 0)))
             ,@(when cchars `((chars ,(if (not utf8) size 0))))
-            (,prev-in-word (logand ,init-in-word 1))
-            (,any-event 0)
-            (,starts-with-vis 0)
             (,utf8-state (logand ,init-utf8-state #x3FF)))
        (declare (type fixnum ,loop-end
                       ,@(when clines `(lines))
                       ,@(when cwords `(words))
                       ,@(when cchars `(chars)))
-                (type bit ,prev-in-word ,any-event ,starts-with-vis)
+                ,@(when cwords
+                    `((type (unsigned-byte 8) ,nbsp ,prev-ws)
+                      (type (unsigned-byte 64) ,nbsps)
+                      (type bit ,in-word)))
                 (type (unsigned-byte 10) ,utf8-state)
-                (ignorable ,prev-in-word ,any-event ,starts-with-vis
-                           ,utf8-state))
+                (ignorable ,utf8-state))
 
        ;; 1. Branchless 8-byte SWAR loop
        (loop for ,i of-type fixnum from 0 below ,loop-end by 8
              for ,c of-type (unsigned-byte 64) = (sb-sys:sap-ref-64 ,sap ,i)
-             do (%swar-kernel-word
-                 (,c ,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
-                 ,clines ,cwords ,mode))
+             do (%swar-kernel-word (,c ,prev-ws ,nbsps ,utf8-state)
+                                   ,clines ,cwords ,mode))
+       ,@(when cwords `((setf ,in-word (if (zerop ,prev-ws) 1 0))))
 
        ;; 2. Scalar tail for remaining 0 to 7 bytes
        (when (> ,size ,loop-end)
          (loop for ,j of-type fixnum from ,loop-end below ,size
                for ,b of-type (unsigned-byte 8) = (sb-sys:sap-ref-8 ,sap ,j)
-               do (%swar-kernel-byte
-                   (,b ,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
-                   ,clines ,cwords ,mode)))
+               do (%swar-kernel-byte (,b ,in-word ,nbsp ,utf8-state)
+                                     ,clines ,cwords ,mode)))
 
-       (%swar-kernel-values
-        (,prev-in-word ,any-event ,starts-with-vis ,utf8-state)
-        ,clines ,cwords ,cchars ,strict-p))))
+       ,(if cwords
+            `(c-word-values ,(if clines 'lines 'nil) words
+                            ,(if cchars 'chars 'nil)
+                            ,in-word ,sap ,size ,nbsp)
+            `(%swar-kernel-values ,utf8-state ,clines ,cchars ,strict-p)))))
 
 (defmacro def-swar-kernel (name (&rest args) &key lines words chars utf8)
   (let* ((word-arg (if (member 'init-in-word args) 'init-in-word 0))
+         (posixly-arg (car (member 'posixly-correct
+                                   (mapcar (lambda (arg)
+                                             (if (consp arg) (car arg) arg))
+                                           args))))
          (opt-arg (second (member '&optional args)))
          (opt-sym (if (consp opt-arg) (car opt-arg) opt-arg))
+         (state-sym (if (eq opt-sym posixly-arg) nil opt-sym))
          (utf8-arg (cond ((member 'init-utf8-state args) 'init-utf8-state)
                          ((member 'ed-init-state args) 'ed-init-state)
-                         (opt-sym opt-sym)
+                         (state-sym state-sym)
                          (t 0))))
     `(defun ,name ,args
        (declare (type sb-sys:system-area-pointer sap)
                 (type fixnum size)
                 ,@(when (member 'init-in-word args)
                     `((type bit init-in-word)))
-                ,@(when opt-sym
-                    `((type (unsigned-byte 10) ,opt-sym)))
+                ,@(when posixly-arg
+                    `((type boolean ,posixly-arg)))
+                ,@(when state-sym
+                    `((type (unsigned-byte 10) ,state-sym)))
                 (optimize (speed 3) (safety 1)))
        (gen-swar-kernel sap size ,lines ,words ,chars ,utf8
-                        ,word-arg ,utf8-arg))))
+                        ,word-arg ,utf8-arg ,posixly-arg))))
 
-
+
 ;;; AVX2 helpers
 
 #+wc-avx2
