@@ -230,7 +230,6 @@ DST where scanning goes on after the next read."
            (type walk walk)
            (type sb-sys:system-area-pointer src dst)
            (type buffer-index resume fill))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((cut-plan-chars-p plan)
      (let* ((safe-end (max resume (%chars-holdback-end src resume fill)))
@@ -263,7 +262,6 @@ delimiter."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type buffer-index resume end))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((cut-plan-chars-p plan)
      (let ((pos (walk-chars-chunk plan out walk sap resume end)))
@@ -282,7 +280,6 @@ delimiter."
            (type walk walk)
            (type sb-sys:system-area-pointer sap)
            (type fixnum resume kept))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((cut-plan-chars-p plan)
      (when (< resume kept)
@@ -349,7 +346,6 @@ aborted."
            (type walk walk)
            (type sb-sys:system-area-pointer in)
            (type fixnum long-start have file-pos))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((sap in)
         (cap (pjob-in-cap job))
         (owned-p nil)
@@ -357,8 +353,9 @@ aborted."
         (resume 0))
     (declare (type fixnum cap kept resume))
     (multiple-value-setq (kept resume)
-      (%start-long-line plan out walk (sb-sys:sap+ in long-start)
-                        (the buffer-index (- have long-start)) sap))
+      (with-boxing
+        (%start-long-line plan out walk (sb-sys:sap+ in long-start)
+                          (the buffer-index (- have long-start)) sap)))
     (unwind-protect
          (loop with file-end of-type fixnum = (pjob-end job)
                with ended = nil
@@ -369,9 +366,11 @@ aborted."
                     (multiple-value-setq (sap cap owned-p)
                       (%grow-long-buffer sap cap kept owned-p)))
                   (multiple-value-bind (got err)
-                      (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
-                                  (min (- cap kept) (- file-end file-pos))
-                                  file-pos)
+                      (with-boxing
+                        (full-pread (pjob-fd job) (sb-sys:sap+ sap kept)
+                                    (min (the fixnum (- cap kept))
+                                        (the fixnum (- file-end file-pos)))
+                                    file-pos))
                     (declare (type fixnum got))
                     (when err
                       (pjob-fail job :read err)
@@ -399,7 +398,6 @@ continuing from FILE-POS) for plain or bytes plans. Returns T if JOB aborted."
            (type outbuf out)
            (type sb-sys:system-area-pointer in)
            (type fixnum long-start have file-pos))
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((line-delim (cut-plan-line-delim plan))
          (file-end (pjob-end job))
          (fill (- have long-start))
@@ -421,8 +419,9 @@ continuing from FILE-POS) for plain or bytes plans. Returns T if JOB aborted."
                     (let ((want (min (- cap fill) (- file-end file-pos))))
                       (declare (type fixnum want))
                       (multiple-value-bind (got err)
-                          (full-pread (pjob-fd job) (sb-sys:sap+ buf fill)
-                                       want file-pos)
+                          (with-boxing
+                            (full-pread (pjob-fd job) (sb-sys:sap+ buf fill)
+                                         want file-pos))
                         (declare (type fixnum got))
                         (when err
                           (pjob-fail job :read err)
@@ -452,8 +451,6 @@ trailing line that extends past IN[0..HAVE). Returns T if JOB aborted."
            (type walk walk)
            (type sb-sys:system-area-pointer in)
            (type fixnum off rel-start in-chunk have))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((line-delim (cut-plan-line-delim plan))
          (last-nl (find-last-byte in rel-start in-chunk line-delim))
          (long-start rel-start))
@@ -461,8 +458,9 @@ trailing line that extends past IN[0..HAVE). Returns T if JOB aborted."
     (when (>= last-nl 0)
       (let ((prefix-end (1+ last-nl)))
         (declare (type fixnum prefix-end))
-        (%cut-region plan out walk (sb-sys:sap+ in rel-start)
-                     (the buffer-index (- prefix-end rel-start)))
+        (with-boxing
+          (%cut-region plan out walk (sb-sys:sap+ in rel-start)
+                       (the buffer-index (- prefix-end rel-start))))
         (when (or (outbuf-error out) (pjob-aborted job))
           (return-from %cut-long-trailing-line t))
         (setf long-start prefix-end)))
@@ -502,8 +500,6 @@ holds the end of the region.  Return true if JOB aborted."
            (type walk walk)
            (type sb-sys:system-area-pointer in)
            (type fixnum off rel-start in-chunk have))
-  ;; The pointer is boxed when it is passed to a function that is not inline.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((plan (pjob-plan job))
          (line-delim (cut-plan-line-delim plan))
          (end (cond
@@ -517,8 +513,9 @@ holds the end of the region.  Return true if JOB aborted."
                          (eof-p have)))))))
     (if end
         (progn
-          (%cut-region plan out walk (sb-sys:sap+ in rel-start)
-                       (the buffer-index (- (the fixnum end) rel-start)))
+          (with-boxing
+            (%cut-region plan out walk (sb-sys:sap+ in rel-start)
+                         (the buffer-index (- (the fixnum end) rel-start))))
           nil)
         (%cut-long-trailing-line job plan out walk in off rel-start in-chunk
                                  have))))
