@@ -1704,6 +1704,16 @@ CHARS-P says if characters are counted."
        guar3 guar4 ws2 ws3 c1-ctrl ,posixly-correct ,prev-in-word
        ,words ,any-event ,starts-with-vis ,chars ,chars-p)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun %unpin-declarations ()
+    "Return the declarations that free the NIL and thread registers, if any."
+    ;; SBCL builds without these declarations get none.
+    (append
+     '(#+#.(cl:if (cl:find-symbol "UNPIN-NIL" "SB-EXT") '(and) '(or))
+       (sb-ext:unpin-nil))
+     '(#+#.(cl:if (cl:find-symbol "UNPIN-THREAD" "SB-EXT") '(and) '(or))
+       (sb-ext:unpin-thread)))))
+
 (defmacro %swar-run-declaim (name)
   "Declare the type of the general runner NAME and keep it out of line."
   `(declaim (notinline ,name)
@@ -1724,7 +1734,8 @@ CHARS-P says if characters are counted."
                 (type bit init-in-word init-any init-start-vis)
                 (type (unsigned-byte 24) init-ws)
                 (type boolean posixly-correct)
-                (optimize (speed 3) (safety 1)))
+                (optimize (speed 3) (safety 1))
+                ,@(%unpin-declarations))
        (let ((sap (sb-sys:int-sap sap-addr))
              (i start)
              (lines 0)
@@ -1963,7 +1974,8 @@ as in %WORD-SWAR-GENERAL."
                 (type bit init-in-word)
                 (type (unsigned-byte 24) init-state)
                 (type boolean posixly-correct)
-                (optimize (speed 3) (safety 1)))
+                (optimize (speed 3) (safety 1))
+                ,@(%unpin-declarations))
        (let ((loop-end (logandc2 size 7))
              (i 0)
              (lines 0)
@@ -2281,7 +2293,8 @@ say what else is counted."
               (type bit init-in-word)
               (type (unsigned-byte 24) init-state)
               (type boolean posixly-correct)
-              (optimize (speed 3) (safety 1)))
+              (optimize (speed 3) (safety 1))
+              ,@(%unpin-declarations))
      (let ((loop-end (logandc2 size 31))
            (ws-hi-lut (if posixly-correct +v32-ws-posix-hi-lut+
                           +v32-ws-hi-lut+))
@@ -2657,7 +2670,8 @@ LINES-P and CHARS-P say if lines and characters are counted."
               (type bit init-in-word)
               (type (unsigned-byte 24) init-state)
               (type boolean posixly-correct)
-              (optimize (speed 3) (safety 1)))
+              (optimize (speed 3) (safety 1))
+              ,@(%unpin-declarations))
      (let ((loop-end (logandc2 size 63))
            (ws-lut +ws-lut+)
            (lf-vec +lf-vec+)
