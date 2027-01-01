@@ -256,10 +256,7 @@ Return false if the file cannot be mapped."
   ;; The mode is a raw word.
   (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((name (sb-ext:posix-getenv "TMPDIR")))
-    (if (and name
-             (handler-case
-                 (sb-posix:s-isdir (sb-posix:stat-mode (sb-posix:stat name)))
-               (sb-posix:syscall-error () nil)))
+    (if (and name (file-type-p name +s-ifdir+))
         name
         "/tmp")))
 
@@ -270,16 +267,18 @@ reverse.  The values are those of REVERSE-FD."
            (type fixnum fd)
            (type fixnum spool)
            (type string name))
-  ;; The errno and the size are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno)
       (copy-descriptor fd spool most-positive-fixnum)
     (case kind
       (:read (values :read errno))
       (:write (values :spool errno name))
-      (t (let ((size (sb-posix:lseek spool 0 sb-posix:seek-end)))
-           (when (and (plusp size)
-                      (not (%reverse-mapped reverser spool size)))
+      (t (let* ((status (fd-status spool))
+                (size (if status
+                          (the fixnum (file-status-size status))
+                          0)))
+           (when (or (null status)
+                     (and (plusp size)
+                          (not (%reverse-mapped reverser spool size))))
              (values :read (errno))))))))
 
 (defun %reverse-spooled (reverser fd)
@@ -333,18 +332,17 @@ temporary file could be made, or :SPOOL with the errno and the name of the
 temporary file that could not be written."
   (declare (type reverser reverser)
            (type fixnum fd))
-  ;; The errno and the size are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (catch 'stop
-    (let ((status (fd-status fd)))
+    (let* ((status (fd-status fd))
+           (size (if (and status
+                          (mode-type-p (file-status-mode status) +s-ifreg+))
+                     (the fixnum (file-status-size status))
+                     0)))
+      (declare (type fixnum size))
       ;; A file in /proc has the size 0 and is copied like a pipe.
-      (if (and status
-               (sb-posix:s-isreg (file-status-mode status))
-               (plusp (file-status-size status))
-               (%reverse-mapped reverser fd (file-status-size status)))
+      (if (and (plusp size) (%reverse-mapped reverser fd size))
           ;; Leave the position where GNU tac leaves it.
-          (progn (sb-posix:lseek fd (min (file-status-size status)
-                                         +gnu-read-size+)
+          (progn (sb-posix:lseek fd (min size +gnu-read-size+)
                                  sb-posix:seek-set)
                  nil)
           (%reverse-spooled reverser fd)))))

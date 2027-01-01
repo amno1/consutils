@@ -31,7 +31,11 @@
    #:octets
    #:fd-status
    #:file-status-mode
-   #:file-status-size)
+   #:file-status-size
+   #:file-type-p
+   #:mode-type-p
+   #:+s-ifdir+
+   #:+s-ifreg+)
   (:import-from #:conslib.io
    #:copy-descriptor
    #:outbuf
