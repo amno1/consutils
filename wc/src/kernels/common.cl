@@ -73,7 +73,7 @@ Zero IMULs; works for both ASCII Tier 0 and UTF-8 SWAR."
         (vis-p (gensym "VIS-P")))
     `(let* ((,b ,byte)
             (,ws-p (or (= ,b 32) (<= 9 ,b 13)))
-            (,vis-p (<= 33 ,b 126)))
+            (,vis-p (< ,b 128)))
        (cond (,ws-p
               (when (zerop ,any-event)
                 (setf ,starts-with-vis 0
@@ -180,6 +180,14 @@ or 1..4 (valid completed character length)."
     ((= byte #xF4)  (values 0 #b0010100000))
     ((<= byte #xF3) (values 0 #b0000100000))
     (t (values 0 0))))
+
+(defmacro step-ascii-swar! (chunk prev words any start)
+  "Count the word starts in the 8 ASCII bytes of CHUNK."
+  (let ((ws (gensym "WS")))
+    `(let ((,ws (swar:gen-white-space-mask ,chunk)))
+       (declare (type (unsigned-byte 64) ,ws))
+       (step-3state-swar! ,ws (swar:gen-ascii-vis-mask ,chunk ,ws)
+                          ,prev ,words ,any ,start))))
 
 (defmacro c-word-starts-swar! (chunk nbsps prev-ws words)
   "Count in WORDS the words that start in the 8 bytes of CHUNK.  NBSPS has the
@@ -358,10 +366,20 @@ these 32 bytes and of the 32 before them."
                (u8.32-or (u8.32= (u8.32-sat- (u8.32- ,c ,v9) ,v4) ,v0)
                          (u8.32= ,c ,v32)))))))
 
-  (defmacro vis-bits-32 (chunk v0 v33 v93)
+  (defmacro vis-bits-32 (hi-mask ws)
+    "The ASCII bytes that are not in WS.  HI-MASK marks the other bytes."
+    ;; White space is always ASCII, so XOR takes it away.
     `(the (unsigned-byte 32)
-          (u8.32-movemask
-           (u8.32= (u8.32-sat- (u8.32- ,chunk ,v33) ,v93) ,v0))))
+          (logxor ,hi-mask #xFFFFFFFF ,ws)))
+
+  (defmacro step-ascii-32! (ws-bits hi-mask prev words any start)
+    "Count the word starts in 32 bytes.  WS-BITS marks their white space and
+HI-MASK the bytes over 127."
+    (let ((ws (gensym "WS")))
+      `(let ((,ws ,ws-bits))
+         (declare (type (unsigned-byte 32) ,ws))
+         (step-3state-32! ,ws (vis-bits-32 ,hi-mask ,ws)
+                          ,prev ,words ,any ,start))))
 
   (defmacro step-3state-32! (ws-bits vis-bits prev-in-word words-acc
                              any-event starts-with-vis)
@@ -527,11 +545,15 @@ these 32 bytes and of the 32 before them."
     chunk)))
 
 #+wc-avx512
-(defun vis-bits-512 (chunk v33 v93)
-  (declare (type avx512bw:u8.64 chunk v33 v93)
-           (optimize (speed 3) (safety 1))
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (mask64-bits (avx512bw:u8.64-mask<= (avx512bw:u8.64- chunk v33) v93)))
+(defmacro step-ascii-64! (ws-bits ascii prev words any start)
+  "Count the word starts in 64 bytes.  WS-BITS marks their white space and
+ASCII the bytes under 128."
+  (let ((ws (gensym "WS")))
+    `(let ((,ws ,ws-bits))
+       (declare (type (unsigned-byte 64) ,ws))
+       ;; White space is always ASCII, so XOR takes it away.
+       (step-3state-64! ,ws (logxor ,ascii ,ws)
+                        ,prev ,words ,any ,start))))
 
 #+wc-avx512
 (defmacro c-ws-64 (chunk ws-lut vnbsp)
@@ -1633,7 +1655,7 @@ stages have set, and step I past it.  CHARS-P says if characters are counted."
      (let* ((ws-ascii (if (= ,hi #x8080808080808080)
                           0 (swar:gen-white-space-mask ,c)))
             (vis-ascii (if (= ,hi #x8080808080808080)
-                           0 (swar:gen-ascii-vis-mask ,c)))
+                           0 (swar:gen-ascii-vis-mask ,c ws-ascii)))
             (ws-all (logior ws-ascii ,ws2 ,ws3))
             (non-ascii-vis
               (logior (logandc2 ,end2 (logior ,ws2 ,c1-ctrl))
@@ -1733,10 +1755,8 @@ CHARS-P says if characters are counted."
              ,@(when lines `((incf lines (swar:new-line-count c))))
              (if (and (zerop word-state) (zerop hi))
                  (progn
-                   (step-3state-swar! (swar:gen-white-space-mask c)
-                                      (swar:gen-ascii-vis-mask c)
-                                      prev-in-word words
-                                      any-event starts-with-vis)
+                   (step-ascii-swar! c prev-in-word words
+                                     any-event starts-with-vis)
                    ,@(when chars `((incf chars 8)))
                    (incf i 8)
                    (incf ascii-streak)
@@ -1772,7 +1792,7 @@ past it.  CHARS-P says if characters are counted."
           (ws-ascii (if (= ,hi #x8080808080808080)
                         0 (swar:gen-white-space-mask ,c)))
           (vis-ascii (if (= ,hi #x8080808080808080)
-                         0 (swar:gen-ascii-vis-mask ,c))))
+                         0 (swar:gen-ascii-vis-mask ,c ws-ascii))))
      (declare (type (unsigned-byte 64)
                     m-cont ok3-2nd end3 b1 b4 ws-ascii
                     vis-ascii))
@@ -1796,7 +1816,7 @@ characters, and step I past it."
   `(let* ((ws-ascii (if (= ,hi #x8080808080808080)
                         0 (swar:gen-white-space-mask ,c)))
           (vis-ascii (if (= ,hi #x8080808080808080)
-                         0 (swar:gen-ascii-vis-mask ,c)))
+                         0 (swar:gen-ascii-vis-mask ,c ws-ascii)))
           (ws-all (logior ws-ascii ,ws2))
           (non-ascii-vis (logandc2 ,end2
                                    (logior ,ws2 ,c1-ctrl)))
@@ -1928,10 +1948,8 @@ as in %WORD-SWAR-GENERAL."
          ;; Tier 0: Pure ASCII qword
          ((and (zerop ,word-state) (zerop hi))
           ,@(when lines-p `((incf ,lines (swar:new-line-count c))))
-          (step-3state-swar! (swar:gen-white-space-mask c)
-                             (swar:gen-ascii-vis-mask c)
-                             ,prev-in-word ,words
-                             ,any-event ,starts-with-vis)
+          (step-ascii-swar! c ,prev-in-word ,words
+                            ,any-event ,starts-with-vis)
           ,@(when chars-p `((incf ,chars 8)))
           (incf ,i 8))
 
@@ -2187,14 +2205,6 @@ characters are counted."
        (ws-bits-32 ,c +v32-v0+ +v32-v9+ +v32-v4+ +v32-v32+)))
 
 #+wc-avx2
-(defmacro %ascii-vis-32 (c hi-mask)
-  "The visible character mask of the ASCII bytes of C.  HI-MASK marks the
-others."
-  `(if (= ,hi-mask #xFFFFFFFF)
-       0
-       (vis-bits-32 ,c +v32-v0+ +v32-v33+ +v32-v93+)))
-
-#+wc-avx2
 (defmacro %word-avx2-non-ascii
     (sap i c hi-mask word-state prev-in-word words any-event starts-with-vis
       posixly-correct ws-hi-lut ws-lo-lut chars chars-p)
@@ -2227,7 +2237,7 @@ HI-MASK marks those bytes.  CHARS-P says if characters are counted."
                              (u8.32-movemask
                               (u8.32= vis-tag +v32-v0+))))
           (ws-ascii (%ascii-ws-32 ,c ,hi-mask))
-          (vis-ascii (%ascii-vis-32 ,c ,hi-mask)))
+          (vis-ascii (vis-bits-32 ,hi-mask ws-ascii)))
      (declare (type (unsigned-byte 32)
                     m-ascii m-cont m-80-9f m-ge-c2 m-ge-e0
                     m-lead2 m-c2 guar-lead ws-ascii
@@ -2262,10 +2272,9 @@ say what else is counted."
                                                            +v32-v10+))))))
             (if (and (zerop ,word-state) (zerop hi-mask))
                 (progn
-                  (step-3state-32!
+                  (step-ascii-32!
                    (ws-bits-32 c +v32-v0+ +v32-v9+ +v32-v4+ +v32-v32+)
-                   (vis-bits-32 c +v32-v0+ +v32-v33+ +v32-v93+)
-                   ,prev-in-word ,words ,any-event ,starts-with-vis)
+                   0 ,prev-in-word ,words ,any-event ,starts-with-vis)
                   ,@(when chars-p `((incf ,chars 32))))
                 (%word-avx2-non-ascii ,sap i c hi-mask ,word-state
                   ,prev-in-word ,words ,any-event ,starts-with-vis
@@ -2337,7 +2346,7 @@ say what else is counted."
 #+wc-avx512
 (defmacro %word-avx512-burst
     (sap i loop-end word-state prev-in-word words any-event starts-with-vis
-      lines chars ws-lut lf-vec v33 v93 v7f lines-p chars-p)
+      lines chars ws-lut lf-vec v7f lines-p chars-p)
   "Count blocks of 256 ASCII bytes from I on, for as long as they come.
 LINES-P and CHARS-P say what else is counted."
   `(loop while (and (zerop ,word-state) (<= (+ ,i 256) ,loop-end))
@@ -2361,22 +2370,18 @@ LINES-P and CHARS-P say what else is counted."
                                                               ,lf-vec))
                                    (popcount64
                                     (line-bits-512 c3 ,lf-vec))))))
-                    (step-3state-64! (ws-bits-512 c0 ,ws-lut)
-                                     (vis-bits-512 c0 ,v33 ,v93)
-                                     ,prev-in-word ,words ,any-event
-                                     ,starts-with-vis)
-                    (step-3state-64! (ws-bits-512 c1 ,ws-lut)
-                                     (vis-bits-512 c1 ,v33 ,v93)
-                                     ,prev-in-word ,words ,any-event
-                                     ,starts-with-vis)
-                    (step-3state-64! (ws-bits-512 c2 ,ws-lut)
-                                     (vis-bits-512 c2 ,v33 ,v93)
-                                     ,prev-in-word ,words ,any-event
-                                     ,starts-with-vis)
-                    (step-3state-64! (ws-bits-512 c3 ,ws-lut)
-                                     (vis-bits-512 c3 ,v33 ,v93)
-                                     ,prev-in-word ,words ,any-event
-                                     ,starts-with-vis)
+                    (step-ascii-64! (ws-bits-512 c0 ,ws-lut)
+                                    #xFFFFFFFFFFFFFFFF ,prev-in-word
+                                    ,words ,any-event ,starts-with-vis)
+                    (step-ascii-64! (ws-bits-512 c1 ,ws-lut)
+                                    #xFFFFFFFFFFFFFFFF ,prev-in-word
+                                    ,words ,any-event ,starts-with-vis)
+                    (step-ascii-64! (ws-bits-512 c2 ,ws-lut)
+                                    #xFFFFFFFFFFFFFFFF ,prev-in-word
+                                    ,words ,any-event ,starts-with-vis)
+                    (step-ascii-64! (ws-bits-512 c3 ,ws-lut)
+                                    #xFFFFFFFFFFFFFFFF ,prev-in-word
+                                    ,words ,any-event ,starts-with-vis)
                     ,@(when chars-p `((incf ,chars 256)))
                     (incf ,i 256))
                   (return)))))
@@ -2554,7 +2559,7 @@ characters are counted."
 #+wc-avx512
 (defmacro %word-avx512-non-ascii
     (sap i c m-ascii word-state prev-in-word words any-event starts-with-vis
-      posixly-correct ws-lut v33 v93 ws-hi-lut ws-lo-lut chars chars-p)
+      posixly-correct ws-lut ws-hi-lut ws-lo-lut chars chars-p)
   "Count the block C, which has bytes over 127 or follows such a block.
 M-ASCII marks the other bytes.  CHARS-P says if characters are counted."
   `(let* ((lo-nib (avx512bw:u8.64-and ,c +utf8-v0f+))
@@ -2585,8 +2590,7 @@ M-ASCII marks the other bytes.  CHARS-P says if characters are counted."
            (%eq-mask-64 ,c +utf8-vc2+))
           (ws-ascii (if (zerop ,m-ascii) 0
                         (ws-bits-512 ,c ,ws-lut)))
-          (vis-ascii (if (zerop ,m-ascii) 0
-                         (vis-bits-512 ,c ,v33 ,v93))))
+          (vis-ascii (logxor ,m-ascii ws-ascii)))
      (declare (type avx512bw:u8.64 lo-nib hi-nib vis-tag)
               (type (unsigned-byte 64)
                     guar-lead m-00-9f m-00-bf m-00-c1 m-00-df
@@ -2609,7 +2613,7 @@ M-ASCII marks the other bytes.  CHARS-P says if characters are counted."
 #+wc-avx512
 (defmacro %word-avx512-step
     (sap i loop-end word-state prev-in-word words any-event starts-with-vis
-      lines chars posixly-correct ws-lut lf-vec v33 v93 v7f ws-hi-lut
+      lines chars posixly-correct ws-lut lf-vec v7f ws-hi-lut
       ws-lo-lut lines-p chars-p)
   "Count the block of 64 bytes at I, if there is one.  LINES-P and CHARS-P
 say what else is counted."
@@ -2623,14 +2627,13 @@ say what else is counted."
        (if (and (zerop ,word-state)
                 (= m-ascii #xFFFFFFFFFFFFFFFF))
            (progn
-             (step-3state-64! (ws-bits-512 c ,ws-lut)
-                              (vis-bits-512 c ,v33 ,v93)
-                              ,prev-in-word ,words
-                              ,any-event ,starts-with-vis)
+             (step-ascii-64! (ws-bits-512 c ,ws-lut) #xFFFFFFFFFFFFFFFF
+                             ,prev-in-word ,words
+                             ,any-event ,starts-with-vis)
              ,@(when chars-p `((incf ,chars 64))))
            (%word-avx512-non-ascii ,sap ,i c m-ascii ,word-state
              ,prev-in-word ,words ,any-event ,starts-with-vis
-             ,posixly-correct ,ws-lut ,v33 ,v93 ,ws-hi-lut ,ws-lo-lut ,chars
+             ,posixly-correct ,ws-lut ,ws-hi-lut ,ws-lo-lut ,chars
              ,chars-p))
      (incf ,i 64))))
 
@@ -2666,8 +2669,6 @@ LINES-P and CHARS-P say if lines and characters are counted."
      (let ((loop-end (logandc2 size 63))
            (ws-lut +ws-lut+)
            (lf-vec +lf-vec+)
-           (v33 +ascii-33-vec+)
-           (v93 +ascii-93-vec+)
            (v7f +utf8-v7f+)
            (ws-hi-lut (if posixly-correct
                           +utf8-ws-posix-hi-lut+
@@ -2683,7 +2684,7 @@ LINES-P and CHARS-P say if lines and characters are counted."
            (starts-with-vis 0)
            (word-state (logand init-state #xFFFFFF)))
        (declare (type fixnum loop-end)
-                (type avx512bw:u8.64 ws-lut lf-vec v33 v93 v7f
+                (type avx512bw:u8.64 ws-lut lf-vec v7f
                       ws-hi-lut ws-lo-lut)
                 (type (unsigned-byte 62) lines words chars)
                 (type bit prev-in-word any-event starts-with-vis)
@@ -2694,11 +2695,11 @@ LINES-P and CHARS-P say if lines and characters are counted."
          (loop while (< i loop-end) do
            ;; Tier-0 256B unrolled ASCII burst
            (%word-avx512-burst sap i loop-end word-state prev-in-word words
-             any-event starts-with-vis lines chars ws-lut lf-vec v33 v93 v7f
+             any-event starts-with-vis lines chars ws-lut lf-vec v7f
              ,lines ,chars)
            (%word-avx512-step sap i loop-end word-state prev-in-word words
              any-event starts-with-vis lines chars posixly-correct ws-lut
-             lf-vec v33 v93 v7f ws-hi-lut ws-lo-lut ,lines ,chars)))
+             lf-vec v7f ws-hi-lut ws-lo-lut ,lines ,chars)))
        (%word-avx512-finish sap loop-end size words chars lines prev-in-word
          any-event starts-with-vis word-state posixly-correct ,lines ,chars))))
 

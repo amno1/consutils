@@ -49,15 +49,12 @@
        (declare (type (unsigned-byte 64) ,c x sub space lo ge9 gt13 range))
        (logior space range))))
 
-(defmacro gen-ascii-vis-mask (chunk)
-  (let ((c (gensym "CHUNK")))
-    `(let* ((,c ,chunk)
-            ;; 33 <= b <= 126 (#x21..#x7E): bit 7 must be 0, lo in 33..126
-            (lo (logand ,c #x7F7F7F7F7F7F7F7F))
-            (ge33 (ldb (byte 64 0) (+ lo #x5F5F5F5F5F5F5F5F)))
-            (eq127 (ldb (byte 64 0) (+ lo #x0101010101010101))))
-       (declare (type (unsigned-byte 64) ,c lo ge33 eq127))
-       (logand (logandc2 ge33 (logior eq127 ,c)) #x8080808080808080))))
+;; As in GNU wc, a byte that is not white space is part of a word.  That
+;; includes the control bytes.
+(defmacro gen-ascii-vis-mask (chunk ws)
+  "The lanes of CHUNK with an ASCII byte that the white space mask WS lacks."
+  ;; WS lanes are always ASCII, so XOR takes them away.
+  `(logxor (logandc2 #x8080808080808080 ,chunk) ,ws))
 
 (defmacro pack-msb-bits-8 (mask)
   `(the (unsigned-byte 8)
