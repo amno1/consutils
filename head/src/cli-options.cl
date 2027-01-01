@@ -142,8 +142,8 @@ LINES says whether it is a number of lines or of bytes."
   "Apply ARG, such as -5 or -3kq, to CONFIG."
   (declare (type head-config config)
            (type simple-string arg))
-  ;; The multiplier is kept as a string to join to the digits.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; An old form is read once, so the general search is fast enough.
+  (declare (notinline position-if-not))
   (let* ((end (or (position-if-not #'digit-char-p arg :start 1) (length arg)))
          (multiplier nil))
     (declare (type fixnum end))

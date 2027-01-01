@@ -30,8 +30,6 @@
 Returns true unless the input could not be read."
   (declare (type head-config config)
            (type fixnum fd))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno)
       (head-fd fd 1 (head-config-count config)
                (and (head-config-lines config) (head-config-delim config))
@@ -60,8 +58,8 @@ diagnostic."
 printed.  Returns whether all went well and whether a header is still due."
   (declare (type head-config config)
            (type string file))
-  ;; The file name is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; A file name is compared once per file, with the general STRING=.
+  (declare (notinline string=))
   ;; With standard input closed, a file can be opened as descriptor 0, so the
   ;; name tells whether it is standard input.
   (let* ((fd (%open-input file))

@@ -61,8 +61,6 @@
   "Copy the first COUNT lines of IN to OUT.  DELIM ends a line."
   (declare (type fixnum in out count)
            (type (unsigned-byte 8) delim))
-  ;; The buffer address and the errno are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((buffer (alloc-pages +largest-read+)))
     (unwind-protect (%copy-lines in out count delim buffer)
       (%free buffer))))
@@ -72,14 +70,12 @@
 (defun %file-position (in)
   "Return the position and size of IN if it is a regular file, else NIL."
   (declare (type fixnum in))
-  ;; The status is a structure with boxed fields.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((status (fd-status in)))
     (when (and status
                (not *presume-input-pipe*)
                (mode-type-p (file-status-mode status) +s-ifreg+))
       (values (seek in 0 sb-posix:seek-cur)
-              (file-status-size status)))))
+              (the fixnum (file-status-size status))))))
 
 ;; Some files, as in /proc, do not tell their size.  GNU head therefore trusts
 ;; only a size larger than a block, and reads smaller files like a pipe.
@@ -101,8 +97,6 @@
 (defun %all-but-last (in out count delim)
   "Copy IN to OUT but for its last COUNT lines or bytes."
   (declare (type fixnum in out count))
-  ;; The position and size of a file are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (start size) (%file-position in)
     (if (and start (> (the fixnum size) +page-size+))
         (%elide-in-file in out count delim start size)
