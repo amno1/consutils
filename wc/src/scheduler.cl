@@ -91,9 +91,7 @@ END."
            (type (member :generic :avx2 :avx512) implementation)
            (type sb-sys:system-area-pointer buf-sap)
            (type boolean utf8-words-p posixly-correct)
-           (optimize (speed 3) (safety 1))
-           ;; The SAP is boxed at the full call to DISPATCH-KERNEL.
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (optimize (speed 3) (safety 1)))
   (%clear-prepad buf-sap)
   (let ((t-lines 0)
         (t-words 0)
@@ -118,9 +116,10 @@ END."
         (when (= n 0) (return))
         (when (> n 0)
           (multiple-value-bind (l w c end-w c-any c-first end-u)
-              (dispatch-kernel implementation dispatch-mask char-mode
-                               buf-sap n cur-in-word utf8-state
-                               utf8-words-p posixly-correct)
+              (with-boxing
+                (dispatch-kernel implementation dispatch-mask char-mode
+                                 buf-sap n cur-in-word utf8-state
+                                 utf8-words-p posixly-correct))
             (incf t-lines l)
             (incf t-words w)
             (incf t-chars c)
@@ -181,9 +180,7 @@ and bytes, and why reading failed, if it did."
            (type (unsigned-byte 3) dispatch-mask)
            (type (member nil :chars :chars-strict) char-mode)
            (type (member :generic :avx2 :avx512) implementation)
-           (type boolean utf8-words-p posixly-correct)
-           ;; The SAP is boxed at the full call to DISPATCH-KERNEL.
-           (sb-ext:muffle-conditions sb-ext:compiler-note))
+           (type boolean utf8-words-p posixly-correct))
   (let ((size (max 64 buf-size))
         (prev-in-word 0)
         (prev-utf8-state 0)
@@ -205,9 +202,10 @@ and bytes, and why reading failed, if it did."
           (incf t-bytes n)
           (when (> dispatch-mask 0)
             (multiple-value-bind (l w c end-in-word any first end-utf8)
-                (dispatch-kernel implementation dispatch-mask char-mode
-                                 sap n prev-in-word prev-utf8-state
-                                 utf8-words-p posixly-correct)
+                (with-boxing
+                  (dispatch-kernel implementation dispatch-mask char-mode
+                                   sap n prev-in-word prev-utf8-state
+                                   utf8-words-p posixly-correct))
               (declare (ignore any first))
               (incf t-lines l)
               (incf t-words w)

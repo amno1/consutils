@@ -36,6 +36,8 @@
 (defpackage #:wordcount.api
   (:use #:cl #+wc-avx2 #:sb-simd-avx2)
   (:import-from #:conslib.common
+   #:seek
+   #:with-boxing
    #:fpopcount
    #:ftzcnt
    #:%setlocale
