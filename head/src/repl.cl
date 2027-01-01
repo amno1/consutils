@@ -98,19 +98,20 @@ A negative LINES or BYTES returns all but the last that many.
 
 A string gives a string.  BYTES counts the bytes of its UTF-8 form, and a
 character that is cut in two becomes a question mark."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((number (or bytes lines 10))
-         (count (min (abs number) most-positive-fixnum))
-         (delim (and (not bytes) (if zero-terminated 0 10))))
-    (conslib.lastn:input-part
-     input
-     (lambda (octets)
-       (values 0
-               (conslib.lastn:skip-units
-                octets
-                (if (minusp number)
-                    (max 0 (- (conslib.lastn:count-units octets delim) count))
-                    count)
-                delim))))))
+  (declare (type (or null integer) lines)
+           (type (or null integer) bytes))
+  (let ((delim (and (not bytes) (if zero-terminated 0 10))))
+    (multiple-value-bind (count elide) (%count-and-sign (or bytes lines 10))
+      (conslib.lastn:input-part
+       input
+       (lambda (octets)
+         (values 0
+                 (conslib.lastn:skip-units
+                  octets
+                  (if elide
+                      (max 0 (- (the fixnum
+                                     (conslib.lastn:count-units octets delim))
+                                count))
+                      count)
+                  delim)))))))
 ;;; repl.cl ends here
