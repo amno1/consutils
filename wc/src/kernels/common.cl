@@ -402,17 +402,17 @@ HI-MASK the bytes over 127."
   (declaim (type s8.32 +v32-m64+ +v32-m96+ +v32-m112+
                  +v32-m63+ +v32-m33+ +v32-m17+ +v32-m12+)
            (type u8.32 +v32-e0+ +v32-ed+ +v32-f0+ +v32-f4+))
-  (sb-ext:defglobal +v32-m64+ (s8.32 -64))
-  (sb-ext:defglobal +v32-m96+ (s8.32 -96))
-  (sb-ext:defglobal +v32-m112+ (s8.32 -112))
-  (sb-ext:defglobal +v32-m63+ (s8.32 -63))
-  (sb-ext:defglobal +v32-m33+ (s8.32 -33))
-  (sb-ext:defglobal +v32-m17+ (s8.32 -17))
-  (sb-ext:defglobal +v32-m12+ (s8.32 -12))
-  (sb-ext:defglobal +v32-e0+ (u8.32 #xE0))
-  (sb-ext:defglobal +v32-ed+ (u8.32 #xED))
-  (sb-ext:defglobal +v32-f0+ (u8.32 #xF0))
-  (sb-ext:defglobal +v32-f4+ (u8.32 #xF4))
+  (define-symbol-macro +v32-m64+ (s8.32 -64))
+  (define-symbol-macro +v32-m96+ (s8.32 -96))
+  (define-symbol-macro +v32-m112+ (s8.32 -112))
+  (define-symbol-macro +v32-m63+ (s8.32 -63))
+  (define-symbol-macro +v32-m33+ (s8.32 -33))
+  (define-symbol-macro +v32-m17+ (s8.32 -17))
+  (define-symbol-macro +v32-m12+ (s8.32 -12))
+  (define-symbol-macro +v32-e0+ (u8.32 #xE0))
+  (define-symbol-macro +v32-ed+ (u8.32 #xED))
+  (define-symbol-macro +v32-f0+ (u8.32 #xF0))
+  (define-symbol-macro +v32-f4+ (u8.32 #xF4))
 
   (defmacro utf8-validate-32 (chunk state)
     (let ((c (gensym "C"))
@@ -816,50 +816,47 @@ counting C1 controls and whitespace."
                  +v32-ws-posix-hi-lut+ +v32-ws-posix-lo-lut+
                  +v32-vis-hi-lut+ +v32-vis-lo-lut+
                  +v32-v0f+ +v32-vc2+ +v32-ve1+ +v32-ve2+ +v32-ve3+
-                 +v32-v0+ +v32-v9+ +v32-v4+ +v32-v10+ +v32-v32+ +v32-v33+
-                 +v32-v93+ +v32-va0+ +v32-v8c+ +v32-v0e+ +v32-v94+ +v32-v17+))
-  (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-    (sb-ext:defglobal +v32-ws-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 nil)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
-    (sb-ext:defglobal +v32-ws-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 nil)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
-    (sb-ext:defglobal +v32-ws-posix-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 t)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
-    (sb-ext:defglobal +v32-ws-posix-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 t)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
-    (sb-ext:defglobal +v32-vis-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-vis-lut16)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
-    (sb-ext:defglobal +v32-vis-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-vis-lut16)))
-          `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi)))))
-  (sb-ext:defglobal +v32-v0f+ (u8.32 #x0F))
-  (sb-ext:defglobal +v32-vc2+ (u8.32 #xC2))
-  (sb-ext:defglobal +v32-ve1+ (u8.32 #xE1))
-  (sb-ext:defglobal +v32-ve2+ (u8.32 #xE2))
-  (sb-ext:defglobal +v32-ve3+ (u8.32 #xE3))
-  (sb-ext:defglobal +v32-v0+  (u8.32 0))
-  (sb-ext:defglobal +v32-v9+  (u8.32 9))
-  (sb-ext:defglobal +v32-v4+  (u8.32 4))
-  (sb-ext:defglobal +v32-v10+ (u8.32 #x0A))
-  (sb-ext:defglobal +v32-v32+ (u8.32 32))
-  (sb-ext:defglobal +v32-v33+ (u8.32 33))
-  (sb-ext:defglobal +v32-v93+ (u8.32 93))
-  (sb-ext:defglobal +v32-va0+ (u8.32 #xA0))
-  (sb-ext:defglobal +v32-v8c+ (u8.32 #x8C))
-  (sb-ext:defglobal +v32-v0e+ (u8.32 #x0E))
-  (sb-ext:defglobal +v32-v94+ (u8.32 #x94))
-  (sb-ext:defglobal +v32-v17+ (u8.32 #x17)))
+                 +v32-v0+ +v32-v9+ +v32-v4+ +v32-v10+ +v32-v32+
+                 +v32-va0+ +v32-v8c+ +v32-v0e+ +v32-v94+ +v32-v17+))
+  (define-symbol-macro +v32-ws-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 nil)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-ws-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 nil)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-ws-posix-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 t)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-ws-posix-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 t)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-vis-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-vis-lut16)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-vis-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-vis-lut16)))
+        `(avx2:u8.32! (sb-ext:%make-simd-pack-256-ub64 ,lo ,hi ,lo ,hi))))
+  (define-symbol-macro +v32-v0f+ (u8.32 #x0F))
+  (define-symbol-macro +v32-vc2+ (u8.32 #xC2))
+  (define-symbol-macro +v32-ve1+ (u8.32 #xE1))
+  (define-symbol-macro +v32-ve2+ (u8.32 #xE2))
+  (define-symbol-macro +v32-ve3+ (u8.32 #xE3))
+  (define-symbol-macro +v32-v0+  (u8.32 0))
+  (define-symbol-macro +v32-v9+  (u8.32 9))
+  (define-symbol-macro +v32-v4+  (u8.32 4))
+  (define-symbol-macro +v32-v10+ (u8.32 #x0A))
+  (define-symbol-macro +v32-v32+ (u8.32 32))
+  (define-symbol-macro +v32-va0+ (u8.32 #xA0))
+  (define-symbol-macro +v32-v8c+ (u8.32 #x8C))
+  (define-symbol-macro +v32-v0e+ (u8.32 #x0E))
+  (define-symbol-macro +v32-v94+ (u8.32 #x94))
+  (define-symbol-macro +v32-v17+ (u8.32 #x17)))
 
 #+wc-avx512
 (progn
