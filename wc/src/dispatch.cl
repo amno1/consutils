@@ -49,7 +49,8 @@ arguments that are bound where this form is used."
   `(macrolet ((plain (name)
                 `(kernel-call ,name implementation sap size))
               (worded (name)
-                `(kernel-call ,name implementation sap size init-in-word))
+                `(kernel-call ,name implementation sap size init-in-word
+                              posixly-correct))
               (stateful (name)
                 `(kernel-call ,name implementation sap size init-in-word
                               init-utf8-state posixly-correct))

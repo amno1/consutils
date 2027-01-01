@@ -28,7 +28,8 @@
 
 ;;; Generic implementation
 
-(def-swar-kernel count-lines-words-and-chars-ascii (sap size init-in-word)
+(def-swar-kernel count-lines-words-and-chars-ascii
+    (sap size init-in-word &optional (posixly-correct nil))
   :lines t :words t :chars t)
 
 (def-utf8-word-swar-kernel count-lines-words-and-chars-utf8
@@ -65,8 +66,9 @@
 
 #-wc-avx2
 (progn
-  (defun count-lines-words-and-chars-ascii-avx2 (sap size init-in-word)
-    (count-lines-words-and-chars-ascii sap size init-in-word))
+  (defun count-lines-words-and-chars-ascii-avx2
+      (sap size init-in-word &optional (posixly-correct nil))
+    (count-lines-words-and-chars-ascii sap size init-in-word posixly-correct))
   (defun count-lines-words-and-chars-utf8-avx2
       (sap size init-in-word &optional (init-utf8-state 0)
            (posixly-correct nil))
@@ -79,13 +81,16 @@
                                              init-utf8-state posixly-correct)))
 
 #+wc-avx2
-(defun count-lines-words-and-chars-ascii-avx2 (sap size init-in-word)
+(defun count-lines-words-and-chars-ascii-avx2
+    (sap size init-in-word &optional (posixly-correct nil))
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum size)
            (type bit init-in-word)
+           (type boolean posixly-correct)
            (optimize (speed 3) (safety 1)))
   (multiple-value-bind (lines words _ end any first)
-      (count-lines-and-words-ascii-avx2 sap size init-in-word)
+      (count-lines-and-words-ascii-avx2 sap size init-in-word
+                                        posixly-correct)
     (declare (ignore _))
     (values lines words size end any first)))
 
@@ -109,9 +114,10 @@
                                            init-utf8-state posixly-correct))
 
 #+wc-avx512
-(defun count-lines-words-and-chars-ascii-avx512 (sap size init-in-word)
+(defun count-lines-words-and-chars-ascii-avx512
+    (sap size init-in-word &optional (posixly-correct nil))
   (multiple-value-bind (lines words chars end any first)
-      (count-lines-and-words-512 sap size init-in-word)
+      (count-lines-and-words-512 sap size init-in-word posixly-correct)
     (declare (ignore chars))
     (values lines words size end any first)))
 

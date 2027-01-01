@@ -27,8 +27,8 @@
 
 ;;; Generic implementation
 
-(def-swar-kernel count-words-and-chars-ascii (sap size init-in-word) :words t
-                 :chars t)
+(def-swar-kernel count-words-and-chars-ascii
+    (sap size init-in-word &optional (posixly-correct nil)) :words t :chars t)
 
 (def-utf8-word-swar-kernel count-words-and-chars-utf8 :chars t)
 
@@ -62,8 +62,9 @@
 
 #-wc-avx2
 (progn
-  (defun count-words-and-chars-ascii-avx2 (sap size init-in-word)
-    (count-words-and-chars-ascii sap size init-in-word))
+  (defun count-words-and-chars-ascii-avx2
+      (sap size init-in-word &optional (posixly-correct nil))
+    (count-words-and-chars-ascii sap size init-in-word posixly-correct))
   (defun count-words-and-chars-utf8-avx2
       (sap size init-in-word &optional (init-utf8-state 0)
            (posixly-correct nil))
@@ -76,13 +77,15 @@
                                        posixly-correct)))
 
 #+wc-avx2
-(defun count-words-and-chars-ascii-avx2 (sap size init-in-word)
+(defun count-words-and-chars-ascii-avx2
+    (sap size init-in-word &optional (posixly-correct nil))
   (declare (type sb-sys:system-area-pointer sap)
            (type fixnum size)
            (type bit init-in-word)
+           (type boolean posixly-correct)
            (optimize (speed 3) (safety 1)))
   (multiple-value-bind (_ words __ end any first)
-      (count-words-ascii-avx2 sap size init-in-word)
+      (count-words-ascii-avx2 sap size init-in-word posixly-correct)
     (declare (ignore _ __))
     (values nil words size end any first)))
 
@@ -105,9 +108,10 @@
                                      posixly-correct))
 
 #+wc-avx512
-(defun count-words-and-chars-ascii-avx512 (sap size init-in-word)
+(defun count-words-and-chars-ascii-avx512
+    (sap size init-in-word &optional (posixly-correct nil))
   (multiple-value-bind (lines words chars end any first)
-      (count-words-512 sap size init-in-word)
+      (count-words-512 sap size init-in-word posixly-correct)
     (declare (ignore lines chars))
     (values nil words size end any first)))
 

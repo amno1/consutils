@@ -103,7 +103,8 @@
 
 (defun random-buffer (n &key (seed 1))
   (let ((state (sb-ext:seed-random-state seed))
-        (chars #(32 9 10 11 12 13 65 97 46 44 48 49 50 51 33 63 10 32 32 9)))
+        (chars #(32 9 10 11 12 13 65 97 46 44 48 49 50 51 33 63 10 32 32 9
+                 0 1 127 128 160 160 255)))
     (make-array n :element-type '(unsigned-byte 8)
                   :initial-contents (loop repeat n
                                           collect (aref chars
@@ -250,7 +251,11 @@
 ;; one PARACHUTE test per kernel
 
 (defparameter *ascii-ids* (ids *ascii-buffers*))
-(defparameter *ascii-ws-ids* (ws-ids *ascii-buffers*))
+;; Each buffer once as it is and once under POSIXLY_CORRECT.
+(defparameter *ascii-ws-ids*
+  (append (ws-ids *ascii-buffers*)
+          (loop for (bytes . ws) in *ascii-buffers*
+                collect (register bytes ws t))))
 (defparameter *utf8-ids* (ids *utf8-buffers*))
 (defparameter *utf8-ws-ids* (ws-ids *utf8-buffers*))
 (defparameter *utf8-strict-ids* (ids *utf8-strict-buffers*))
@@ -438,57 +443,73 @@
          (loop for b across item do (vector-push-extend b out)))))
     (coerce out '(simple-array (unsigned-byte 8) (*)))))
 
-(parachute:define-test three-state-associative-word-engine
-  ;; Transparent bytes in ASCII mode must not split words or count as words.
+(defun bytewise-words (bytes in-word posixly)
+  "Count one byte at a time the words that start in BYTES, as the C locale
+has them.  IN-WORD is 1 when the byte before BYTES is in a word."
+  (loop with inside = (= in-word 1)
+        for byte across bytes
+        for space = (or (= byte 32)
+                        (<= 9 byte 13)
+                        (and (= byte #xA0) (not posixly)))
+        count (not (or space inside))
+        do (setf inside (not space))))
+
+(parachute:define-test c-locale-words-match-a-bytewise-count
+  (dolist (id *ascii-ws-ids*)
+    (destructuring-bind (bytes in-word &optional posixly) (aref *cases* id)
+      (with-sap-from-bytes (sap bytes)
+        (dolist (impl '(:generic #+wc-avx2 :avx2 #+wc-avx512 :avx512))
+          (dolist (mask (list +test-mask-words+
+                              (logior +test-mask-lines+ +test-mask-words+)))
+            (parachute:is = (bytewise-words bytes in-word posixly)
+                          (nth-value 1 (dispatch-kernel
+                                        impl mask nil sap (length bytes)
+                                        in-word 0 nil posixly)))))))))
+
+(parachute:define-test c-locale-word-engine
+  ;; As in GNU wc, only white space ends a word in the C locale, so control
+  ;; bytes and bytes over 127 are parts of words.  White space is 9 to 13, 32
+  ;; and #xA0, which POSIXLY_CORRECT takes away.
   (dolist (impl '(:generic #+wc-avx2 :avx2 #+wc-avx512 :avx512))
-    (dolist (pair (list (list #(#x61 #x00 #x62) 1 1 1)          ; "a\0b"
-                        (list #(#x00 #x01 #x7F #xFF) 0 0 0)     ; all transparent
-                        (list #(#x20 #x00 #x62) 1 1 0)          ; " \0b"
-                        (list #(#x61 #x00 #x20) 1 0 1)          ; "a\0 "
-                        (list #(#x61 #x08 #x0E #x1F #x62) 1 1 1)))
-      (destructuring-bind (bytes want-w want-end want-sv) pair
+    ;; bytes, POSIXLY_CORRECT, words, ends in a word, starts in a word
+    (dolist (row (list (list #(#x61 #x00 #x62) nil 1 1 1)
+                       (list #(#x00 #x01 #x7F) nil 1 1 1)
+                       (list #(#x80 #xC0 #xFE #xFF) nil 1 1 1)
+                       (list #(#x61 #x85 #x62) nil 1 1 1)
+                       (list #(#x61 #xA0 #x62) nil 2 1 1)
+                       (list #(#x61 #xA0 #x62) t 1 1 1)
+                       (list #(#xA0 #x61) nil 1 1 0)
+                       ;; a borrow between lanes would take ! for a space
+                       (list #(#x61 #x20 #x21 #x20 #x62) nil 3 1 1)
+                       (list #(#x20 #x00 #x62) nil 1 1 0)
+                       (list #(#x61 #x00 #x20) nil 1 0 1)))
+      (destructuring-bind (bytes posixly want-words want-end want-first) row
         (with-sap-from-bytes (sap bytes)
-          (multiple-value-bind (l w c end any sv)
-              (dispatch-kernel impl +test-mask-words+ :chars sap (length bytes)
-                               0 0 nil nil)
+          (multiple-value-bind (l w c end any first)
+              (dispatch-kernel impl +test-mask-words+ nil sap (length bytes)
+                               0 0 nil posixly)
             (declare (ignore l c any))
-            (parachute:is = want-w w)
+            (parachute:is = want-words w)
             (parachute:is = want-end end)
-            (parachute:is = want-sv sv)))))
-    ;; All-transparent buffer must report any-event=0 and end-in-word=0
-    (let ((trans (make-array 140 :element-type '(unsigned-byte 8)
-                                 :initial-element #x00)))
-      (setf (aref trans 0) #x01
-            (aref trans 64) #x7F
-            (aref trans 128) #xFE)
-      (with-sap-from-bytes (sap trans)
-        (multiple-value-bind (l w c end any sv)
-            (dispatch-kernel impl +test-mask-words+ :chars sap (length trans)
-                             0 0 nil nil)
-          (declare (ignore l c))
-          (parachute:is = 0 w)
-          (parachute:is = 0 end)
-          (parachute:is = 0 any)
-          (parachute:is = 0 sv))))
-    ;; Associative split test across transparent run bridging > 64 bytes
-    (let ((buf (make-array 160 :element-type '(unsigned-byte 8)
-                               :initial-element #x00)))
-      (setf (aref buf 0) (char-code #\a)
-            (aref buf 159) (char-code #\b))
+            (parachute:is = want-first first)))))
+    ;; Two parts put together count what the whole does.
+    (let ((buf (random-buffer 1100 :seed 7)))
       (with-sap-from-bytes (sap buf)
-        (dolist (split '(1 32 63 64 65 80 127 128 159))
-          (let ((c1 (multiple-value-list
-                     (dispatch-kernel impl +test-mask-words+ :chars sap split
-                                      0 0 nil nil)))
-                (c2 (multiple-value-list
-                     (dispatch-kernel impl +test-mask-words+ :chars
-                                      (sb-sys:sap+ sap split) (- 160 split)
-                                      0 0 nil nil))))
-            (let ((merged (%merge-two-chunks +test-mask-words+ c1 c2)))
-              (parachute:is = 1 (second merged))
-              (parachute:is = 1 (fourth merged))
-              (parachute:is = 1 (fifth merged))
-              (parachute:is = 1 (sixth merged)))))))))
+        (let ((whole (multiple-value-list
+                      (dispatch-kernel impl +test-mask-words+ nil sap 1100
+                                       0 0 nil nil))))
+          (dolist (split '(1 31 32 33 63 64 65 127 128 129 511 512 513 1099))
+            (let ((merged (%merge-two-chunks
+                           +test-mask-words+
+                           (multiple-value-list
+                            (dispatch-kernel impl +test-mask-words+ nil sap
+                                             split 0 0 nil nil))
+                           (multiple-value-list
+                            (dispatch-kernel impl +test-mask-words+ nil
+                                             (sb-sys:sap+ sap split)
+                                             (- 1100 split) 0 0 nil nil)))))
+              (parachute:is = (second whole) (second merged))
+              (parachute:is = (fourth whole) (fourth merged)))))))))
 
 (parachute:define-test utf8-word-classification-and-posixly-correct
   (let ((ws-separators '(#x00A0 #x1680 #x2000 #x2001 #x2002 #x2003 #x2004
