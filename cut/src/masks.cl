@@ -438,7 +438,6 @@ SAP[BASE..BASE+64) (with LIMIT >= BASE+66) into WS. Returns (VALUES WS CARRY)."
 (defmacro %loaded-ge-mask/tier (tier v0 v1 threshold)
   "64-bit mask of bytes >= THRESHOLD (compile-time constant in 128..255) in
 V0/V1."
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((thr (the (integer 128 255) threshold)))
     (case tier
       (:avx512
@@ -464,7 +463,7 @@ V0/V1."
        (let ((acc (gensym "ACC"))
              (k (gensym "K"))
              (m (gensym "M"))
-             (add-const (* (- 256 thr) #x0101010101010101)))
+             (add-const `(* ,(- 256 thr) #x0101010101010101)))
          `(let ((,acc 0))
             (declare (type (unsigned-byte 64) ,acc))
             ,@(loop for off from 0 below 64 by 8
