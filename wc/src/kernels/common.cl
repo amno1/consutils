@@ -470,69 +470,65 @@ HI-MASK the bytes over 127."
            (optimize (speed 3) (safety 1)))
   (the (unsigned-byte 64) (fpopcount m)))
 
+;;; The vector constants are symbol macros, so that each use is a constant in
+;;; the code, which SBCL can load with a broadcast.  A global would be a boxed
+;;; object on the heap, where a vector load can straddle a cache line.
 #+wc-avx512
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (sb-ext:defglobal +ws-lut+
-    (avx512bw:u8.64!
-     (sb-ext:%make-simd-pack-512-ub64
-      #x20 #x0d0c0b0a0900
-      #x20 #x0d0c0b0a0900
-      #x20 #x0d0c0b0a0900
-      #x20 #x0d0c0b0a0900))))
+(define-symbol-macro +ws-lut+
+  (avx512bw:u8.64!
+   (sb-ext:%make-simd-pack-512-ub64
+    #x20 #x0d0c0b0a0900
+    #x20 #x0d0c0b0a0900
+    #x20 #x0d0c0b0a0900
+    #x20 #x0d0c0b0a0900)))
 
 #+wc-avx512
-(sb-ext:defglobal +lf-vec+
+(define-symbol-macro +lf-vec+
   (avx512bw:u8.64 10))
 
 #+wc-avx512
-(sb-ext:defglobal +cont-c0+
+(define-symbol-macro +cont-c0+
   (avx512bw:u8.64 #xC0))
 
 #+wc-avx512
-(sb-ext:defglobal +cont-80+
+(define-symbol-macro +cont-80+
   (avx512bw:u8.64 #x80))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-v7f+  (avx512bw:u8.64 #x7F))
+(define-symbol-macro +utf8-v7f+  (avx512bw:u8.64 #x7F))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-v8f+  (avx512bw:u8.64 #x8F))
+(define-symbol-macro +utf8-v8f+  (avx512bw:u8.64 #x8F))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-v9f+  (avx512bw:u8.64 #x9F))
+(define-symbol-macro +utf8-v9f+  (avx512bw:u8.64 #x9F))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vbf+  (avx512bw:u8.64 #xBF))
+(define-symbol-macro +utf8-vbf+  (avx512bw:u8.64 #xBF))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vc1+  (avx512bw:u8.64 #xC1))
+(define-symbol-macro +utf8-vc1+  (avx512bw:u8.64 #xC1))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vdf+  (avx512bw:u8.64 #xDF))
+(define-symbol-macro +utf8-vdf+  (avx512bw:u8.64 #xDF))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vef+  (avx512bw:u8.64 #xEF))
+(define-symbol-macro +utf8-vef+  (avx512bw:u8.64 #xEF))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vf4+  (avx512bw:u8.64 #xF4))
+(define-symbol-macro +utf8-vf4+  (avx512bw:u8.64 #xF4))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-ve0+  (avx512bw:u8.64 #xE0))
+(define-symbol-macro +utf8-ve0+  (avx512bw:u8.64 #xE0))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-ved+  (avx512bw:u8.64 #xED))
+(define-symbol-macro +utf8-ved+  (avx512bw:u8.64 #xED))
 
 #+wc-avx512
-(sb-ext:defglobal +utf8-vf0+  (avx512bw:u8.64 #xF0))
+(define-symbol-macro +utf8-vf0+  (avx512bw:u8.64 #xF0))
 
 #+wc-avx512
-(sb-ext:defglobal +ascii-33-vec+ (avx512bw:u8.64 33))
-
-#+wc-avx512
-(sb-ext:defglobal +ascii-93-vec+ (avx512bw:u8.64 93))
-
-#+wc-avx512
-(declaim (inline ws-bits-512 vis-bits-512))
+(declaim (inline ws-bits-512))
 
 #+wc-avx512
 (defun ws-bits-512 (chunk ws-lut)
@@ -878,62 +874,61 @@ counting C1 controls and whitespace."
                  +utf8-v00+ +utf8-v01+ +utf8-v02+ +utf8-v0c+ +utf8-v10+
                  +utf8-v20+ +utf8-v30+ +utf8-v40+ +utf8-v80+
                  +utf8-va0+ +utf8-v8c+ +utf8-v0e+ +utf8-v94+ +utf8-v17+))
-  (locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-    (sb-ext:defglobal +utf8-ws-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 nil)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi))))
-    (sb-ext:defglobal +utf8-ws-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 nil)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi))))
-    (sb-ext:defglobal +utf8-ws-posix-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 t)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi))))
-    (sb-ext:defglobal +utf8-ws-posix-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 t)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi))))
-    (sb-ext:defglobal +utf8-vis-hi-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 0 (%make-utf8-vis-lut16)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi))))
-    (sb-ext:defglobal +utf8-vis-lo-lut+
-      #.(multiple-value-bind (lo hi)
-            (%pack-lut16-ub64 (nth-value 1 (%make-utf8-vis-lut16)))
-          `(avx512bw:u8.64!
-            (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
-                                             ,hi)))))
-  (sb-ext:defglobal +utf8-v0f+ (avx512bw:u8.64 #x0F))
-  (sb-ext:defglobal +utf8-vc2+ (avx512bw:u8.64 #xC2))
-  (sb-ext:defglobal +utf8-ve1+ (avx512bw:u8.64 #xE1))
-  (sb-ext:defglobal +utf8-ve2+ (avx512bw:u8.64 #xE2))
-  (sb-ext:defglobal +utf8-ve3+ (avx512bw:u8.64 #xE3))
-  (sb-ext:defglobal +utf8-v00+ (avx512bw:u8.64 #x00))
-  (sb-ext:defglobal +utf8-v01+ (avx512bw:u8.64 #x01))
-  (sb-ext:defglobal +utf8-v02+ (avx512bw:u8.64 #x02))
-  (sb-ext:defglobal +utf8-v0c+ (avx512bw:u8.64 #x0C))
-  (sb-ext:defglobal +utf8-v10+ (avx512bw:u8.64 #x10))
-  (sb-ext:defglobal +utf8-v20+ (avx512bw:u8.64 #x20))
-  (sb-ext:defglobal +utf8-v30+ (avx512bw:u8.64 #x30))
-  (sb-ext:defglobal +utf8-v40+ (avx512bw:u8.64 #x40))
-  (sb-ext:defglobal +utf8-v80+ (avx512bw:u8.64 #x80))
-  (sb-ext:defglobal +utf8-va0+ (avx512bw:u8.64 #xA0))
-  (sb-ext:defglobal +utf8-v8c+ (avx512bw:u8.64 #x8C))
-  (sb-ext:defglobal +utf8-v0e+ (avx512bw:u8.64 #x0E))
-  (sb-ext:defglobal +utf8-v94+ (avx512bw:u8.64 #x94))
-  (sb-ext:defglobal +utf8-v17+ (avx512bw:u8.64 #x17)))
+  (define-symbol-macro +utf8-ws-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 nil)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-ws-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 nil)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-ws-posix-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-ws-lut16 t)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-ws-posix-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-ws-lut16 t)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-vis-hi-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 0 (%make-utf8-vis-lut16)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-vis-lo-lut+
+    #.(multiple-value-bind (lo hi)
+          (%pack-lut16-ub64 (nth-value 1 (%make-utf8-vis-lut16)))
+        `(avx512bw:u8.64!
+          (sb-ext:%make-simd-pack-512-ub64 ,lo ,hi ,lo ,hi ,lo ,hi ,lo
+                                           ,hi))))
+  (define-symbol-macro +utf8-v0f+ (avx512bw:u8.64 #x0F))
+  (define-symbol-macro +utf8-vc2+ (avx512bw:u8.64 #xC2))
+  (define-symbol-macro +utf8-ve1+ (avx512bw:u8.64 #xE1))
+  (define-symbol-macro +utf8-ve2+ (avx512bw:u8.64 #xE2))
+  (define-symbol-macro +utf8-ve3+ (avx512bw:u8.64 #xE3))
+  (define-symbol-macro +utf8-v00+ (avx512bw:u8.64 #x00))
+  (define-symbol-macro +utf8-v01+ (avx512bw:u8.64 #x01))
+  (define-symbol-macro +utf8-v02+ (avx512bw:u8.64 #x02))
+  (define-symbol-macro +utf8-v0c+ (avx512bw:u8.64 #x0C))
+  (define-symbol-macro +utf8-v10+ (avx512bw:u8.64 #x10))
+  (define-symbol-macro +utf8-v20+ (avx512bw:u8.64 #x20))
+  (define-symbol-macro +utf8-v30+ (avx512bw:u8.64 #x30))
+  (define-symbol-macro +utf8-v40+ (avx512bw:u8.64 #x40))
+  (define-symbol-macro +utf8-v80+ (avx512bw:u8.64 #x80))
+  (define-symbol-macro +utf8-va0+ (avx512bw:u8.64 #xA0))
+  (define-symbol-macro +utf8-v8c+ (avx512bw:u8.64 #x8C))
+  (define-symbol-macro +utf8-v0e+ (avx512bw:u8.64 #x0E))
+  (define-symbol-macro +utf8-v94+ (avx512bw:u8.64 #x94))
+  (define-symbol-macro +utf8-v17+ (avx512bw:u8.64 #x17)))
 
 (declaim (inline unicode-word-whitespace-code-p
                  unicode-word-visible-code-p
