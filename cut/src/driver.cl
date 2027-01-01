@@ -138,8 +138,6 @@ If NAME cannot be opened, write what OUT holds, print a message and return NIL."
   "Close standard input if it is one of NAMES.  Return true if that failed,
 after printing a message."
   (declare (type list names))
-  ;; The names are strings of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (and (member "-" names :test #'string=)
        (catch 'cut-exit
          (close-input-or-throw 'cut-exit)

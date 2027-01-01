@@ -28,8 +28,6 @@
 (defun %cut-octets (value utf8-p)
   "Convert a delimiter designator (string, char, or octet vector) to a
 simple octet vector."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((typep value '(simple-array (unsigned-byte 8) (*))) value)
     ((typep value '(array (unsigned-byte 8) (*)))
@@ -44,8 +42,6 @@ simple octet vector."
 
 (defun %cut-whitespace-mode (whitespace)
   "Normalize WHITESPACE option to NIL, :UNTRIMMED, or :TRIMMED."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     ((null whitespace) nil)
     ((or (eq whitespace t) (eq whitespace :untrimmed)) :untrimmed)
@@ -75,8 +71,6 @@ simple octet vector."
 
 (defun %cut-delimiter (delimiter utf8-p)
   "Return the bytes of the input DELIMITER, or NIL if none is given."
-  ;; Public Lisp API: the delimiter is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (when delimiter
     (let ((octets (%cut-octets delimiter utf8-p)))
       (unless (cut.api:single-char-bytes-p octets utf8-p)
@@ -87,8 +81,6 @@ simple octet vector."
   "Return the bytes to write between the selected parts, or NIL for none.
 Without OUTPUT-DELIMITER, fields are separated by the input delimiter, which is
 DELIM-BYTES if it is longer than one byte, and DELIM otherwise."
-  ;; Public Lisp API: the delimiter is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (cond
     (output-delimiter (%cut-or-nul (%cut-octets output-delimiter utf8-p)))
     (fields-p (or delim-bytes
@@ -107,8 +99,6 @@ DELIM-BYTES if it is longer than one byte, and DELIM otherwise."
 
 (defun %cut-ranges (list-spec fields-p out-delim complement)
   "Return the ranges that LIST-SPEC selects."
-  ;; Public Lisp API: the list is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((ranges (handler-case
                     (cut.api:parse-range-list
                      (conslib.common:cstr (princ-to-string list-spec))
@@ -145,13 +135,12 @@ DELIM-BYTES if it is longer than one byte, and DELIM otherwise."
                         &key (utf8 (conslib.common:utf8-locale-p)))
   "Build a CUT.API:CUT-PLAN from keyword options, signaling ERROR on invalid
 combinations or range lists."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((mode (%cut-mode bytes chars fields))
          (fields-p (eq mode :fields))
          (utf8-p (not (null utf8)))
          (ws-mode (%cut-whitespace-mode whitespace))
-         (delim-vec (%cut-delimiter delimiter utf8-p))
+         (delim-vec (the (or null (simple-array (unsigned-byte 8) (*)))
+                         (%cut-delimiter delimiter utf8-p)))
          (delim-bytes (and delim-vec (> (length delim-vec) 1) delim-vec))
          (delim (cond (delim-bytes 0)
                       (delim-vec (aref delim-vec 0))
@@ -187,8 +176,8 @@ paths, or NIL / \"-\" for stdin) and write to STREAM. Returns exit status (0 or
 Specify exactly one of :BYTES, :CHARS, or :FIELDS (e.g. \"2,4\", \"1-3\").
 :WHITESPACE may be NIL, T / :UNTRIMMED, or :TRIMMED (GNU -w / -w=trimmed).
 Uses cut's streaming SIMD/SWAR/parallel engine."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; File names are of any string type, so the general functions are called.
+  (declare (notinline string string=))
   (let ((plan (%cut-build-plan bytes chars fields delimiter output-delimiter
                                only-delimited complement zero whitespace
                                no-partial))
@@ -244,8 +233,6 @@ octet vector.
 
 Specify exactly one of :BYTES, :CHARS, or :FIELDS (e.g. \"2,4\", \"1-3\").
 :WHITESPACE may be NIL, T / :UNTRIMMED, or :TRIMMED (GNU -w / -w=trimmed)."
-  ;; Public Lisp API: arguments are whatever the caller passes.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((plan (%cut-build-plan bytes chars fields delimiter output-delimiter
                                 only-delimited complement zero whitespace
                                 no-partial :utf8 utf8))
