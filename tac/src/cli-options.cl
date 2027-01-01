@@ -63,8 +63,6 @@ Non-seekable input is buffered to $TMPDIR, defaulting to /tmp.
 (defun %apply-option (config key value)
   "Apply the option KEY with its argument VALUE to CONFIG."
   (declare (type tac-config config))
-  ;; The argument is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (case key
     (#\b (setf (tac-config-before config) t))
     (#\r (setf (tac-config-regex config) t))
@@ -97,8 +95,6 @@ Exits on a usage error."
 (defun config-reverser (config)
   "Return the reverser for CONFIG.  Exit if the separator is not valid."
   (declare (type tac-config config))
-  ;; The separator is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((octets (system-octets (or (tac-config-separator config)
                                    (string #\Newline))))
         (before (tac-config-before config)))

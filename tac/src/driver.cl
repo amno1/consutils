@@ -46,8 +46,6 @@ Returns true if there was no error."
   (declare (type reverser reverser)
            (type fixnum fd)
            (type string name))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno where) (reverse-fd reverser fd)
     (case kind
       (:write (diag "write error: ~a" (strerror errno))
@@ -63,8 +61,8 @@ Returns true if there was no error."
   "Reverse FILE.  Returns true if there was no error."
   (declare (type reverser reverser)
            (type string file))
-  ;; The file name is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  ;; A file name is compared once per file, with the general STRING=.
+  (declare (notinline string=))
   ;; With standard input closed, a file can be opened as descriptor 0, so
   ;; the name tells whether it is standard input.
   (let ((fd (%open-input file))
@@ -80,8 +78,6 @@ Returns true if there was no error."
   "Write the rest of the output and return STATUS.  Exit if that fails."
   (declare (type reverser reverser)
            (type bit status))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((errno (finish-reversing reverser)))
     (when errno
       (diag "write error: ~a" (strerror errno))

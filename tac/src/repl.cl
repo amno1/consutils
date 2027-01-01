@@ -40,8 +40,6 @@ Returns true if there was no error."
   (declare (type reverser reverser)
            (type fixnum fd)
            (type string name))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (multiple-value-bind (kind errno) (reverse-fd reverser fd)
     (when kind
       (format *error-output* "tac: ~a: ~a~%" name (strerror errno)))
