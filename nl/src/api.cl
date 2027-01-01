@@ -219,6 +219,7 @@ If they are more than the buffer can hold, write them directly."
 
 ;;; Numbers
 
+(declaim (inline %render))
 (defun %render (number digits)
   "Write the digits of NUMBER, without the sign, to the end of DIGITS.
 Return the index of the first digit."
@@ -236,8 +237,6 @@ Return the index of the first digit."
 (defun %put-number (nl)
   "Add the line number and the separator to the output."
   (declare (type numberer nl))
-  ;; The number is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let* ((number (numberer-number nl))
          (format (numberer-format nl))
          (digits (numberer-digits nl))
@@ -322,8 +321,6 @@ PAD    is the number of columns to fill up to the width."
 (defun %render-margin (nl)
   "Write the line number and the separator to the margin."
   (declare (type numberer nl))
-  ;; The number is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((first (%render (numberer-number nl) (numberer-digits nl)))
         (sign (if (minusp (numberer-number nl)) 1 0)))
     (declare (type (integer 0 20) first))
@@ -354,17 +351,24 @@ number does not fit to the left of the old one."
                      carry quotient)))
         finally (return t)))
 
+(declaim (inline %sum-fits-p))
+(defun %sum-fits-p (number increment)
+  "Return true if the sum of NUMBER and INCREMENT fits in 64 bits."
+  (declare (type (signed-byte 64) number)
+           (type (signed-byte 64) increment))
+  (if (minusp increment)
+      (>= number (- #.(- (ash 1 63)) increment))
+      (<= number (- #.(1- (ash 1 63)) increment))))
+
 (declaim (inline %next-number))
 (defun %next-number (nl)
   "Go to the next line number."
   (declare (type numberer nl))
-  ;; The sum may need more than 64 bits.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let* ((number (numberer-number nl))
-         (increment (numberer-increment nl))
-         (next (+ number increment)))
-    (if (typep next '(signed-byte 64))
-        (setf (numberer-number nl) next)
+  (let ((number (numberer-number nl))
+        (increment (numberer-increment nl)))
+    (if (%sum-fits-p number increment)
+        (setf (numberer-number nl)
+              (sb-ext:truly-the (signed-byte 64) (+ number increment)))
         (setf (numberer-overflow nl) t))
     (unless (and (>= number 0)
                  (>= increment 0)
