@@ -108,9 +108,11 @@ HIGH   is the largest number allowed.
 CLAMP  is true to return HIGH for a number above it.
 
 If STRING is not an allowed number, print an error and exit."
-  (declare (type string string))
-  ;; The number can be a bignum.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type simple-string string)
+           (type (signed-byte 64) low)
+           (type (signed-byte 64) high))
+  ;; The number can be a bignum, so its sign is tested with a general call.
+  (declare (notinline plusp))
   (multiple-value-bind (number end) (parse-integer string :junk-allowed t)
     ;; The whole string has to be read.  PARSE-INTEGER also reads blanks after
     ;; the number, which GNU nl does not allow, so the last one is checked.
@@ -118,11 +120,12 @@ If STRING is not an allowed number, print an error and exit."
                  (= end (length string))
                  (digit-char-p (char string (1- end))))
       (setf number nil))
-    (cond ((and number (<= low number high)) number)
-          ((and number clamp (> number high)) high)
+    (cond ((and (typep number '(signed-byte 64)) (<= low number high))
+           number)
+          ((and number clamp (plusp number)) high)
           (t (diag "~a: ~a~@[: ~a~]" what (quote-arg string)
                    (cond ((null number) nil)
-                         ((or (> number high) (= low +int-min+))
+                         ((or (plusp number) (= low +int-min+))
                           (strerror sb-posix:eoverflow))
                          (t (strerror sb-posix:erange))))
              (throw 'nl-exit 1)))))
@@ -133,9 +136,7 @@ If STRING is not an allowed number, print an error and exit."
 (defun %pattern-style (pattern)
   "Compile PATTERN, a basic regular expression, into a style.
 If it is not valid, print an error and exit."
-  (declare (type string pattern))
-  ;; The condition is of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type simple-string pattern))
   (handler-case (compile-style (system-octets pattern) (utf8-locale-p))
     (invalid-regexp (e)
       (diag "~a" (invalid-regexp-message e))
@@ -146,10 +147,8 @@ If it is not valid, print an error and exit."
 
 SECTION is \"header\", \"body\" or \"footer\", for the error message.
 If VALUE is not a style, print an error and return NIL."
-  (declare (type string value)
-           (type string section))
-  ;; The argument is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+  (declare (type simple-string value)
+           (type simple-string section))
   (case (and (plusp (length value)) (char value 0))
     (#\a :all)
     (#\t :nonempty)
@@ -161,14 +160,13 @@ If VALUE is not a style, print an error and return NIL."
 (defun %format (value)
   "Return the number format for VALUE.
 If VALUE is not a format, print an error and return NIL."
-  (declare (type string value))
-  ;; The argument is a string of any kind.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (cond ((string= value "ln") :ln)
-        ((string= value "rn") :rn)
-        ((string= value "rz") :rz)
-        (t (diag "invalid line numbering format: ~a" (quote-arg value))
-           nil)))
+  (declare (type simple-string value))
+  ;; Options are read once, so the general STRING= is fast enough.
+  (declare (notinline string=))
+  (or (cdr (assoc value '(("ln" . :ln) ("rn" . :rn) ("rz" . :rz))
+                  :test #'string=))
+      (progn (diag "invalid line numbering format: ~a" (quote-arg value))
+             nil)))
 
 
 ;;; Options
@@ -211,9 +209,6 @@ Returns NIL if VALUE is not a style."
   "Apply the option KEY with its argument VALUE to NUMBERER.
 Returns NIL if VALUE is not allowed, after printing an error."
   (declare (type numberer numberer))
-  ;; VALUE is NIL if the argument is missing, and that error is already
-  ;; printed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (case (if (or value (eql key #\p)) key :missing)
     ((#\h #\b #\f) (%apply-style numberer key value))
     ((#\v #\i #\l #\w) (%apply-number numberer key value) t)
