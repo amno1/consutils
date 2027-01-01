@@ -34,9 +34,7 @@
 ;; GNU tac reads files in pieces of this size, from the end.
 (defconstant +gnu-read-size+ 8192)
 
-;; The constructor and accessors box the raw words.
-(locally (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (defstruct (reverser (:copier nil))
+(defstruct (reverser (:copier nil))
     "Settings and current state of one run of tac."
     ;; The bytes between records.  It is not used if REGEXP is set.
     (separator (make-array 1 :element-type '(unsigned-byte 8)
@@ -51,7 +49,7 @@
     (registers nil)
     (positions (make-array +batch+ :element-type '(unsigned-byte 32))
      :type (simple-array (unsigned-byte 32) (*)))
-    (out nil)))
+    (out nil))
 
 
 ;;; Records
@@ -61,8 +59,6 @@
 (defun %line-anchored-p (pattern)
   "Return true if PATTERN can only match at the start of a line."
   (declare (type octets pattern))
-  ;; The result of SEARCH is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (and (plusp (length pattern))
        (= (aref pattern 0) 94)                          ; ^
        (not (search #(92 124) pattern))))               ; \|
@@ -74,8 +70,6 @@
 SEPARATOR  holds the bytes between records.  If it is empty, a NUL byte is used.
 BEFORE     is true if a separator belongs to the record after it."
   (declare (type octets separator))
-  ;; The constructor boxes its arguments.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (make-reverser :before (and before t)
                  :separator (if (zerop (length separator))
                                 (make-array 1 :element-type '(unsigned-byte 8)
@@ -89,8 +83,6 @@ PATTERN  holds the bytes of a regular expression in the Emacs syntax.
 UTF8     is true if the pattern and the input are UTF-8.
 BEFORE   is true if a match belongs to the record after it."
   (declare (type octets pattern))
-  ;; The constructor boxes its arguments.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (make-reverser :before (and before t)
                  :line-start (and (%line-anchored-p pattern) t)
                  :regexp (compile-regexp pattern :dialect :emacs :utf8 utf8
@@ -123,8 +115,6 @@ BEFORE   is true if a match belongs to the record after it."
   (declare (type reverser reverser)
            (type sb-sys:system-area-pointer sap)
            (type fixnum size))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with separator = (reverser-separator reverser)
         with skip of-type fixnum = (if (reverser-before reverser)
                                        0
@@ -157,8 +147,6 @@ BEFORE   is true if a match belongs to the record after it."
   (declare (type reverser reverser)
            (type sb-sys:system-area-pointer sap)
            (type fixnum size))
-  ;; The match positions are boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with regexp = (reverser-regexp reverser)
         with registers = (reverser-registers reverser)
         with before = (reverser-before reverser)
@@ -168,7 +156,9 @@ BEFORE   is true if a match belongs to the record after it."
         for start = (and (plusp at)
                          (search-sap regexp sap (1- at) 0 0 at at registers))
         while start
-        do (let ((cut (if before start (aref registers 1))))
+        do (let ((cut (if before
+                          start
+                          (aref (the (simple-array fixnum (*)) registers) 1))))
              (declare (type fixnum cut))
              (%put-record out sap cut past)
              (setf past cut
@@ -208,8 +198,6 @@ Returns the new values of AT and PAST."
   (declare (type reverser reverser)
            (type sb-sys:system-area-pointer sap)
            (type fixnum size))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (loop with positions = (reverser-positions reverser)
         with at of-type fixnum = size
         with past of-type fixnum = size
@@ -236,10 +224,12 @@ Return false if the file cannot be mapped."
   (declare (type reverser reverser)
            (type fixnum fd)
            (type fixnum size))
-  ;; The address and the size are raw words.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
-  (let ((sap (handler-case (sb-posix:mmap nil size sb-posix:prot-read
-                                          sb-posix:map-private fd 0)
+  (let ((sap (handler-case
+                 ;; The address is boxed, since it is passed to functions.
+                 (locally
+                     (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
+                   (sb-posix:mmap nil size sb-posix:prot-read
+                                  sb-posix:map-private fd 0))
                (sb-posix:syscall-error () nil))))
     (when sap
       (unwind-protect
@@ -253,8 +243,6 @@ Return false if the file cannot be mapped."
 
 (defun %spool-directory ()
   "Return the directory for temporary files, which is TMPDIR or /tmp."
-  ;; The mode is a raw word.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((name (sb-ext:posix-getenv "TMPDIR")))
     (if (and name (file-type-p name +s-ifdir+))
         name
@@ -285,8 +273,6 @@ reverse.  The values are those of REVERSE-FD."
   "Write what FD holds in reverse, by way of a temporary file."
   (declare (type reverser reverser)
            (type fixnum fd))
-  ;; The errno is boxed.
-  (declare (sb-ext:muffle-conditions sb-ext:compiler-note))
   (let ((directory (%spool-directory)))
     (multiple-value-bind (spool name)
         (handler-case
